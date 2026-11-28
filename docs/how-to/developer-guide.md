@@ -333,6 +333,23 @@ compute the expected scene. The directory is gitignored: change the generator,
 not the files ([why](../explanation/design-decisions.md#why-the-e2e-fixtures-are-generated-never-committed)).
 CI runs it before every build that the e2e suite follows.
 
+## Benchmark photos
+
+The quality benchmarks use real photos and bursts, kept encrypted in
+`web/benchmark/photos/` with their key in `web/benchmark/photos.key`
+([why](../explanation/design-decisions.md#why-the-benchmark-photos-are-committed-sealed-with-the-key-beside-them)).
+
+```bash
+cd web
+npm run benchmark:photos -- decrypt   # photos/ -> plain/ (gitignored)
+npm run benchmark:photos -- encrypt   # plain/ -> photos/, after adding or changing a photo
+```
+
+`plain/detection/` holds single photos for people detection and
+`plain/bursts/<name>/` one folder per burst. Add a photo to `plain/`, run
+`encrypt`, and commit the `.enc` files only. An unchanged photo seals to the
+same bytes, so `encrypt` is safe to run again.
+
 ## Deploy to GitHub Pages
 
 [`pages-deploy.yml`](../../.github/workflows/pages-deploy.yml) runs when CI
