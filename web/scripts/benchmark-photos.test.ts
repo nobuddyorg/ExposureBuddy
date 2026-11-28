@@ -46,6 +46,15 @@ describe('seal and open', () => {
     expect(() => open(otherKey, seal(key, Buffer.from('a photo')))).toThrow();
   });
 
+  it('refuses a sealed file whose tag was shortened', () => {
+    const sealed = seal(key, Buffer.from('a photo'));
+    const shortTag = Buffer.concat([
+      sealed.subarray(0, 12 + 8),
+      sealed.subarray(12 + 16),
+    ]);
+    expect(() => open(key, shortTag)).toThrow();
+  });
+
   it('refuses a sealed file that was changed', () => {
     const sealed = seal(key, Buffer.from('a photo'));
     sealed[sealed.length - 1] ^= 1;

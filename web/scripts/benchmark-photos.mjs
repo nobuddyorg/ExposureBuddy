@@ -19,6 +19,8 @@ const ALGORITHM = 'aes-256-gcm';
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
+// Stated, so a shortened tag is refused instead of being accepted as a weaker one.
+const TAG_LENGTH = { authTagLength: TAG_BYTES };
 /** What a sealed file's name ends with, after the photo's own name. */
 export const SEALED_SUFFIX = '.enc';
 
@@ -41,7 +43,7 @@ export function seal(key, plain) {
     .update(plain)
     .digest()
     .subarray(0, IV_BYTES);
-  const cipher = createCipheriv(ALGORITHM, key, iv);
+  const cipher = createCipheriv(ALGORITHM, key, iv, TAG_LENGTH);
   const body = Buffer.concat([cipher.update(plain), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]);
 }
@@ -50,7 +52,9 @@ export function seal(key, plain) {
 export function open(key, sealed) {
   const iv = sealed.subarray(0, IV_BYTES);
   const tag = sealed.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
-  const decipher = createDecipheriv(ALGORITHM, key, iv).setAuthTag(tag);
+  const decipher = createDecipheriv(ALGORITHM, key, iv, TAG_LENGTH).setAuthTag(
+    tag,
+  );
   return Buffer.concat([
     decipher.update(sealed.subarray(IV_BYTES + TAG_BYTES)),
     decipher.final(),
