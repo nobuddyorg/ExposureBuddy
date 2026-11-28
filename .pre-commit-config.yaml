@@ -7,6 +7,8 @@ repos:
       - id: check-yaml
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        # The benchmark's sealed photos: a full-size phone photo is about 3 MB and cannot be split.
+        exclude: ^web/benchmark/photos/
       - id: check-case-conflict
       - id: check-merge-conflict
       - id: detect-private-key

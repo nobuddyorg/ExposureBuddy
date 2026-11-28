@@ -42,7 +42,8 @@ web/src/app/
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
                    ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, make-icons, lighthouse, summaries
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, make-icons, lighthouse, summaries
+web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key); opened into the gitignored plain/
 ```
 
 Layer rules, checked by `dependency-cruiser` and ESLint:
