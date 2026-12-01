@@ -100,6 +100,19 @@ Both roles ship as **one worker script**. Turbopack starts every worker from the
 
 Every warped frame covers the reference's rectangle only partly: the camera drifted, so a strip along one or two edges of each frame came from outside the source image. A pixel covered by fewer frames has a noisier median and a mean with a visible seam where the frame count changes. Rather than showing a border of degraded pixels, the stack finds the largest rectangle every aligned frame covers and crops to it. The cost is a few percent of the frame, which is what a hand-held burst costs anyway. A per-pixel coverage count would make the border usable at lower quality; nobody has asked for the border.
 
+## Why the full-screen view stops at 100 % of a CSS pixel
+
+The view exists to judge sharpness before saving, so it zooms only as far as
+the picture has pixels: 100 % is one image pixel per CSS pixel. One per device
+pixel would be the stricter "actual pixels", but on a phone with a 2.6× screen
+a 2000 px result would then zoom to barely twice its fitted size, too small
+for the eye to see a soft edge; per CSS pixel it is magnified as far as is
+useful. A picture smaller than the screen opens at 100 % and does not zoom
+further: enlarging it shows nothing the pixels do not hold. The view draws the
+picture the screen already holds instead of asking the worker for another
+render, so opening it costs one more canvas, not a second run of the
+composite, and what it shows is exactly what would be saved.
+
 ## Why export is a JPEG through a canvas and Web Share
 
 The result lives as RGBA in the stack worker. Exporting draws it at working resolution onto a canvas and asks the browser for a JPEG: no encoder in the bundle, the browser's own hardware-backed one, and a format every phone gallery and chat accepts without conversion. On a phone the natural destination is the share sheet, so when `navigator.canShare({ files })` says the browser can share files, the JPEG goes to `navigator.share`; otherwise, and when sharing fails or is dismissed, it goes to a download link and the notice says so. PNG would be lossless and three times the size for a photograph; WebP would be smaller but still not universal in the places a long exposure gets sent to.

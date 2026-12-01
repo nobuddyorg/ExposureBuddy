@@ -123,7 +123,8 @@
     "trails": "Lichtspuren",
     "trails_help": "Behält den hellsten Wert, den jede Stelle gesehen hat, wie eine Langzeitbelichtung von Scheinwerfern bei Nacht, statt des Durchschnitts.",
     "compare": "Mit einem Einzelfoto vergleichen",
-    "compare_hint": "Bild gedrückt halten, um es mit einem Einzelfoto zu vergleichen",
+    "compare_short": "Vergleichen",
+    "compare_hint": "Bild antippen für Vollbild; gedrückt halten, um es mit einem Einzelfoto zu vergleichen",
     "adjust": "Darstellung anpassen",
     "info": "Was macht {name}?",
     "download": "Bild speichern",
@@ -137,6 +138,16 @@
     "blurred_one": "{count} Foto war verwackelt und blieb draußen, damit es das Ergebnis nicht weichzeichnet.",
     "blurred": "{count} Fotos waren verwackelt und blieben draußen, damit sie das Ergebnis nicht weichzeichnen.",
     "share_failed": "Teilen hat nicht geklappt, das Bild wurde stattdessen gespeichert."
+  },
+  "viewer": {
+    "open": "Im Vollbild ansehen",
+    "title": "Das Bild im Vollbild",
+    "zoom_in": "Vergrößern",
+    "zoom_out": "Verkleinern",
+    "fit": "Ganzes Bild zeigen",
+    "percent": "{percent} %",
+    "close": "Vollbild schließen",
+    "hint": "Mit zwei Fingern oder dem Mausrad bis 100 % zoomen, ziehen zum Verschieben. Tasten: + und − zoomen, 0 zeigt alles, die Pfeile verschieben, Esc schließt."
   },
   "errors": {
     "title": "Das hat nicht geklappt",

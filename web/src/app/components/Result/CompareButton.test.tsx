@@ -14,7 +14,12 @@ function renderButton(pressed: boolean) {
   const onToggle = vi.fn();
   render(
     <I18nProvider>
-      <CompareButton pressed={pressed} onToggle={onToggle} />
+      <CompareButton
+        pressed={pressed}
+        onToggle={onToggle}
+        testId="compare-toggle"
+        className="absolute"
+      />
     </I18nProvider>,
   );
   return {
@@ -24,9 +29,11 @@ function renderButton(pressed: boolean) {
 }
 
 describe('CompareButton', () => {
-  it('is an icon button named for what it does, with a tooltip', () => {
+  it('is named for what it does, with a tooltip and a short word beside the icon', () => {
     const { button } = renderButton(false);
     expect(button).toHaveAttribute('data-testid', 'compare-toggle');
+    expect(button).toHaveClass('absolute');
+    expect(button).toHaveTextContent('Compare');
     expect(button).toHaveAttribute('title', 'Compare with one photo');
     expect(button).toHaveAttribute('aria-pressed', 'false');
   });

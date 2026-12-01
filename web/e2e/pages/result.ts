@@ -20,6 +20,9 @@ interface Result {
     drawnOnArrival(): Promise<number>;
     holdCompare(): Promise<void>;
     openControls(): Promise<void>;
+    openFullScreen(): Promise<void>;
+    openFullScreenByKeyboard(): Promise<void>;
+    scrollToEnd(): Promise<void>;
     releaseCompare(): Promise<void>;
     selectEffect(effect: Effect): Promise<void>;
     selectBackground(mode: Background): Promise<void>;
@@ -36,6 +39,7 @@ interface Result {
       adjust: Locator;
       compare: Locator;
       download: Locator;
+      fullScreen: Locator;
       share: Locator;
       startOver: Locator;
     };
@@ -102,6 +106,7 @@ export function initResult(page: Page): Result {
       adjust: page.getByTestId('adjust-toggle'),
       compare: page.getByTestId('compare-toggle'),
       download: page.getByTestId('download'),
+      fullScreen: page.getByTestId('open-viewer'),
       share: page.getByTestId('share'),
       startOver: page.getByTestId('start-over'),
     },
@@ -203,6 +208,20 @@ export function initResult(page: Page): Result {
         (await bar.getAttribute('aria-expanded')) === 'false'
       )
         await bar.click();
+    },
+    // A quick click on the picture, as a tap: a press held longer compares instead.
+    openFullScreen: async () => {
+      await locators.canvas.click();
+    },
+    openFullScreenByKeyboard: async () => {
+      await locators.buttons.fullScreen.focus();
+      await page.keyboard.press('Enter');
+    },
+    // To the foot of the page, as a thumb would scroll to the last control.
+    scrollToEnd: async () => {
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight),
+      );
     },
     holdCompare: async () => {
       await locators.canvas.hover();

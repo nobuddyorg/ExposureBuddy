@@ -206,6 +206,20 @@ describe('SingleResult', () => {
     );
   });
 
+  it('opens the picture full screen on a tap, as the burst result does', async () => {
+    const user = userEvent.setup();
+    const { renderEffect } = renderSingle();
+    const canvas = screen.getByTestId('result-canvas');
+    fireEvent.pointerDown(canvas);
+    fireEvent.pointerUp(canvas);
+    expect(screen.getByTestId('viewer-canvas')).toHaveAccessibleName(
+      'Photo with the people turned into ghosts',
+    );
+    expect(renderEffect).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Close full screen' }));
+    expect(screen.queryByTestId('viewer')).toBeNull();
+  });
+
   describe('where the browser can share files', () => {
     const stubShare = (share: (data: ShareData) => Promise<void>) => {
       Object.defineProperty(navigator, 'canShare', {
