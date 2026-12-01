@@ -19,17 +19,27 @@ async function expectTheSearchCounted(app: App) {
   await expect(searching.or(app.pipelineError())).toBeVisible({
     timeout: MOVERS_TIMEOUT,
   });
-  if (await searching.isVisible()) {
-    await expect(app.progress.locators.count).toHaveText(/^\d+ of \d+ photos$/);
-    const first = await app.progress.do.readCount();
-    expect(first?.total).toBeGreaterThan(1);
-    expect(first?.total).toBeLessThanOrEqual(FRAME_COUNT);
-    await expect
-      .poll(async () => (await app.progress.do.readCount())?.done ?? -1, {
-        timeout: MOVERS_TIMEOUT,
-      })
-      .toBeGreaterThan(first?.done ?? Infinity);
-  }
+  if (!(await searching.isVisible())) return;
+  // WebKit shows the step for a moment and then fails on WebGL in a worker; that ending is checked by the caller.
+  const counted = app.progress.locators.count.filter({
+    hasText: /^\d+ of \d+ photos$/,
+  });
+  await expect(counted.or(app.pipelineError())).toBeVisible({
+    timeout: MOVERS_TIMEOUT,
+  });
+  if (await app.pipelineError().isVisible()) return;
+  const first = await app.progress.do.readCount();
+  expect(first?.total).toBeGreaterThan(1);
+  expect(first?.total).toBeLessThanOrEqual(FRAME_COUNT);
+  await expect
+    .poll(
+      async () =>
+        (await app.pipelineError().isVisible())
+          ? Infinity
+          : ((await app.progress.do.readCount())?.done ?? -1),
+      { timeout: MOVERS_TIMEOUT },
+    )
+    .toBeGreaterThan(first?.done ?? Infinity);
 }
 
 test.describe('what moves between the shots', () => {
