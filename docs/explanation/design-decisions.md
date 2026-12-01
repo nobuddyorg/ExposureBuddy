@@ -226,6 +226,64 @@ The price is in the two cost numbers. The seconds are one Node thread doing ever
 - **Ghost residue:** in the ground region, the mean distance of each pixel's luma from the region's median luma, and of its chroma (Cb, Cr) from the median chroma, in 8-bit levels. The paving's own pattern is part of both, so they compare backgrounds and versions, not an absolute; the reference frame's row, people included, gives the scale.
 - **Seconds per step and peak memory**, with the working size and the frame count.
 
+### The cathedral burst, today's pipeline
+
+Measured 2026-12-01 at commit c6c5b37 with Node 22 on a 4-core cloud machine: 13 hand-held photos of 2252 × 4000, reference frame-07, Classic. At the Original size the working size is the photo's own and the plan is one pass with three align workers; all 13 photos are stacked and the result is 2127 × 3733. Standard (900 × 1600, result 857 × 1505) is given beside it as the cheaper point to compare against.
+
+| Size                  | Reference | Aligning | Stacking | Opening render | Total  | Peak resident | Budget's arithmetic |
+| --------------------- | --------- | -------- | -------- | -------------- | ------ | ------------- | ------------------- |
+| Original, 2252 × 4000 | 0.9 s     | 34.1 s   | 21.1 s   | 11.0 s         | 67.1 s | 0.82 GiB      | 0.72 GiB of 2 GiB   |
+| Standard, 900 × 1600  | 0.7 s     | 12.1 s   | 3.3 s    | 1.9 s          | 18.1 s | 0.29 GiB      | 0.24 GiB of 2 GiB   |
+
+**Alignment residual** at the Original size, in working pixels: the median distance of each patch's matched 32 px squares, with matched of textured squares in brackets.
+
+| Photo                         | Inliers | Centre       | Upper left   | Upper right    | Lower left    | Lower right    |
+| ----------------------------- | ------- | ------------ | ------------ | -------------- | ------------- | -------------- |
+| 01                            | 184/216 | 0.83 (90/90) | 0.70 (79/83) | 0.48 (118/119) | 0.50 (71/110) | 1.85 (109/114) |
+| 02                            | 216/231 | 1.41 (89/90) | 1.30 (82/83) | 0.57 (118/119) | 1.91 (78/110) | 3.35 (105/114) |
+| 03                            | 252/271 | 0.39 (87/90) | 0.50 (83/83) | 0.45 (119/119) | 0.50 (70/110) | 2.17 (104/114) |
+| 04                            | 219/237 | 0.73 (83/90) | 2.15 (81/83) | 0.53 (117/119) | 1.36 (77/110) | 1.52 (100/114) |
+| 05                            | 213/229 | 0.73 (87/90) | 1.05 (81/83) | 0.61 (114/119) | 0.61 (63/110) | 1.77 (103/114) |
+| 06                            | 173/240 | 5.58 (85/90) | 7.17 (7/83)  | 2.49 (118/119) | – (0/110)     | 6.05 (95/114)  |
+| 08                            | 231/263 | 0.52 (89/90) | 0.84 (81/83) | 0.85 (119/119) | 0.68 (68/110) | 0.97 (104/114) |
+| 09                            | 209/234 | 0.82 (88/90) | 1.61 (81/83) | 1.06 (118/119) | 1.13 (76/110) | 1.45 (106/114) |
+| 10                            | 233/253 | 1.22 (89/90) | 1.62 (80/83) | 0.49 (119/119) | 0.59 (66/110) | 1.25 (98/114)  |
+| 11                            | 204/228 | 0.94 (85/90) | 1.19 (81/83) | 0.60 (119/119) | 0.98 (78/110) | 1.55 (103/114) |
+| 12                            | 204/232 | 1.34 (90/90) | 1.27 (83/83) | 0.74 (119/119) | 1.63 (81/110) | 2.50 (101/114) |
+| 13                            | 190/213 | 0.80 (88/90) | 1.20 (83/83) | 0.73 (119/119) | 0.86 (67/110) | 1.59 (105/114) |
+| All, median · 90th percentile |         | 0.91 · 1.71  | 1.18 · 2.06  | 0.65 · 1.26    | 0.88 · 1.74   | 1.87 · 4.17    |
+| Standard, all                 |         | 0.53 · 0.75  | 0.51 · 1.07  | 0.52 · 0.69    | 0.61 · 1.14   | 0.59 · 1.04    |
+
+**Sharpness kept**, the variance of the Laplacian over each patch as a share of the reference frame's (Original, then Standard):
+
+| Patch                      | Reference (levels²) | Opening | Median  | Trimmed | Clipped | Mode    |
+| -------------------------- | ------------------- | ------- | ------- | ------- | ------- | ------- |
+| Centre                     | 1402                | 57 %    | 57 %    | 53 %    | 51 %    | 117 %   |
+| Upper left                 | 1313                | 57 %    | 57 %    | 55 %    | 56 %    | 80 %    |
+| Upper right                | 1206                | 48 %    | 48 %    | 50 %    | 50 %    | 67 %    |
+| Lower left                 | 868                 | 47 %    | 47 %    | 44 %    | 45 %    | 99 %    |
+| Lower right                | 582                 | 46 %    | 46 %    | 43 %    | 45 %    | 94 %    |
+| Standard, centre · corners | 4847 · 1914–4341    | 37–49 % | 37–49 % | 40–53 % | 39–52 % | 47–65 % |
+
+**Ghost residue** on the ground, in 8-bit levels (Original; Standard is within 0.7 of every value):
+
+| Picture                                  | Luma deviation | Colour error |
+| ---------------------------------------- | -------------- | ------------ |
+| Reference frame, people included         | 34.9           | 4.5          |
+| Opening render (median, default sliders) | 18.5           | 3.3          |
+| Median alone                             | 25.9           | 4.1          |
+| Trimmed mean alone                       | 17.5           | 2.2          |
+| Clipped mean alone                       | 16.7           | 3.7          |
+| Mode alone                               | 45.8           | 15.5         |
+
+What the numbers say, for the sub-issues that follow:
+
+- **The stack keeps about half of the reference frame's detail** on the building at full size (46–57 % with the median), and less at Standard (37–49 %), where a pixel holds more detail to lose. This is the softness the owner saw.
+- **The global homography leaves about a pixel almost everywhere at full size, and more towards the lower right** (median 1.87 px, a tenth of the squares beyond 4 px). That is the wide-angle lens's corner and the drift, which a single homography cannot follow, and it is enough on its own to explain most of the softening. At Standard the same error is about half a pixel.
+- **Frame 06 is aligned badly and still stacked:** 5–7 px in three patches, and its lower-left squares match nowhere within 8 px. Its inlier count (173 of 240) looks normal, and it was not dropped as blurred, so neither existing check catches it.
+- **The mode's sharpness above 100 % is not detail.** It takes one frame's value per pixel from a window, so it keeps that frame's noise and the edges where it switches frames. Its ghost residue is the worst of all (45.8, colour error 15.5), which is the coloured speckle the owner described.
+- **On the ground, the trimmed and clipped means clean best** (16.7–17.5 in luma against 34.9 for the single frame) and the median does less well (25.9). None comes near an empty square: thirteen frames are too few for this crowd.
+
 ## npm audit: what's overridden and what's accepted risk
 
 `web/package.json`'s `overrides` pin transitive dependencies that `npm audit` flagged and that have a same-major patched version:
