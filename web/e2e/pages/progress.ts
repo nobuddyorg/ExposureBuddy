@@ -24,6 +24,8 @@ interface Progress {
     count: Locator;
     frameStatuses: Locator;
     photo: Locator;
+    /** The steps taken over from the last run, each with its name in `data-step`. */
+    reusedSteps: Locator;
     stage: Locator;
     timeLeft: Locator;
   };
@@ -51,6 +53,7 @@ export function initProgress(page: Page): Progress {
     count: root.getByTestId('progress-count'),
     frameStatuses: root.getByTestId('frame-status'),
     photo: root.getByTestId('progress-photo'),
+    reusedSteps: root.getByTestId('progress-reused-step'),
     stage: root.getByTestId('progress-stage'),
     timeLeft: root.getByTestId('progress-time-left'),
   };

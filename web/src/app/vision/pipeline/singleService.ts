@@ -19,12 +19,13 @@ import {
   withoutStaticAreas,
 } from './staticMovers';
 import { emptySmearSum } from '../effects/smear';
-import { addTrailFrame, MAX_TRAIL_FRAMES } from './trail';
+import { addTrailFrame, MAX_TRAIL_FRAMES, type TrailSettings } from './trail';
 import { trackAreas } from './trackAreas';
 import type { Served } from './protocol';
 import { transferablesOf, unexpectedRequest } from './protocol';
 import type {
   MoversPhase,
+  MoversTrail,
   SingleStage,
   SingleWorkerRequest,
   SingleWorkerResponse,
@@ -77,6 +78,11 @@ interface Prepared {
   /** The `grow` the scene was built with. */
   readonly grow: number;
 }
+
+type MoversItems = Extract<
+  SingleWorkerRequest,
+  { type: 'movers-masks' }
+>['items'];
 
 /** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
 function alignedTo(
@@ -152,15 +158,18 @@ export function createSingleService(
 
   // The trails of the burst: a few frames, each decoded and aligned at the working size, their movers smeared along their paths.
   const smearedTrails = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
+    request: {
+      readonly items: MoversItems;
+      readonly working: Size;
+      readonly trail: TrailSettings;
+    },
     found: {
       readonly moving: readonly GrayImage[];
       readonly standing: readonly GrayImage[];
     },
     onFrame: (done: number, total: number) => void,
-  ) => {
+  ): Promise<MoversTrail> => {
     const { trail, items, working } = request;
-    if (!trail) return undefined;
     const chosen = spreadOut(
       items.map((_, index) => index),
       MAX_TRAIL_FRAMES,
@@ -182,6 +191,29 @@ export function createSingleService(
       onFrame(done + 1, chosen.length);
     }
     return { sum, frames: chosen.length };
+  };
+
+  // Masks an earlier search found: only the trails are drawn again, with the settings asked for now.
+  const trailAgain = async (
+    request: Extract<SingleWorkerRequest, { type: 'movers-trail' }>,
+  ) => {
+    const { id } = request;
+    const trail = await smearedTrails(
+      request,
+      { moving: request.masks, standing: request.standing },
+      (done, total) =>
+        postProgress({
+          type: 'movers-progress',
+          id,
+          phase: 'trail',
+          done,
+          total,
+        }),
+    );
+    return served(
+      { type: 'movers-trailed', id, trail },
+      transferablesOf({ trail }),
+    );
   };
 
   const findMovers = async (
@@ -232,14 +264,23 @@ export function createSingleService(
     const masks = moved.map((mask) => withoutStaticAreas(mask, deviation));
     // Still, but livelier than a statue: people who stand about, which the trails may blur; statues are left alone.
     const standing = moved.map((mask) => standingAreas(mask, deviation));
-    const trail = await smearedTrails(
-      request,
-      { moving: masks, standing },
-      (done, total) => progress('trail', done, total),
-    );
+    const { trail } = request;
+    const trailed =
+      trail &&
+      (await smearedTrails(
+        { items, working, trail },
+        { moving: masks, standing },
+        (done, total) => progress('trail', done, total),
+      ));
     return served(
-      { type: 'movers-masked', id, masks, ...(trail && { trail }) },
-      transferablesOf({ masks, trail }),
+      {
+        type: 'movers-masked',
+        id,
+        masks,
+        standing,
+        ...(trailed && { trail: trailed }),
+      },
+      transferablesOf({ masks, standing, trailed }),
     );
   };
 
@@ -247,6 +288,8 @@ export function createSingleService(
     switch (request.type) {
       case 'movers-masks':
         return findMovers(request);
+      case 'movers-trail':
+        return trailAgain(request);
       case 'single-prepare':
         return prepare(request);
       case 'single-render':

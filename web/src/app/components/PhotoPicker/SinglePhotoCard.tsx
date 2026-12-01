@@ -13,12 +13,15 @@ import { cardClasses } from '../ui/cardClasses';
 
 export interface SinglePhotoCardProps {
   unsupported: boolean;
+  /** The detail the card opens with: the last one used, or the default. */
+  initialDetail: DetectionDetail;
   onStart: (detail: DetectionDetail) => void;
 }
 
 /** Offered when exactly one photo is picked: a burst needs two, but one photo can still lose its people to an effect. */
 export function SinglePhotoCard({
   unsupported,
+  initialDetail,
   onStart,
 }: SinglePhotoCardProps) {
   const { t } = useI18n();
@@ -29,7 +32,7 @@ export function SinglePhotoCard({
     fast: t('picker.single_detail_fast'),
     thorough: t('picker.single_detail_thorough'),
   };
-  const [detail, setDetail] = useState<DetectionDetail>('thorough');
+  const [detail, setDetail] = useState<DetectionDetail>(initialDetail);
 
   return (
     <section

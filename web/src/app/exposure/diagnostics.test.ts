@@ -30,6 +30,7 @@ const RUN: FailedRun = {
       frame(4, 'unreadable'),
       frame(5, 'pending'),
     ],
+    reused: [],
   },
   failure: { kind: 'too_few_aligned', count: 1 },
 };
@@ -51,8 +52,16 @@ describe('diagnosticReport', () => {
       'Device: 3 align workers, 768 MiB budget',
       'Run: 6 photos, high size, stopped at aligning (4 of 5)',
       'Frames: reference 1, aligned 2, blurred 0, skipped 1, unreadable 1, pending 1',
+      'Kept from an earlier run: nothing',
       'Failure: too_few_aligned (1)',
     ]);
+  });
+
+  it('names the steps the run took from an earlier one', () => {
+    const lines = report({
+      progress: { ...RUN.progress, reused: ['aligning', 'movers'] },
+    }).split('\n');
+    expect(lines).toContain('Kept from an earlier run: aligning, movers');
   });
 
   it('rounds the budget to whole mebibytes', () => {

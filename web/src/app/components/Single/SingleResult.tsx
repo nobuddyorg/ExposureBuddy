@@ -17,8 +17,10 @@ import { useEffectRender } from './useEffectRender';
 
 export interface SingleResultProps {
   result: Result;
-  /** Back to the picker; the page disposes the result. */
-  onStartOver: () => void;
+  /** Back to the picker with the same photos and settings; the page disposes the result. */
+  onChangeSettings: () => void;
+  /** Back to an empty picker; the page disposes the result. */
+  onNewPhotos: () => void;
   /** When the photo was taken, for the saved image. */
   shotDate: ShotDate;
 }
@@ -29,7 +31,8 @@ const FULL_TURN = 359;
 /** The result screen of the single-photo mode: the photo on a canvas, the effect and its sliders, compare, save and share. */
 export default function SingleResult({
   result,
-  onStartOver,
+  onChangeSettings,
+  onNewPhotos,
   shotDate,
 }: SingleResultProps): React.JSX.Element {
   const { t } = useI18n();
@@ -133,7 +136,8 @@ export default function SingleResult({
           comparing={compare.comparing}
           onDownload={() => void exporter.download()}
           onShare={() => void exporter.share(t('single.title'))}
-          onStartOver={onStartOver}
+          onChangeSettings={onChangeSettings}
+          onNewPhotos={onNewPhotos}
         />
         <p
           role="status"

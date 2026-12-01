@@ -7,6 +7,7 @@ import {
   frameLabel,
   percentDone,
   progressCount,
+  reusedLabel,
   stageLabel,
   timeLeftLabel,
 } from './labels';
@@ -23,12 +24,22 @@ describe('stageLabel', () => {
   it.each([
     ['reference', 'progress.reference'],
     ['aligning', 'progress.aligning'],
+    ['placing', 'progress.placing'],
     ['movers', 'progress.movers'],
     ['trails', 'progress.trails'],
     ['stacking', 'progress.stacking'],
     ['compositing', 'progress.compositing'],
   ] as const)('names the %s stage', (stage, key) => {
     expect(stageLabel(t, stage)).toBe(key);
+  });
+});
+
+describe('reusedLabel', () => {
+  it.each([
+    ['aligning', 'progress.reused_aligning'],
+    ['movers', 'progress.reused_movers'],
+  ] as const)('names the %s step an earlier run took', (step, key) => {
+    expect(reusedLabel(t, step)).toBe(key);
   });
 });
 
@@ -91,9 +102,9 @@ describe('progressCount', () => {
     stage: PipelineProgress['stage'],
     done: number,
     total: number,
-  ): PipelineProgress => ({ stage, done, total, frames: [] });
+  ): PipelineProgress => ({ stage, done, total, frames: [], reused: [] });
 
-  it.each(['aligning', 'movers', 'trails'] as const)(
+  it.each(['aligning', 'placing', 'movers', 'trails'] as const)(
     'counts photos while %s',
     (stage) => {
       expect(progressCount(t, at(stage, 3, 12))).toBe(

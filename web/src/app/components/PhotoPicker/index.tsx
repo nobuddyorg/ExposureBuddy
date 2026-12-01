@@ -11,7 +11,7 @@ import {
 import type { ReferenceSize } from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
 import type { DetectionDetail } from '../../vision/effects/tiles';
-import type { MoversChoice } from '../../exposure/moversChoice';
+import type { BurstSettings, MoversChoice } from '../../exposure/moversChoice';
 import type { OutputQuality } from '../../vision/pipeline/budget';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
@@ -32,6 +32,10 @@ export interface PhotoPickerProps {
   /** The size of the photo the pipeline aligns to, for the result-size line. */
   referenceSize: ReferenceSize;
   device: DeviceProfile;
+  /** What the burst's settings open with. */
+  initialSettings: BurstSettings;
+  /** What the single-photo card's detail opens with. */
+  initialDetail: DetectionDetail;
   onAdd: (files: File[]) => void;
   onRemove: (id: string) => void;
   onChooseReference: (id: string) => void;
@@ -71,6 +75,8 @@ export default function PhotoPicker({
   unsupported,
   referenceSize,
   device,
+  initialSettings,
+  initialDetail,
   onAdd,
   onRemove,
   onChooseReference,
@@ -208,7 +214,11 @@ export default function PhotoPicker({
       <NoticeRegion notice={notice} unsupported={unsupported} />
 
       {isSinglePhoto && (
-        <SinglePhotoCard unsupported={unsupported} onStart={onSinglePhoto} />
+        <SinglePhotoCard
+          unsupported={unsupported}
+          initialDetail={initialDetail}
+          onStart={onSinglePhoto}
+        />
       )}
       {isBurst && (
         <CombineControls
@@ -216,6 +226,7 @@ export default function PhotoPicker({
           unsupported={unsupported}
           referenceSize={referenceSize}
           device={device}
+          initial={initialSettings}
           onCombine={onCombine}
         />
       )}

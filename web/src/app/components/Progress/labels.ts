@@ -2,6 +2,7 @@ import type {
   PipelineProgress,
   PipelineStage,
 } from '../../exposure/runPipeline';
+import type { ReusedStep } from '../../exposure/keptWork';
 import type { useI18n } from '../../i18n/useI18n';
 import type { AlignmentStatus, FrameReport } from '../../vision/types';
 
@@ -14,6 +15,8 @@ export function stageLabel(t: Translate, stage: PipelineStage): string {
       return t('progress.reference');
     case 'aligning':
       return t('progress.aligning');
+    case 'placing':
+      return t('progress.placing');
     case 'movers':
       return t('progress.movers');
     case 'trails':
@@ -65,6 +68,7 @@ export function progressCount(
 ): string {
   switch (stage) {
     case 'aligning':
+    case 'placing':
     case 'movers':
     case 'trails':
       return t('progress.count_photos', { done, total });
@@ -73,6 +77,16 @@ export function progressCount(
     case 'reference':
     case 'compositing':
       return '';
+  }
+}
+
+/** What a step an earlier run already took is called. */
+export function reusedLabel(t: Translate, step: ReusedStep): string {
+  switch (step) {
+    case 'aligning':
+      return t('progress.reused_aligning');
+    case 'movers':
+      return t('progress.reused_movers');
   }
 }
 

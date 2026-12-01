@@ -173,8 +173,9 @@ test.describe('one photo, no burst', () => {
     const download = await app.result.do.download();
     expect(download.suggestedFilename()).toMatch(/\.jpe?g$/);
 
-    await app.result.do.startOver();
+    await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
+    await expect(app.picker.locators.thumbnails).toHaveCount(0);
   });
 
   test('a photo without people ends on the error screen, with the cause, and nothing is returned unchanged', async ({
@@ -309,7 +310,11 @@ test.describe('one photo, accessibility', () => {
     await expect(app.result.locators.effect).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo);
 
-    await app.result.do.startOver();
+    // Back to change the detail: the photo and the detail it ran with are still there.
+    await app.result.do.changeSettings();
+    await expect(app.picker.locators.thumbnails).toHaveCount(1);
+    await expect(app.picker.locators.detail).toHaveValue('fast');
+    await app.picker.do.clear();
     await app.picker.do.addPhotos([fixturePath('single/empty.png')]);
     await app.picker.do.singlePhoto();
     await expect(app.pipelineError()).toBeVisible({ timeout: SINGLE_TIMEOUT });

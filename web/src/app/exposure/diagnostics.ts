@@ -56,6 +56,7 @@ export function diagnosticReport(input: DiagnosticInput): string {
     `Device: ${device.poolSize} align workers, ${Math.round(device.budgetBytes / MEBIBYTE)} MiB budget`,
     `Run: ${run.photoCount} photos, ${run.quality} size, stopped at ${run.progress.stage} (${run.progress.done} of ${run.progress.total})`,
     `Frames: ${frameCounts.join(', ')}`,
+    `Kept from an earlier run: ${run.progress.reused.join(', ') || 'nothing'}`,
     `Failure: ${failureSummary(run.failure)}`,
   ].join('\n');
 }

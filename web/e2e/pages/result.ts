@@ -29,7 +29,8 @@ interface Result {
     setSlider(slider: Slider, fraction: number): Promise<void>;
     setGrow(fraction: number): Promise<void>;
     setStrength(fraction: number): Promise<void>;
-    startOver(): Promise<void>;
+    changeSettings(): Promise<void>;
+    newPhotos(): Promise<void>;
     toggleCompare(): Promise<void>;
     toggleTrails(): Promise<void>;
     watchCanvasArrival(): Promise<void>;
@@ -41,7 +42,8 @@ interface Result {
       download: Locator;
       fullScreen: Locator;
       share: Locator;
-      startOver: Locator;
+      changeSettings: Locator;
+      newPhotos: Locator;
     };
     angle: Locator;
     background: Locator;
@@ -108,7 +110,8 @@ export function initResult(page: Page): Result {
       download: page.getByTestId('download'),
       fullScreen: page.getByTestId('open-viewer'),
       share: page.getByTestId('share'),
-      startOver: page.getByTestId('start-over'),
+      changeSettings: page.getByTestId('change-settings'),
+      newPhotos: page.getByTestId('new-photos'),
     },
     canvas: page.getByTestId('result-canvas'),
     effect: page.getByTestId('effect-select'),
@@ -274,8 +277,13 @@ export function initResult(page: Page): Result {
         )
         .toBe(true);
     },
-    startOver: async () => {
-      await locators.buttons.startOver.click();
+    // Back to the picker with the photos and the settings as they were.
+    changeSettings: async () => {
+      await locators.buttons.changeSettings.click();
+    },
+    // Back to an empty picker.
+    newPhotos: async () => {
+      await locators.buttons.newPhotos.click();
     },
     toggleCompare: async () => {
       await locators.buttons.compare.click();

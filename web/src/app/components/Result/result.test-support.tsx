@@ -39,20 +39,20 @@ export function fakeResult(
   };
 }
 
-export function renderResult(
-  result: ExposureResult = fakeResult(),
-  onStartOver = vi.fn(),
-) {
+export function renderResult(result: ExposureResult = fakeResult()) {
+  const onChangeSettings = vi.fn();
+  const onNewPhotos = vi.fn();
   localStorage.setItem('lang', 'en');
   const view = render(
     <I18nProvider>
       <Result
         result={result}
         totalCount={6}
-        onStartOver={onStartOver}
+        onChangeSettings={onChangeSettings}
+        onNewPhotos={onNewPhotos}
         shotDate={{ kind: 'undated' }}
       />
     </I18nProvider>,
   );
-  return { ...view, result, onStartOver };
+  return { ...view, result, onChangeSettings, onNewPhotos };
 }

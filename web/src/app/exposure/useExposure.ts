@@ -12,6 +12,7 @@ import type { OutputQuality } from '../vision/pipeline/budget';
 import type { DeviceProfile } from './deviceProfile';
 import type { FailedRun } from './diagnostics';
 import { toPipelineFailure } from './failure';
+import type { KeptWork } from './keptWork';
 import { pageAssetBase } from './ml/assetBase';
 import type { BurstMovers } from './moversChoice';
 import {
@@ -44,8 +45,10 @@ export interface Burst {
 export interface ExposureController {
   readonly state: ExposureState;
   start(burst: Burst, quality: OutputQuality): void;
-  /** Aborts a run in flight or discards a result; either way back to idle. */
+  /** Aborts a run in flight or discards a result; either way back to idle. What the runs worked out stays for the next one. */
   reset(): void;
+  /** Drops what earlier runs worked out about the photos: they are not the ones the next run gets. */
+  forget(): void;
 }
 
 interface Run {
@@ -58,6 +61,7 @@ const INITIAL_PROGRESS: PipelineProgress = {
   done: 0,
   total: 1,
   frames: [],
+  reused: [],
 };
 
 /** Aborts the run in `activeRun`, if any, and frees its result. */
@@ -76,6 +80,8 @@ export function useExposure(
 ): ExposureController {
   const [state, setState] = useState<ExposureState>({ status: 'idle' });
   const activeRun = useRef<Run | null>(null);
+  // For the session only: alignments and masks of the photos picked now, bounded by the memory budget.
+  const kept = useRef<KeptWork>({});
 
   useEffect(() => () => disposeRun(activeRun), []);
 
@@ -104,6 +110,11 @@ export function useExposure(
         },
         workers,
         signal: run.controller.signal,
+        kept: kept.current,
+        // An abandoned run keeps nothing: abandoning it aborts every request it could have kept the answer of.
+        onKeep: (work) => {
+          kept.current = work;
+        },
         // Progress only reaches a live run: abandoning one terminates its workers first.
         onProgress: (progress) => {
           lastProgress = progress;
@@ -146,5 +157,9 @@ export function useExposure(
     setState({ status: 'idle' });
   };
 
-  return { state, start, reset };
+  const forget = () => {
+    kept.current = {};
+  };
+
+  return { state, start, reset, forget };
 }

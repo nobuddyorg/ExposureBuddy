@@ -19,6 +19,7 @@ const ICON_PATHS = {
   info: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18', 'M12 11v6', 'M12 7.5h.01'],
   compare: ['M4 5h16v14H4z', 'M12 5v14'],
   chevron: ['M6 9l6 6 6-6'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
   expand: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'],
   fit: ['M9 4v5H4', 'M15 4v5h5', 'M9 20v-5H4', 'M15 20v-5h5'],
   zoomIn: [

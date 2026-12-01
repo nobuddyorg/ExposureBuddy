@@ -46,6 +46,18 @@ function alignHandler(): FakeHandler {
     }
     if (request.type === 'set-reference')
       return { response: { type: 'reference-set', id }, transfer: [] };
+    if (request.type === 'warp-rows')
+      return {
+        response: {
+          type: 'warped-rows',
+          id,
+          frame: {
+            image: rgba(WORKING.width, WORKING.height),
+            coverage: new Uint8Array(16).fill(1),
+          },
+        },
+        transfer: [],
+      };
     const verdict = await (request.file as Blob).text();
     if (verdict === 'skip')
       return {
@@ -60,6 +72,8 @@ function alignHandler(): FakeHandler {
           image: rgba(WORKING.width, WORKING.height),
           coverage: new Uint8Array(16).fill(1),
         },
+        homography: Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1),
+        kernel: { b: 0, c: 0.5 },
         matches: 9,
         inliers: 9,
         sharpness: 1,
@@ -68,6 +82,30 @@ function alignHandler(): FakeHandler {
     };
   };
 }
+
+const oneMaskPerItem = (request: Record<string, unknown>) =>
+  (request.items as unknown[]).map(() => ({
+    width: 1,
+    height: 1,
+    data: new Uint8Array(1),
+  }));
+
+/** A single-photo worker that finds one mask per photo, and draws the trails again from masks it is given. */
+const moversHandler: FakeHandler = (request) => ({
+  response: (request.type === 'movers-trail'
+    ? {
+        type: 'movers-trailed',
+        id: request.id,
+        trail: { sum: { width: 1, height: 1 }, frames: 1 },
+      }
+    : {
+        type: 'movers-masked',
+        id: request.id,
+        masks: oneMaskPerItem(request),
+        standing: oneMaskPerItem(request),
+      }) as unknown as WorkerMessage,
+  transfer: [],
+});
 
 const stackHandler: FakeHandler = (request) => {
   const { id } = request;
@@ -144,19 +182,11 @@ describe('useExposure', () => {
   });
 
   it("searches for movers in every frame, from the page's own model folder, when the burst asks for it", async () => {
-    const single: FakeHandler = (request) => ({
-      response: {
-        type: 'movers-masked',
-        id: request.id,
-        masks: (request.items as unknown[]).map(() => ({
-          width: 1,
-          height: 1,
-          data: new Uint8Array(1),
-        })),
-      } as unknown as WorkerMessage,
-      transfer: [],
-    });
-    const factory = createFakeFactory(alignHandler(), stackHandler, single);
+    const factory = createFakeFactory(
+      alignHandler(),
+      stackHandler,
+      moversHandler,
+    );
     const { result } = renderHook(() => useExposure(factory, device(2)));
     act(() =>
       result.current.start(
@@ -176,19 +206,11 @@ describe('useExposure', () => {
   });
 
   it('asks for the trails with the standing blur chosen', async () => {
-    const single: FakeHandler = (request) => ({
-      response: {
-        type: 'movers-masked',
-        id: request.id,
-        masks: (request.items as unknown[]).map(() => ({
-          width: 1,
-          height: 1,
-          data: new Uint8Array(1),
-        })),
-      } as unknown as WorkerMessage,
-      transfer: [],
-    });
-    const factory = createFakeFactory(alignHandler(), stackHandler, single);
+    const factory = createFakeFactory(
+      alignHandler(),
+      stackHandler,
+      moversHandler,
+    );
     const { result } = renderHook(() => useExposure(factory, device(2)));
     act(() =>
       result.current.start(
@@ -292,7 +314,13 @@ describe('useExposure', () => {
     act(() => result.current.start(burst([file('ok')]), 'low'));
     expect(result.current.state).toEqual({
       status: 'running',
-      progress: { stage: 'reference', done: 0, total: 1, frames: [] },
+      progress: {
+        stage: 'reference',
+        done: 0,
+        total: 1,
+        frames: [],
+        reused: [],
+      },
     });
     await vi.waitFor(() => expect(result.current.state.status).toBe('failed'));
     expect(result.current.state).toMatchObject({
@@ -422,5 +450,72 @@ describe('useExposure', () => {
     await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
     unmount();
     expect(factory.stacks[0].terminated).toBe(true);
+  });
+
+  describe('what a run works out about the photos', () => {
+    const photos = [file('ok'), file('ok'), file('ok')];
+    const sent = (port: { sent: { type: string }[] }) =>
+      port.sent.map((message) => message.type);
+    const runTwice = async (
+      between: (controller: ReturnType<typeof useExposure>) => void,
+      second: Burst = burst(photos),
+    ) => {
+      const factory = createFakeFactory(
+        alignHandler(),
+        stackHandler,
+        moversHandler,
+      );
+      const { result } = renderHook(() => useExposure(factory, device(1)));
+      act(() =>
+        result.current.start(
+          { ...burst(photos), movers: { detail: 'fast', standingBlur: 0 } },
+          'low',
+        ),
+      );
+      await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
+      act(() => between(result.current));
+      const reports: unknown[] = [];
+      act(() => result.current.start(second, 'low'));
+      reports.push(result.current.state);
+      await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
+      return { factory, firstReport: reports[0] };
+    };
+
+    it('is taken over by the next run of the same photos, which matches nothing again and says so from its first report', async () => {
+      const { factory, firstReport } = await runTwice((controller) =>
+        controller.reset(),
+      );
+      const secondAligner = factory.aligners.at(-1);
+      if (!secondAligner) throw new Error('no aligner');
+      expect(sent(secondAligner)).not.toContain('align');
+      expect(sent(secondAligner)).toContain('warp-rows');
+      expect(firstReport).toMatchObject({
+        status: 'running',
+        progress: { reused: ['aligning'] },
+      });
+    });
+
+    it('keeps the movers too, so a new standing blur only draws the trails again', async () => {
+      const { factory } = await runTwice((controller) => controller.reset(), {
+        ...burst(photos),
+        movers: { detail: 'fast', standingBlur: 0.04 },
+      });
+      expect(factory.singles).toHaveLength(2);
+      expect(factory.singles[1].sent[0]).toMatchObject({
+        type: 'movers-trail',
+        trail: { standingBlur: 0.04 },
+      });
+    });
+
+    it('is forgotten when asked, so the next run aligns again', async () => {
+      const { factory, firstReport } = await runTwice((controller) => {
+        controller.reset();
+        controller.forget();
+      });
+      const secondAligner = factory.aligners.at(-1);
+      if (!secondAligner) throw new Error('no aligner');
+      expect(sent(secondAligner)).toContain('align');
+      expect(firstReport).toMatchObject({ progress: { reused: [] } });
+    });
   });
 });

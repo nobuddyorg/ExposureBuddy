@@ -166,7 +166,7 @@ test.describe('the whole journey', () => {
       0xff, 0xd8,
     ]);
 
-    await app.result.do.startOver();
+    await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
 

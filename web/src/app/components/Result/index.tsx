@@ -23,17 +23,20 @@ export interface ResultProps {
   result: ExposureResult;
   /** How many photos were picked, for the stats line. */
   totalCount: number;
-  /** Back to the picker; the page disposes the result. */
-  onStartOver: () => void;
+  /** Back to the picker with the same photos and settings; the page disposes the result. */
+  onChangeSettings: () => void;
+  /** Back to an empty picker; the page disposes the result. */
+  onNewPhotos: () => void;
   /** When the reference photo was taken, for the saved image. */
   shotDate: ShotDate;
 }
 
-/** The result screen: the composite on a canvas, the three sliders, compare, save, share and start over. */
+/** The result screen: the composite on a canvas, the three sliders, compare, save, share, and the ways back to the picker. */
 export default function Result({
   result,
   totalCount,
-  onStartOver,
+  onChangeSettings,
+  onNewPhotos,
   shotDate,
 }: ResultProps): React.JSX.Element {
   const { t, tCount } = useI18n();
@@ -134,7 +137,8 @@ export default function Result({
           comparing={compare.comparing}
           onDownload={() => void exporter.download()}
           onShare={() => void exporter.share(t('result.title'))}
-          onStartOver={onStartOver}
+          onChangeSettings={onChangeSettings}
+          onNewPhotos={onNewPhotos}
         />
         <p
           role="status"

@@ -45,6 +45,20 @@ export type SingleWorkerRequest =
       readonly detail: DetectionDetail;
       /** When set, a few frames also get their movers smeared along their paths at the working size; see `trail` in the answer. */
       readonly trail?: TrailSettings;
+    }
+  | {
+      readonly type: 'movers-trail';
+      readonly id: number;
+      /** As in `movers-masks`, in the order the masks were found in. */
+      readonly items: readonly {
+        readonly file: Blob;
+        readonly homography: Homography;
+      }[];
+      readonly working: Size;
+      /** What an earlier `movers-masked` answered for these items: the search is not done again. */
+      readonly masks: readonly GrayImage[];
+      readonly standing: readonly GrayImage[];
+      readonly trail: TrailSettings;
     };
 
 export type SingleWorkerResponse =
@@ -83,6 +97,19 @@ export type SingleWorkerResponse =
       readonly id: number;
       /** One per item, in order, laid over the reference: 255 where a person, a vehicle or an animal was found. */
       readonly masks: readonly GrayImage[];
+      /** One per item, in order: where people stand about, which the trails may blur. */
+      readonly standing: readonly GrayImage[];
       /** With `trail` asked for: the smeared movers of those frames added up, at the working size. */
-      readonly trail?: { readonly sum: SmearSum; readonly frames: number };
+      readonly trail?: MoversTrail;
+    }
+  | {
+      readonly type: 'movers-trailed';
+      readonly id: number;
+      readonly trail: MoversTrail;
     };
+
+/** The smeared movers of `frames` sampled frames added up, at the working size. */
+export interface MoversTrail {
+  readonly sum: SmearSum;
+  readonly frames: number;
+}

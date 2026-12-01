@@ -154,12 +154,21 @@ describe('createSingleService, movers', () => {
     ]);
   });
 
-  it('moves the masks out of the worker instead of copying them', async () => {
+  it('moves the masks and the standing areas out of the worker instead of copying them', async () => {
     const { service } = setup(decoded, found);
     const { transfer, response } = await service(movers());
     if (response.type !== 'movers-masked') throw new Error('wrong response');
-    expect(transfer).toHaveLength(2);
+    expect(transfer).toHaveLength(4);
     expect(transfer).toContain(response.masks[0].data.buffer);
+    expect(transfer).toContain(response.standing[1].data.buffer);
+  });
+
+  it('answers with one standing area per photo, at the size of its mask', async () => {
+    const { service } = setup(decoded, found);
+    const { response } = await service(movers());
+    if (response.type !== 'movers-masked') throw new Error('wrong response');
+    expect(response.standing).toHaveLength(2);
+    expect(response.standing[0]).toMatchObject({ width: 100, height: 50 });
   });
 
   describe('with the trails asked for', () => {
@@ -239,7 +248,7 @@ describe('createSingleService, movers', () => {
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect(transfer).toContain(response.trail?.sum.colour.buffer);
       expect(transfer).toContain(response.trail?.sum.coverage.buffer);
-      expect(transfer).toHaveLength(4);
+      expect(transfer).toHaveLength(6);
     });
 
     it('answers without a trail when none was asked for', async () => {
@@ -247,6 +256,81 @@ describe('createSingleService, movers', () => {
       const { response } = await service(movers({ working }));
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect('trail' in response).toBe(false);
+    });
+  });
+
+  describe('drawing the trails again from masks found before', () => {
+    const working = { width: 100, height: 50 };
+    const again = (standingBlur: number) =>
+      ({
+        type: 'movers-trail',
+        id: 7,
+        items: movers().items,
+        working,
+        masks: found,
+        standing: found,
+        trail: { standingBlur },
+      }) as const satisfies SingleWorkerRequest;
+
+    it('searches nothing and decodes only the chosen frames, at the working size', async () => {
+      const { service, seen } = setup(decoded, found);
+      await service(again(0));
+      expect(seen.map((call) => [call.longEdge, call.file])).toEqual([
+        [-100, FIRST],
+        [-100, SECOND],
+      ]);
+    });
+
+    it('answers with the trail the search would have drawn, moved out of the worker', async () => {
+      const { service } = setup(decoded, found);
+      const searched = await service(
+        movers({ working, trail: { standingBlur: 0 } }),
+      );
+      const { response, transfer } = await service(again(0));
+      if (
+        response.type !== 'movers-trailed' ||
+        searched.response.type !== 'movers-masked'
+      )
+        throw new Error('wrong response');
+      expect(response.id).toBe(7);
+      expect(response.trail).toEqual(searched.response.trail);
+      expect(transfer).toEqual([
+        response.trail.sum.colour.buffer,
+        response.trail.sum.coverage.buffer,
+      ]);
+    });
+
+    it('blurs the standing areas it was given as the settings now say', async () => {
+      const nobody = rectMask(100, 50, { x: 0, y: 0, width: 0, height: 0 });
+      const standing = rectMask(100, 50, {
+        x: 10,
+        y: 10,
+        width: 20,
+        height: 10,
+      });
+      const covered = async (standingBlur: number) => {
+        const { service } = setup(decoded, found);
+        const { response } = await service({
+          ...again(standingBlur),
+          masks: [nobody, nobody],
+          standing: [standing, standing],
+        });
+        if (response.type !== 'movers-trailed')
+          throw new Error('wrong response');
+        return response.trail.sum.coverage.some((value) => value > 0);
+      };
+      expect(await covered(0)).toBe(false);
+      expect(await covered(0.05)).toBe(true);
+    });
+
+    it('counts the smeared frames as the trail phase, tagged with the request id', async () => {
+      const { service, progress } = setup(decoded, found);
+      await service(again(0));
+      expect(progress).toEqual([
+        { type: 'movers-progress', id: 7, phase: 'trail', done: 0, total: 2 },
+        { type: 'movers-progress', id: 7, phase: 'trail', done: 1, total: 2 },
+        { type: 'movers-progress', id: 7, phase: 'trail', done: 2, total: 2 },
+      ]);
     });
   });
 

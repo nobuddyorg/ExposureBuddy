@@ -30,6 +30,7 @@ function renderProgress(
     done: 2,
     total: 4,
     frames: FRAMES,
+    reused: [],
     ...overrides,
   };
   const onCancel = vi.fn();
@@ -106,6 +107,27 @@ describe('Progress', () => {
     expect(chips[1]).not.toHaveAttribute('title');
     expect(chips[3]).not.toHaveAttribute('title');
     expect(chips[4]).not.toHaveAttribute('title');
+  });
+
+  it('lists the steps taken over from the last run as done, and nothing when none were', () => {
+    renderProgress({ stage: 'placing', reused: ['aligning', 'movers'] });
+    expect(screen.getByTestId('progress-stage')).toHaveTextContent(
+      'Placing the aligned photos',
+    );
+    const reused = screen.getByTestId('progress-reused');
+    expect(reused).toHaveTextContent('Kept from the last run');
+    const steps = screen.getAllByTestId('progress-reused-step');
+    expect(steps.map((step) => step.textContent)).toEqual([
+      'Photos aligned',
+      'People and vehicles found',
+    ]);
+    expect(steps.map((step) => step.dataset.step)).toEqual([
+      'aligning',
+      'movers',
+    ]);
+    cleanup();
+    renderProgress();
+    expect(screen.queryByTestId('progress-reused')).toBeNull();
   });
 
   it('shows no chip list before the frames are known', () => {

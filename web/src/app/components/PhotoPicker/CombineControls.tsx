@@ -7,6 +7,7 @@ import {
   DETECTION_DETAILS_IN_ORDER,
   MOVERS_MODES,
   STANDING_PEOPLE_IN_ORDER,
+  type BurstSettings,
   type MoversChoice,
   type MoversMode,
   type StandingPeople,
@@ -28,6 +29,8 @@ export interface CombineControlsProps {
   /** The size of the photo the pipeline aligns to, for the result-size line. */
   referenceSize: ReferenceSize;
   device: DeviceProfile;
+  /** The settings the controls open with: the last ones combined with, or the defaults. */
+  initial: BurstSettings;
   onCombine: (quality: OutputQuality, movers: MoversChoice) => void;
 }
 
@@ -37,13 +40,16 @@ export function CombineControls({
   unsupported,
   referenceSize,
   device,
+  initial,
   onCombine,
 }: CombineControlsProps) {
   const { t, tCount } = useI18n();
-  const [quality, setQuality] = useState<OutputQuality>('standard');
-  const [mode, setMode] = useState<MoversMode>('classic');
-  const [detail, setDetail] = useState<DetectionDetail>('fast');
-  const [standing, setStanding] = useState<StandingPeople>('keep');
+  const [quality, setQuality] = useState<OutputQuality>(initial.quality);
+  const [mode, setMode] = useState<MoversMode>(initial.movers.mode);
+  const [detail, setDetail] = useState<DetectionDetail>(initial.movers.detail);
+  const [standing, setStanding] = useState<StandingPeople>(
+    initial.movers.standing,
+  );
   const selectId = useId();
   const moversId = useId();
   const detailId = useId();

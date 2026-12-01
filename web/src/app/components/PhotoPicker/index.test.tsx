@@ -3,6 +3,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  DEFAULT_BURST_SETTINGS,
+  DEFAULT_SINGLE_DETAIL,
+} from '../../exposure/moversChoice';
 import type { PickedPhoto } from '../../exposure/pickedPhotos';
 import { usePickedPhotos } from '../../exposure/usePickedPhotos';
 import { I18nProvider } from '../../i18n/I18nProvider';
@@ -42,6 +46,8 @@ function renderPicker(overrides: Partial<PhotoPickerProps> = {}) {
     unsupported: false,
     referenceSize: { kind: 'none' },
     device: DEVICE,
+    initialSettings: DEFAULT_BURST_SETTINGS,
+    initialDetail: DEFAULT_SINGLE_DETAIL,
     onAdd: vi.fn(),
     onRemove: vi.fn(),
     onChooseReference: vi.fn(),
@@ -73,6 +79,8 @@ function WiredPicker({
       unsupported={false}
       referenceSize={{ kind: 'none' }}
       device={DEVICE}
+      initialSettings={DEFAULT_BURST_SETTINGS}
+      initialDetail={DEFAULT_SINGLE_DETAIL}
       onAdd={photos.add}
       onRemove={photos.remove}
       onChooseReference={photos.chooseReference}
@@ -225,6 +233,27 @@ describe('PhotoPicker, with photos', () => {
       mode: 'classic',
       detail: 'fast',
       standing: 'keep',
+    });
+  });
+
+  it('opens with the settings it is given, as after going back to change one', async () => {
+    const user = userEvent.setup();
+    const { onCombine } = renderPicker({
+      photos: picked(['a.jpg', 'b.jpg']),
+      initialSettings: {
+        quality: 'low',
+        movers: { mode: 'blur', detail: 'thorough', standing: 'strong' },
+      },
+    });
+    expect(screen.getByTestId('quality-select')).toHaveValue('low');
+    expect(screen.getByTestId('movers-select')).toHaveValue('blur');
+    expect(screen.getByTestId('movers-detail-select')).toHaveValue('thorough');
+    expect(screen.getByTestId('standing-select')).toHaveValue('strong');
+    await user.click(screen.getByTestId('combine'));
+    expect(onCombine).toHaveBeenLastCalledWith('low', {
+      mode: 'blur',
+      detail: 'thorough',
+      standing: 'strong',
     });
   });
 
@@ -517,6 +546,17 @@ describe('PhotoPicker, single-photo mode', () => {
     expect(select).toHaveValue('thorough');
     expect(select).toHaveAccessibleName('Detection');
     await userEvent.selectOptions(select, 'fast');
+    await userEvent.click(screen.getByTestId('single-photo'));
+    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith('fast');
+  });
+
+  it('opens with the detail it is given, as after going back to change it', async () => {
+    const props = renderPicker({
+      photos: picked(['a.jpg']),
+      reference: 0,
+      initialDetail: 'fast',
+    });
+    expect(screen.getByTestId('detail-select')).toHaveValue('fast');
     await userEvent.click(screen.getByTestId('single-photo'));
     expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith('fast');
   });
