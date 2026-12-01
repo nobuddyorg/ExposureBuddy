@@ -79,10 +79,23 @@ describe('singleCount', () => {
     ).toBe('progress.model_count:{"done":4,"total":17}');
   });
 
-  it('is empty when the size is unknown or the stage is not the download', () => {
+  it('counts the sections of the photo searched while people are found', () => {
+    expect(singleCount(t, { stage: 'detect', done: 40, total: 90 })).toBe(
+      'progress.count_sections:{"done":40,"total":90}',
+    );
+  });
+
+  it('is empty when the size is unknown', () => {
     expect(singleCount(t, { stage: 'model', done: 4 * MIB, total: 0 })).toBe(
       '',
     );
-    expect(singleCount(t, { stage: 'detect', done: 0, total: 1 })).toBe('');
+    expect(singleCount(t, { stage: 'detect', done: 0, total: 0 })).toBe('');
   });
+
+  it.each(['decode', 'prepare', 'render'] as const)(
+    'is empty for the %s step, which is one item',
+    (stage) => {
+      expect(singleCount(t, { stage, done: 0, total: 1 })).toBe('');
+    },
+  );
 });

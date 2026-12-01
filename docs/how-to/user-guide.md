@@ -52,6 +52,9 @@ sharp.
   searches small sections of the photo for people far away and takes about
   a minute on a laptop, longer on a phone; _fast_ takes about a quarter of
   that and finds the nearer people.
+- **While it works**, the photo is shown, dimmed, above the progress: the
+  search counts the sections of the photo it has looked at and, once a few
+  are done, says about how long it still needs.
 - **On the result screen**, pick the effect and set its strength. Motion blur
   and smear also take a direction in degrees (0 is to the right, 90 is
   down); a smear trails behind the movement. The outline slider widens the
@@ -103,9 +106,12 @@ you scroll through a long burst.
 
 ## While it combines
 
-The progress screen names the stage: reading the photos, finding features in
+The progress screen shows the reference photo, dimmed, and names the stage: reading the photos, finding features in
 the reference photo (the middle one of the burst, or the one you marked), aligning the others onto
-it, stacking, rendering. Every photo has its own status line: waiting,
+it, finding people and vehicles and drawing their trails (with **Moving things** on blur), stacking, rendering. Each step
+says how far it is in photos (or, while stacking, in percent) and, once a
+few photos are done, about how long it still needs, from how fast this run
+has gone so far on this device. Every photo has its own status line: waiting,
 reference, aligned with how many matches held, blurred, skipped, or could
 not be read.
 

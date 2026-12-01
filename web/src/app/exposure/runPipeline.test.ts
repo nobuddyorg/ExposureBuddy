@@ -270,11 +270,11 @@ describe('runPipeline', () => {
     );
     expect(stages).toEqual([
       'reference:0/1',
-      'aligning:0/4',
-      'aligning:1/4',
-      'aligning:2/4',
-      'aligning:3/4',
-      'aligning:4/4',
+      'aligning:1/5',
+      'aligning:2/5',
+      'aligning:3/5',
+      'aligning:4/5',
+      'aligning:5/5',
       'stacking:0/100',
       'stacking:50/100',
       'compositing:0/1',

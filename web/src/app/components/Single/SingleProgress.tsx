@@ -4,24 +4,30 @@ import { useId } from 'react';
 
 import type { SingleProgress as Progress } from '../../exposure/runSingle';
 import { useI18n } from '../../i18n/useI18n';
+import { ProgressPhoto } from '../Progress/ProgressPhoto';
+import { StepStatus } from '../Progress/StepStatus';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
 import { singleCount, singlePercent, singleStageLabel } from './labels';
 
 export interface SingleProgressProps {
   progress: Progress;
+  /** The photo, shown dimmed while its people are found; none before one is picked. */
+  photo?: File;
+  /** What the current step still needs at its pace so far; absent until a few of its items are done. */
+  millisecondsLeft?: number;
   onCancel: () => void;
 }
 
-/** The screen shown while one photo is read and its people found: the stage, one bar, and the way out. */
+/** The screen shown while one photo is read and its people found: the photo, the step, one bar, and the way out. */
 export default function SingleProgress({
   progress,
+  photo,
+  millisecondsLeft,
   onCancel,
 }: SingleProgressProps) {
   const { t } = useI18n();
   const titleId = useId();
-  const stage = singleStageLabel(t, progress.stage);
-  const count = singleCount(t, progress);
   const percent = singlePercent(progress);
 
   return (
@@ -42,29 +48,14 @@ export default function SingleProgress({
         />
       </div>
 
-      <div aria-live="polite" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p data-testid="progress-stage" className="font-medium">
-            {stage}
-          </p>
-          <p className="text-sm text-muted-foreground tabular-nums">{count}</p>
-        </div>
-        <div
-          role="progressbar"
-          data-testid="progress-bar"
-          aria-label={stage}
-          aria-valuemin={0}
-          aria-valuenow={percent}
-          aria-valuemax={100}
-          aria-valuetext={count === '' ? stage : `${stage}: ${count}`}
-          className="h-2 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-      </div>
+      {photo && <ProgressPhoto file={photo} />}
+
+      <StepStatus
+        stage={singleStageLabel(t, progress.stage)}
+        count={singleCount(t, progress)}
+        bar={{ now: percent, max: 100, percent }}
+        millisecondsLeft={millisecondsLeft}
+      />
 
       <div className="flex justify-end">
         <button

@@ -13,11 +13,17 @@ import {
   type SingleProgress,
   type SingleResult,
 } from './runSingle';
+import { followPace, millisecondsLeft, type StepPace } from './timeLeft';
 import type { WorkerFactory } from './workerPort';
 
 type SinglePhotoState =
   | { readonly status: 'idle' }
-  | { readonly status: 'running'; readonly progress: SingleProgress }
+  | {
+      readonly status: 'running';
+      readonly progress: SingleProgress;
+      /** What the current step still needs at its pace so far, once a few of its items are done. */
+      readonly millisecondsLeft?: number;
+    }
   | { readonly status: 'ready'; readonly result: SingleResult }
   | ({ readonly status: 'failed' } & FailedSingleRun);
 
@@ -59,6 +65,7 @@ export function useSinglePhoto(
     const run: Run = { controller: new AbortController(), result: null };
     activeRun.current = run;
     let lastProgress = INITIAL_PROGRESS;
+    let pace: StepPace | undefined;
     setState({ status: 'running', progress: INITIAL_PROGRESS });
     runSinglePhoto({
       file,
@@ -69,7 +76,17 @@ export function useSinglePhoto(
       signal: run.controller.signal,
       onProgress: (progress) => {
         lastProgress = progress;
-        setState({ status: 'running', progress });
+        pace = followPace(pace, {
+          step: progress.stage,
+          done: progress.done,
+          total: progress.total,
+          at: performance.now(),
+        });
+        setState({
+          status: 'running',
+          progress,
+          millisecondsLeft: millisecondsLeft(pace),
+        });
       },
     }).then(
       (result) => {

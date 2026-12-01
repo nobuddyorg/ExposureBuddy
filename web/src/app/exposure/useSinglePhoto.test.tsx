@@ -208,6 +208,34 @@ describe('useSinglePhoto', () => {
     expect(hook.result.current.state.status).toBe('ready');
   });
 
+  it('estimates what the step still needs from its pace so far, once a few sections are done', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const handler: FakeHandler = (message, post) => {
+      // The first section is seen at 0.5 s, then one every second.
+      for (const done of [0, 1, 2, 3]) {
+        clock = 500 + done * 1000;
+        post({
+          type: 'single-progress',
+          id: message.id,
+          stage: 'detect',
+          done,
+          total: 10,
+        } as SingleWorkerResponse);
+      }
+      return new Promise<never>(() => {});
+    };
+    const { hook } = setup(handler);
+    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    await flush();
+    expect(hook.result.current.state).toEqual({
+      status: 'running',
+      progress: { stage: 'detect', done: 3, total: 10 },
+      millisecondsLeft: 7000,
+    });
+    vi.restoreAllMocks();
+  });
+
   it('frees the worker when it unmounts mid-run', async () => {
     const { hook, factory } = setup(() => new Promise<never>(() => {}));
     act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));

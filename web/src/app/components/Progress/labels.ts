@@ -1,4 +1,7 @@
-import type { PipelineStage } from '../../exposure/runPipeline';
+import type {
+  PipelineProgress,
+  PipelineStage,
+} from '../../exposure/runPipeline';
 import type { useI18n } from '../../i18n/useI18n';
 import type { AlignmentStatus, FrameReport } from '../../vision/types';
 
@@ -13,6 +16,8 @@ export function stageLabel(t: Translate, stage: PipelineStage): string {
       return t('progress.aligning');
     case 'movers':
       return t('progress.movers');
+    case 'trails':
+      return t('progress.trails');
     case 'stacking':
       return t('progress.stacking');
     case 'compositing':
@@ -51,4 +56,39 @@ export function frameDetail(t: Translate, frame: FrameReport): string {
 export function percentDone(done: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((done / total) * 100)));
+}
+
+/** The step's count in the user's terms: photos, or a percentage while stacking; empty for a step of one item. */
+export function progressCount(
+  t: Translate,
+  { stage, done, total }: PipelineProgress,
+): string {
+  switch (stage) {
+    case 'aligning':
+    case 'movers':
+    case 'trails':
+      return t('progress.count_photos', { done, total });
+    case 'stacking':
+      return t('progress.count_percent', { percent: percentDone(done, total) });
+    case 'reference':
+    case 'compositing':
+      return '';
+  }
+}
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+/** Seconds are rounded up to this step, so the estimate does not flicker with every report. */
+const SECONDS_STEP = 5;
+
+/** `About 40 s left for this step`, in steps of five seconds up to a minute, then in whole minutes. */
+export function timeLeftLabel(t: Translate, milliseconds: number): string {
+  const seconds =
+    Math.max(1, Math.ceil(milliseconds / (SECONDS_STEP * SECOND))) *
+    SECONDS_STEP;
+  if (seconds < MINUTE / SECOND)
+    return t('progress.time_left_seconds', { seconds });
+  return t('progress.time_left_minutes', {
+    minutes: Math.round(milliseconds / MINUTE),
+  });
 }

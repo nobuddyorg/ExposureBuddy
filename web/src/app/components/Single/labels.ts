@@ -73,11 +73,15 @@ export function singlePercent({ stage, done, total }: SingleProgress): number {
 
 const MEBIBYTE = 1024 * 1024;
 
-/** `4 of 17 MB` while the model downloads and its size is known; empty otherwise. */
+/** `4 of 17 MB` while the model downloads, `40 of 90 sections` while people are looked for; empty for a step of one item. */
 export function singleCount(t: Translate, progress: SingleProgress): string {
-  if (progress.stage !== 'model' || progress.total <= 0) return '';
-  return t('progress.model_count', {
-    done: Math.round(progress.done / MEBIBYTE),
-    total: Math.round(progress.total / MEBIBYTE),
-  });
+  const { stage, done, total } = progress;
+  if (total <= 0) return '';
+  if (stage === 'model')
+    return t('progress.model_count', {
+      done: Math.round(done / MEBIBYTE),
+      total: Math.round(total / MEBIBYTE),
+    });
+  if (stage === 'detect') return t('progress.count_sections', { done, total });
+  return '';
 }

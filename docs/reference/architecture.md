@@ -22,7 +22,7 @@ web/src/app/
   useWakeLock.ts   keeps the screen on while the pipeline runs
   useLeaveWarning.ts   asks to confirm leaving while a run or an unsaved result would be lost
   components/      React only: AppShell (chrome around every page), Header, Help,
-                   PhotoPicker, Progress, Result, PipelineError, ui/ (class helpers, Dialog)
+                   PhotoPicker, Progress, Result, PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
   exposure/        the pipeline as the UI sees it: runPipeline (coordinator), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export)
@@ -60,7 +60,15 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
 ## The pipeline
 
 One burst goes through five stages. Each stage reports progress to the UI as
-`{ stage, done, total, frames }`.
+`{ stage, done, total, frames }`, in units the screen can name: photos while
+aligning (the reference counts as the first one in place) and while movers are
+searched (`movers`) and smeared (`trails`), a percentage while stacking, none
+for the one-item steps. The hooks stamp every report with `performance.now()`
+and fold it into the step's pace (`exposure/timeLeft.ts`, pure, the clock
+passed in): once the count has moved on three times in a step, the time left is
+the items left times the time per item since the step was first seen, shown as
+"about 40 s left for this step". The progress card shows the reference photo
+(or the single photo) dimmed above it, from the picked file's object URL.
 
 1. **Decode.** Every file is decoded in a worker with `createImageBitmap`
    (`imageOrientation: 'from-image'`, so EXIF rotation is applied) and drawn
@@ -251,8 +259,9 @@ the coordinator, which sends them to the stack worker after the last strip as
 `set-trail`. The session keeps them and, at every render, redraws the long
 exposure as `background × (1 − coverage) + colour`, mixed with the plain mean by
 the trail slider (`stack/trailMean.ts`), so the background mode and the sliders
-keep working. Progress goes out as `movers-progress` (frames searched, then
-frames smeared).
+keep working. Progress goes out as `movers-progress` with a `phase`: `search`
+(photos searched, of every aligned one), then `trail` (photos smeared, of the
+sampled ones), which the coordinator reports as the `movers` and `trails` stages.
 
 ## The single-photo mode
 
@@ -269,7 +278,9 @@ reject a mask under 0.2 % of the photo; lift the people into a layer and fill th
 outline width rebuilds the scene from the grown mask) and
 `single-render-original` (the photo, for compare). Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
-during `model`, `done` and `total` are bytes of the model and the runtime.
+during `model`, `done` and `total` are bytes of the model and the runtime,
+during `detect` the sections of the photo (the whole photo and its tiles) the
+model has seen. The mask found so far is not shown while the search runs.
 `runSinglePhoto` then reports `render` while the first effect renders at the
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
@@ -290,7 +301,7 @@ device and what the host sees.
 | State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `combine`, `picker-notice` |
-| Combining      | `Progress`                                                                | `progress`, `progress-stage`, `progress-bar`, `frame-status`, `cancel`                                                                                                                                                                                                   |
+| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `frame-status`, `cancel`                                                                                                                                         |
 | Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `download`, `share`, `start-over`           |
 | One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                   |
 | Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                    |

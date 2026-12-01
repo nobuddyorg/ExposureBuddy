@@ -7,22 +7,28 @@ import { useI18n } from '../../i18n/useI18n';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
 import { FrameChip } from './FrameChip';
-import { percentDone, stageLabel } from './labels';
+import { percentDone, progressCount, stageLabel } from './labels';
+import { ProgressPhoto } from './ProgressPhoto';
+import { StepStatus } from './StepStatus';
 
 export interface ProgressProps {
   progress: PipelineProgress;
+  /** The reference photo, shown dimmed while the burst is combined; none before one is picked. */
+  photo?: File;
+  /** What the current step still needs at its pace so far; absent until a few of its items are done. */
+  millisecondsLeft?: number;
   onCancel: () => void;
 }
 
-/** The screen shown while the pipeline runs: the stage, a bar, one chip per photo, and the way out. */
-export default function Progress({ progress, onCancel }: ProgressProps) {
+/** The screen shown while the pipeline runs: the reference photo, the step, a bar, one chip per photo, and the way out. */
+export default function Progress({
+  progress,
+  photo,
+  millisecondsLeft,
+  onCancel,
+}: ProgressProps) {
   const { t } = useI18n();
   const titleId = useId();
-  const stage = stageLabel(t, progress.stage);
-  const count = t('progress.count', {
-    done: progress.done,
-    total: progress.total,
-  });
 
   return (
     <section
@@ -42,30 +48,18 @@ export default function Progress({ progress, onCancel }: ProgressProps) {
         />
       </div>
 
-      {/* Polite, on the stage line only: each frame's chip changing would otherwise be read out too. */}
-      <div aria-live="polite" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p data-testid="progress-stage" className="font-medium">
-            {stage}
-          </p>
-          <p className="text-sm text-muted-foreground tabular-nums">{count}</p>
-        </div>
-        <div
-          role="progressbar"
-          data-testid="progress-bar"
-          aria-label={stage}
-          aria-valuemin={0}
-          aria-valuenow={progress.done}
-          aria-valuemax={progress.total}
-          aria-valuetext={count}
-          className="h-2 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
-            style={{ width: `${percentDone(progress.done, progress.total)}%` }}
-          />
-        </div>
-      </div>
+      {photo && <ProgressPhoto file={photo} />}
+
+      <StepStatus
+        stage={stageLabel(t, progress.stage)}
+        count={progressCount(t, progress)}
+        bar={{
+          now: progress.done,
+          max: progress.total,
+          percent: percentDone(progress.done, progress.total),
+        }}
+        millisecondsLeft={millisecondsLeft}
+      />
 
       {progress.frames.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">
