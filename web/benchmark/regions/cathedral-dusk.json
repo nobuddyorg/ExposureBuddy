@@ -1,0 +1,53 @@
+{
+  "reference": "frame-07.jpg",
+  "patches": [
+    {
+      "name": "centre",
+      "note": "nave windows, pinnacles and gables, right of the frame's centre",
+      "x": 950,
+      "y": 2150,
+      "width": 384,
+      "height": 384
+    },
+    {
+      "name": "upper left",
+      "note": "the left tower's windows and buttresses",
+      "x": 380,
+      "y": 1300,
+      "width": 384,
+      "height": 384
+    },
+    {
+      "name": "upper right",
+      "note": "the spire's tracery, some sky on both sides",
+      "x": 1450,
+      "y": 1450,
+      "width": 384,
+      "height": 384
+    },
+    {
+      "name": "lower left",
+      "note": "the left wall with the round window and the statues, above the crowd",
+      "x": 150,
+      "y": 2250,
+      "width": 384,
+      "height": 384
+    },
+    {
+      "name": "lower right",
+      "note": "the base of the spire and its windows, above the market stalls",
+      "x": 1700,
+      "y": 2250,
+      "width": 384,
+      "height": 384
+    }
+  ],
+  "ground": {
+    "name": "ground",
+    "note": "approximate: paving in the lower middle that the crowd walks across in most frames",
+    "x": 700,
+    "y": 3350,
+    "width": 800,
+    "height": 400
+  }
+}

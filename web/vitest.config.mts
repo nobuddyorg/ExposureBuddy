@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 import { MUTATE_TARGETS } from './mutation-targets.mjs';
 
@@ -27,6 +27,8 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     // scripts/: only a build script whose output ships (the precache manifest) has a test beside it.
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
+    // The burst benchmark takes minutes on real photos; `npm run benchmark:bursts` runs it (vitest.benchmark.config.mts).
+    exclude: [...configDefaults.exclude, 'src/**/*.benchmark.test.ts'],
     coverage: {
       provider: 'v8',
       // `json-summary` feeds ci.yml's vitest-coverage-report-action.
