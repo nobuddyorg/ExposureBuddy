@@ -20,6 +20,13 @@ const DEVICE = { poolSize: 2, budgetBytes: DEFAULT_BUDGET_BYTES };
 function singleHandler(found: boolean): FakeHandler {
   return (message, post) => {
     const { id } = message;
+    if (message.type === 'single-render') {
+      const image = { width: 4, height: 4, data: new Uint8ClampedArray(64) };
+      return {
+        response: { type: 'single-rendered', id, image },
+        transfer: [],
+      } as Served<WorkerMessage>;
+    }
     if (message.type !== 'single-prepare') throw new Error('unexpected');
     post({
       type: 'single-progress',
@@ -164,8 +171,10 @@ describe('useSinglePhoto', () => {
 
   it('shows each stage the worker reports while it is still running', async () => {
     let finish: (() => void) | undefined;
+    const answer = singleHandler(true);
     const handler: FakeHandler = (message, post) => {
       const { id } = message;
+      if (message.type === 'single-render') return answer(message, post);
       post({
         type: 'single-progress',
         id,

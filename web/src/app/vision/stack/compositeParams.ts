@@ -50,6 +50,13 @@ export function defaultCompositeParams({
   });
 }
 
+/** `defaults` for a long exposure that draws its movers as trails: the trails as they are, at full strength, with nothing smeared over them. */
+export function trailCompositeParams(
+  defaults: CompositeParams,
+): CompositeParams {
+  return { ...defaults, ghostStrength: 1, ghostBlur: 0, glow: 0, trail: 1 };
+}
+
 /** Returns `params` with strength and glow clamped to [0, 1], blur to [0, 32]; a NaN falls back to its default. */
 export function clampCompositeParams(params: CompositeParams): CompositeParams {
   return {

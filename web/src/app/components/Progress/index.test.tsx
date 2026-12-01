@@ -54,7 +54,7 @@ describe('Progress', () => {
   it.each([
     ['reference', 'Finding features in the reference photo'],
     ['stacking', 'Stacking'],
-    ['compositing', 'Rendering'],
+    ['compositing', 'Rendering the picture'],
   ] as const)('labels the %s stage', (stage, label) => {
     renderProgress({ stage });
     expect(screen.getByTestId('progress-stage')).toHaveTextContent(label);

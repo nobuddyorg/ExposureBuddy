@@ -34,15 +34,21 @@ const drawnImages = () =>
   stubs.context.putImageData.mock.calls.map(([drawn]) => drawn as ImageData);
 
 describe('Result: mounting', () => {
-  it('renders the defaults and draws the composite at the result size', async () => {
+  it('draws the picture the run rendered in the same commit, at the result size, without rendering again', () => {
     const composite = rgbaImage(4, 3, 100);
-    const render = vi.fn(async () => composite);
-    renderResult(fakeResult({ render }));
-    expect(render).toHaveBeenCalledExactlyOnceWith(FAKE_RESULT_DEFAULTS);
-    await waitFor(() => expect(stubs.context.putImageData).toHaveBeenCalled());
+    const render = vi.fn(async () => rgbaImage(4, 3, 1));
+    renderResult(
+      fakeResult({
+        render,
+        opening: { params: FAKE_RESULT_DEFAULTS, image: composite },
+      }),
+    );
+    expect(drawnImages()).toHaveLength(1);
     const [drawn] = drawnImages();
     expect([drawn.width, drawn.height]).toEqual([4, 3]);
     expect(drawn.data).toBe(composite.data);
+    expect(render).not.toHaveBeenCalled();
+    expect(screen.getByTestId('download')).toBeEnabled();
     const canvas = screen.getByTestId('result-canvas');
     expect(canvas).toHaveAttribute('width', '4');
     expect(canvas).toHaveAttribute('height', '3');
@@ -120,6 +126,9 @@ describe('Result: mounting', () => {
     renderResult(
       fakeResult({ render: vi.fn(() => Promise.reject(new Error('lost'))) }),
     );
+    fireEvent.change(screen.getByTestId('ghost-slider'), {
+      target: { value: '40' },
+    });
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Something went wrong: lost',
@@ -176,7 +185,7 @@ describe('Result: sliders', () => {
         trail: 1,
       }),
     );
-    expect(render).toHaveBeenCalledTimes(3);
+    expect(render).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -251,9 +260,15 @@ describe('Result: compare', () => {
     const user = userEvent.setup();
     const composite = rgbaImage(4, 3, 100);
     const reference = rgbaImage(4, 3, 200);
-    const render = vi.fn(async () => composite);
+    const render = vi.fn(async () => rgbaImage(4, 3, 1));
     const renderReference = vi.fn(async () => reference);
-    renderResult(fakeResult({ render, renderReference }));
+    renderResult(
+      fakeResult({
+        render,
+        renderReference,
+        opening: { params: FAKE_RESULT_DEFAULTS, image: composite },
+      }),
+    );
     await waitFor(() => expect(stubs.context.putImageData).toHaveBeenCalled());
     const toggle = screen.getByTestId('compare-toggle');
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -284,7 +299,7 @@ describe('Result: compare', () => {
       'Combined long-exposure image',
     );
     expect(renderReference).toHaveBeenCalledOnce();
-    expect(render).toHaveBeenCalledOnce();
+    expect(render).not.toHaveBeenCalled();
   });
 
   it('shows the single photo while the image is pressed and the composite again on release', async () => {
@@ -292,8 +307,8 @@ describe('Result: compare', () => {
     const reference = rgbaImage(4, 3, 200);
     renderResult(
       fakeResult({
-        render: async () => composite,
         renderReference: async () => reference,
+        opening: { params: FAKE_RESULT_DEFAULTS, image: composite },
       }),
     );
     await waitFor(() => expect(stubs.context.putImageData).toHaveBeenCalled());

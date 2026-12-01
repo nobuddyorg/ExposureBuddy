@@ -129,7 +129,12 @@ blur(moved − background) + glow × blur(max(moved − background, 0))`, where
    works one colour channel at a time with the blur done in place, so only
    two single-channel float layers exist at once. It re-runs on every slider
    change in the stack worker, so the aligned frames are never touched again,
-   and the canvas shows the new frame within a debounce.
+   and the canvas shows the new frame within a debounce. The first render, at
+   the look the result opens with, is part of the run: it reports the
+   `compositing` stage ("Rendering the picture") and the run resolves with
+   the picture (`ExposureResult.opening`). It is the slowest render (the noise
+   smoothing and the hole fill happen there), and the result screen opens on a
+   drawn canvas, never an empty one.
 
 Export draws the composite at working resolution to a canvas and hands the
 JPEG to `navigator.share` when the browser can share files, else to a download
@@ -265,6 +270,9 @@ outline width rebuilds the scene from the grown mask) and
 `single-render-original` (the photo, for compare). Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
 during `model`, `done` and `total` are bytes of the model and the runtime.
+`runSinglePhoto` then reports `render` while the first effect renders at the
+default params, and resolves with it (`SingleResult.opening`), so the result
+screen opens on a drawn picture.
 Nobody found ends on the error screen with the `no_people` failure, never on
 an unchanged photo. By arithmetic, not yet by measurement: a layer is 16
 bytes per pixel and smoke holds three at once, plus the plate and the photo

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EFFECTS } from '../../vision/effects/effectParams';
-import type { SingleStage } from '../../vision/pipeline/singleProtocol';
+import type { SingleProgressStage } from '../../exposure/runSingle';
 import {
   effectLabels,
   singleCount,
@@ -14,12 +14,19 @@ const t = (key: string, values?: Record<string, string | number>) =>
 
 describe('singleStageLabel', () => {
   it('names every stage with its own key', () => {
-    const stages: SingleStage[] = ['decode', 'model', 'detect', 'prepare'];
+    const stages: SingleProgressStage[] = [
+      'decode',
+      'model',
+      'detect',
+      'prepare',
+      'render',
+    ];
     expect(stages.map((stage) => singleStageLabel(t, stage))).toEqual([
       'progress.decode',
       'progress.model',
       'progress.detect',
       'progress.prepare',
+      'progress.render',
     ]);
   });
 });
@@ -37,17 +44,21 @@ describe('effectLabels', () => {
 
 describe('singlePercent', () => {
   it('starts each stage where the one before ended', () => {
-    const at = (stage: SingleStage) =>
+    const at = (stage: SingleProgressStage) =>
       singlePercent({ stage, done: 0, total: 1 });
     expect(
-      ['decode', 'model', 'detect', 'prepare'].map((s) => at(s as SingleStage)),
-    ).toEqual([0, 5, 70, 90]);
+      ['decode', 'model', 'detect', 'prepare', 'render'].map((s) =>
+        at(s as SingleProgressStage),
+      ),
+    ).toEqual([0, 5, 70, 90, 95]);
   });
 
   it('moves through the stage as its work is done', () => {
     expect(singlePercent({ stage: 'model', done: 5, total: 10 })).toBe(38);
     expect(singlePercent({ stage: 'model', done: 10, total: 10 })).toBe(70);
     expect(singlePercent({ stage: 'detect', done: 1, total: 1 })).toBe(90);
+    expect(singlePercent({ stage: 'prepare', done: 1, total: 1 })).toBe(95);
+    expect(singlePercent({ stage: 'render', done: 1, total: 1 })).toBe(100);
   });
 
   it('holds at the start of a stage whose size is not known, and never leaves the stage', () => {

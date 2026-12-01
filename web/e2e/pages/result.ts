@@ -17,6 +17,7 @@ interface Result {
     canvasDigest(): Promise<number>;
     canvasPixels(): Promise<DecodedPng>;
     download(): Promise<Download>;
+    drawnOnArrival(): Promise<number>;
     holdCompare(): Promise<void>;
     openControls(): Promise<void>;
     releaseCompare(): Promise<void>;
@@ -28,6 +29,7 @@ interface Result {
     startOver(): Promise<void>;
     toggleCompare(): Promise<void>;
     toggleTrails(): Promise<void>;
+    watchCanvasArrival(): Promise<void>;
   };
   locators: {
     buttons: {
@@ -65,6 +67,9 @@ function canvasDigest(canvas: Locator) {
     return hash >>> 0;
   });
 }
+
+/** Where `watchCanvasArrival` leaves the share of the canvas that was drawn when it entered the page. */
+type ArrivalWindow = Window & { resultCanvasArrival?: Promise<number> };
 
 /** Sets a range input's value through the prototype setter, so React's value tracker sees the change; false when already there. */
 function setRangeValue(input: Locator, fraction: number) {
@@ -152,6 +157,43 @@ export function initResult(page: Page): Result {
         locators.buttons.download.click(),
       ]);
       return download;
+    },
+    // Call before the run starts: the canvas is read in the same task that adds it, before anything could draw on it later.
+    watchCanvasArrival: () =>
+      page.evaluate(() => {
+        (window as ArrivalWindow).resultCanvasArrival = new Promise(
+          (resolve) => {
+            const observer = new MutationObserver(() => {
+              const canvas = document.querySelector<HTMLCanvasElement>(
+                '[data-testid="result-canvas"]',
+              );
+              if (!canvas) return;
+              observer.disconnect();
+              const context = canvas.getContext('2d');
+              if (!context) throw new Error('result canvas has no 2d context');
+              const { data } = context.getImageData(
+                0,
+                0,
+                canvas.width,
+                canvas.height,
+              );
+              let opaque = 0;
+              for (let alpha = 3; alpha < data.length; alpha += 4)
+                if (data[alpha] === 255) opaque += 1;
+              resolve(opaque / (canvas.width * canvas.height));
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+          },
+        );
+      }),
+    // The share of the canvas, 0–1, that held a drawn pixel the moment it entered the page.
+    drawnOnArrival: async () => {
+      const arrival = await page.evaluate(
+        () => (window as ArrivalWindow).resultCanvasArrival,
+      );
+      if (arrival === undefined)
+        throw new Error('call watchCanvasArrival before the run starts');
+      return arrival;
     },
     // On a phone the sliders sit behind the "Adjust the look" bar; on a desktop the bar is not there.
     openControls: async () => {

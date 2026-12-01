@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { emptySmearSum } from '../vision/effects/smear';
 import {
+  defaultCompositeParams,
+  trailCompositeParams,
+} from '../vision/stack/compositeParams';
+import {
   transferablesOf,
   type WorkerMessage,
 } from '../vision/pipeline/protocol';
@@ -282,6 +286,22 @@ describe('runPipeline with movers', () => {
       );
       expect(stack.transfers[set]).toEqual(transferablesOf(trailSum));
       expect(stack.transfers[set].length).toBeGreaterThan(0);
+    });
+
+    it('renders the first picture after the trails arrive, with the trails as they are', async () => {
+      const { workers, result } = start({ movers: MOVERS }, withTrail);
+      const exposure = await result;
+      const sent = workers.stacks[0].sent;
+      expect(sent.map((request) => request.type).slice(-2)).toEqual([
+        'set-trail',
+        'render',
+      ]);
+      const defaults = defaultCompositeParams({
+        frameCount: exposure.alignedCount,
+        longEdge: Math.max(exposure.width, exposure.height),
+      });
+      expect(exposure.opening.params).toEqual(trailCompositeParams(defaults));
+      expect(sent.at(-1)).toMatchObject({ params: exposure.opening.params });
     });
 
     it('tells the result its movers are drawn as trails, and only then', async () => {

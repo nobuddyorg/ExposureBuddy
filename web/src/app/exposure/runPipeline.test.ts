@@ -8,6 +8,7 @@ import type {
   WorkingSizing,
 } from '../vision/pipeline/protocol';
 import { NO_OVERLAP_MESSAGE } from '../vision/pipeline/protocol';
+import { defaultCompositeParams } from '../vision/stack/compositeParams';
 import { PipelineError } from './failure';
 import {
   createFakeFactory,
@@ -240,7 +241,14 @@ describe('runPipeline', () => {
       'add-frame',
       'crop',
       'stack-rows',
+      'render',
     ]);
+    // The first picture is rendered before the run resolves, at the defaults for three frames and a 6 px long edge.
+    const opening = defaultCompositeParams({ frameCount: 3, longEdge: 6 });
+    expect(stack.sent[5]).toMatchObject({ type: 'render', params: opening });
+    expect(exposure.opening.params).toEqual(opening);
+    expect(exposure.opening.image.data[0]).toBe(5);
+    expect(exposure.trailedMovers).toBe(false);
     // Pixel buffers travel as transferables, never as copies.
     expect(stack.transfers[0]).toHaveLength(1);
     expect(stack.transfers[1]).toHaveLength(2);
@@ -408,6 +416,7 @@ describe('runPipeline', () => {
       'rows 0',
       'rows 2',
       'stack-rows {"start":4,"end":5}',
+      'render undefined',
     ]);
     const warps = everyRequest(factory).filter(
       (message) => message.type === 'warp-rows',
@@ -695,6 +704,63 @@ describe('runPipeline', () => {
     );
     controller.abort();
     expect(await outcomeOf(result)).toBe('cancelled');
+  });
+
+  it('opens a portrait result with the look of its long edge, the height', async () => {
+    const stack = stackHandler();
+    const rect = { x: 0, y: 0, width: 4, height: 1600 };
+    const { result } = run(['ok', 'ok'], {
+      workers: createFakeFactory(alignHandler(), (request, post) =>
+        request.type === 'crop'
+          ? {
+              response: {
+                type: 'cropped',
+                id: request.id,
+                rect,
+                frameCount: 2,
+              },
+              transfer: [],
+            }
+          : stack(request, post),
+      ),
+    });
+    expect((await result).opening.params).toEqual(
+      defaultCompositeParams({ frameCount: 2, longEdge: 1600 }),
+    );
+  });
+
+  it('cancels promptly when the abort lands while the first picture is being rendered', async () => {
+    const controller = new AbortController();
+    const stack = stackHandler();
+    const { factory, progress, result } = run(['ok', 'ok'], {
+      workers: createFakeFactory(alignHandler(), (request, post) =>
+        request.type === 'render'
+          ? new Promise<void>(() => {})
+          : stack(request, post),
+      ),
+      signal: controller.signal,
+    });
+    await vi.waitFor(() =>
+      expect(factory.stacks[0].sent.map((m) => m.type)).toContain('render'),
+    );
+    expect(progress.at(-1)?.stage).toBe('compositing');
+    controller.abort();
+    expect(await outcomeOf(result)).toBe('cancelled');
+    expect(factory.stacks[0].terminated).toBe(true);
+  });
+
+  it('fails with the cause when the first picture cannot be rendered, and stops the stack worker', async () => {
+    const stack = stackHandler();
+    const { factory, result } = run(['ok', 'ok'], {
+      workers: createFakeFactory(alignHandler(), (request, post) => {
+        if (request.type === 'render') throw new Error('kernel exploded');
+        return stack(request, post);
+      }),
+    });
+    await expect(result).rejects.toMatchObject({
+      failure: { kind: 'unknown', message: 'kernel exploded' },
+    });
+    expect(factory.stacks[0].terminated).toBe(true);
   });
 
   it('stops the stack worker when the signal aborts after the result is ready', async () => {
