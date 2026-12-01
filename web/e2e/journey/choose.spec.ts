@@ -18,6 +18,8 @@ const BURST = 'burst-street';
 const PIPELINE_TIMEOUT = 120_000;
 // Mean absolute RGB difference, 0–255, between the road band with ghosts off and the scene as one frame saw it.
 const MAX_STILL_DIFFERENCE = 12;
+// The smallest touch target, in CSS px, either button on a tile may have.
+const MIN_TARGET = 44;
 
 /** How far the road band of `still` is from the person-free scene framed as burst frame `frame` saw it. */
 function differenceFromFrame(
@@ -61,6 +63,17 @@ test.describe('choosing the photos', () => {
     await expect(app.picker.locators.tiles.nth(2)).toHaveAttribute(
       'data-reference',
       'true',
+    );
+    await expect(app.picker.locators.referenceBadges).toHaveCount(1);
+    await expect(app.picker.locators.referenceHint).toBeVisible();
+    // Choosing and removing are separate targets, each big enough for a finger.
+    const { choose, remove } = await app.picker.do.tileTargets(1);
+    for (const box of [choose, remove]) {
+      expect(box.width).toBeGreaterThanOrEqual(MIN_TARGET);
+      expect(box.height).toBeGreaterThanOrEqual(MIN_TARGET);
+    }
+    expect(remove.y, 'remove sits below the photo').toBeGreaterThanOrEqual(
+      choose.y + choose.height,
     );
 
     await app.picker.do.removePhoto(5);

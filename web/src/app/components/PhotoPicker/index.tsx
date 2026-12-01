@@ -3,7 +3,11 @@
 import { useId, useRef, type ChangeEvent } from 'react';
 
 import type { DeviceProfile } from '../../exposure/deviceProfile';
-import type { PickedPhoto, PickerNotice } from '../../exposure/pickedPhotos';
+import {
+  MIN_PHOTOS,
+  type PickedPhoto,
+  type PickerNotice,
+} from '../../exposure/pickedPhotos';
 import type { ReferenceSize } from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
 import type { DetectionDetail } from '../../vision/effects/tiles';
@@ -59,7 +63,7 @@ function BurstIllustration() {
   );
 }
 
-/** The first screen: the burst is picked here, checked over, and the pipeline started. */
+/** The first screen: a burst or one photo is picked here, checked over, and the matching mode started. */
 export default function PhotoPicker({
   photos,
   reference,
@@ -81,6 +85,7 @@ export default function PhotoPicker({
   const hasPhotos = photos.length > 0;
   // One photo has no burst to combine and nobody to align: it gets the single-photo card instead.
   const isSinglePhoto = photos.length === 1;
+  const isBurst = photos.length >= MIN_PHOTOS;
 
   const openChooser = () => input.current?.click();
   const onInputChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -157,7 +162,7 @@ export default function PhotoPicker({
               onRemove={onRemove}
               onChooseReference={onChooseReference}
             />
-            {!isSinglePhoto && (
+            {isBurst && (
               <p
                 data-testid="reference-hint"
                 className="text-sm text-muted-foreground"
@@ -202,9 +207,10 @@ export default function PhotoPicker({
 
       <NoticeRegion notice={notice} unsupported={unsupported} />
 
-      {isSinglePhoto ? (
+      {isSinglePhoto && (
         <SinglePhotoCard unsupported={unsupported} onStart={onSinglePhoto} />
-      ) : (
+      )}
+      {isBurst && (
         <CombineControls
           count={photos.length}
           unsupported={unsupported}
