@@ -12,16 +12,25 @@ import {
   type MoversMode,
   type StandingPeople,
 } from '../../exposure/moversChoice';
-import type { ReferenceSize } from '../../exposure/useReferenceSize';
+import {
+  resolveQuality,
+  type SizePreference,
+} from '../../exposure/sizePreference';
+import {
+  photoSizeOrTypical,
+  type ReferenceSize,
+} from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
 import {
   estimateOutput,
   type OutputQuality,
 } from '../../vision/pipeline/budget';
+import { defaultBurstQuality } from '../../vision/pipeline/outputSize';
 import type { DetectionDetail } from '../../vision/effects/tiles';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
 import { fieldClasses, labelClasses } from '../ui/fieldClasses';
+import { OutputSizeField } from './OutputSizeField';
 
 export interface CombineControlsProps {
   count: number;
@@ -31,6 +40,10 @@ export interface CombineControlsProps {
   device: DeviceProfile;
   /** The settings the controls open with: the last ones combined with, or the defaults. */
   initial: BurstSettings;
+  /** The size the controls open with: the one last chosen, or the device's choice. */
+  initialSize: SizePreference;
+  /** A size picked in the select, for the page to keep. */
+  onChooseSize: (quality: OutputQuality) => void;
   onCombine: (quality: OutputQuality, movers: MoversChoice) => void;
 }
 
@@ -41,20 +54,29 @@ export function CombineControls({
   referenceSize,
   device,
   initial,
+  initialSize,
+  onChooseSize,
   onCombine,
 }: CombineControlsProps) {
   const { t, tCount } = useI18n();
-  const [quality, setQuality] = useState<OutputQuality>(initial.quality);
+  const [size, setSize] = useState<SizePreference>(initialSize);
+  const quality = resolveQuality(
+    size,
+    defaultBurstQuality({
+      source: photoSizeOrTypical(referenceSize),
+      frameCount: count,
+      budgetBytes: device.budgetBytes,
+      requestedWorkers: device.poolSize,
+    }),
+  );
   const [mode, setMode] = useState<MoversMode>(initial.movers.mode);
   const [detail, setDetail] = useState<DetectionDetail>(initial.movers.detail);
   const [standing, setStanding] = useState<StandingPeople>(
     initial.movers.standing,
   );
-  const selectId = useId();
   const moversId = useId();
   const detailId = useId();
   const standingId = useId();
-  const sizeId = useId();
   const sizeLine = (): string => {
     if (referenceSize.kind === 'none') return t('picker.result_reading');
     if (referenceSize.kind === 'unreadable') return '';
@@ -77,14 +99,6 @@ export function CombineControls({
     ];
     return notes.length === 0 ? size : `${size}. ${notes.join(' ')}`;
   };
-  // Spelled out per option: the i18n parity test only sees literal t('…') keys.
-  const options: readonly { value: OutputQuality; label: string }[] = [
-    { value: 'low', label: t('picker.quality_low') },
-    { value: 'standard', label: t('picker.quality_standard') },
-    { value: 'high', label: t('picker.quality_high') },
-    { value: 'original', label: t('picker.quality_original') },
-  ];
-
   const modeNames: Record<MoversMode, string> = {
     classic: t('picker.movers_classic'),
     blur: t('picker.movers_blur'),
@@ -102,31 +116,14 @@ export function CombineControls({
   return (
     <>
       <div className={cardClasses('p-4 sm:p-5')}>
-        <label htmlFor={selectId} className={labelClasses('mb-1.5')}>
-          {t('picker.quality')}
-        </label>
-        <select
-          id={selectId}
-          data-testid="quality-select"
+        <OutputSizeField
           value={quality}
-          aria-describedby={sizeId}
-          onChange={(event) => setQuality(event.target.value as OutputQuality)}
-          className={fieldClasses()}
-        >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <p
-          id={sizeId}
-          data-testid="result-size"
-          aria-live="polite"
-          className="mt-1.5 min-h-4 text-xs text-muted-foreground"
-        >
-          {sizeLine()}
-        </p>
+          line={sizeLine()}
+          onChange={(chosen) => {
+            setSize(chosen);
+            onChooseSize(chosen);
+          }}
+        />
         <label htmlFor={moversId} className={labelClasses('mb-1.5 mt-4')}>
           {t('picker.movers')}
         </label>

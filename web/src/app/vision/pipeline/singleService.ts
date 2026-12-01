@@ -1,5 +1,5 @@
 import { identityHomography, scaleHomography } from '../geometry/homography';
-import { dilateMask, maskCoverage } from '../effects/mask';
+import { dilateMask, maskCoverage, resizeMask } from '../effects/mask';
 import {
   growRadius,
   prepareScene,
@@ -127,6 +127,20 @@ export function createSingleService(
   const rendered = (id: number, image: RgbaImage) =>
     served({ type: 'single-rendered', id, image }, transferablesOf(image));
 
+  // The effect and the export run at the output size: the photo decoded again unless it already is, the mask stretched onto it.
+  const atOutputSize = async (
+    request: Extract<SingleWorkerRequest, { type: 'single-prepare' }>,
+    detected: { readonly seen: RgbaImage; readonly found: GrayImage },
+  ): Promise<Prepared | null> => {
+    const image =
+      request.longEdge === request.detectionLongEdge
+        ? detected.seen
+        : await steps.decode(request.file, request.longEdge);
+    const mask = resizeMask(detected.found, image);
+    const scene = prepareScene(image, mask);
+    return scene && { image, mask, scene, grow: 0 };
+  };
+
   const prepare = async (
     request: Extract<SingleWorkerRequest, { type: 'single-prepare' }>,
   ) => {
@@ -135,24 +149,24 @@ export function createSingleService(
       postProgress({ type: 'single-progress', id, stage, done, total });
     prepared = null;
     progress('decode', 0, 1);
-    const image = await steps.decode(request.file, request.longEdge);
-    const mask = await steps.segmentPeople(image, {
+    const seen = await steps.decode(request.file, request.detectionLongEdge);
+    const found = await steps.segmentPeople(seen, {
       assetBase: request.assetBase,
       detail: request.detail,
       onProgress: progress,
     });
     progress('prepare', 0, 1);
-    const scene =
-      maskCoverage(mask) < MIN_PERSON_COVERAGE
+    prepared =
+      maskCoverage(found) < MIN_PERSON_COVERAGE
         ? null
-        : prepareScene(image, mask);
-    if (scene) prepared = { image, mask, scene, grow: 0 };
+        : await atOutputSize(request, { seen, found });
+    const { width, height } = prepared?.image ?? seen;
     return served({
       type: 'single-prepared',
       id,
-      width: image.width,
-      height: image.height,
-      found: scene !== null,
+      width,
+      height,
+      found: prepared !== null,
     });
   };
 

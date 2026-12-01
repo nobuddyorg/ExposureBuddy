@@ -14,6 +14,7 @@ test.describe('the privacy page', () => {
       await expect(app.privacy.locators.heading).toHaveText('Privacy');
       await expect(page).toHaveURL(/\/privacy\/$/);
       await expect(app.privacy()).toContainText('no cookies');
+      await expect(app.privacy.locators.stored).toContainText('output size');
       await expect(app.privacy()).toContainText('GitHub Pages');
 
       await app.privacy.do.back();
@@ -38,6 +39,7 @@ test.describe('the privacy page', () => {
       await app.privacy.do.openFromFooter();
       await expect(app.privacy.locators.heading).toHaveText('Datenschutz');
       await expect(app.privacy()).toContainText('keine Cookies');
+      await expect(app.privacy.locators.stored).toContainText('Ausgabegröße');
     });
   });
 });

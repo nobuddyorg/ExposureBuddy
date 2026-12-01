@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
 import { fixturePath } from '../helpers';
+import { jpegSize } from '../jpeg';
 
 test.use({ locale: 'en-GB' });
 
@@ -90,7 +93,7 @@ function mlCachedUrls(page: Page) {
 }
 
 test.describe('one photo, no burst', () => {
-  test('the landing names the mode, and one photo gets neither a reference nor the burst settings', async ({
+  test('the landing names the mode, and one photo gets its output size but neither a reference nor the movers setting', async ({
     on,
     page,
   }) => {
@@ -103,7 +106,7 @@ test.describe('one photo, no burst', () => {
     await expect(app.picker.locators.referenceTile).toHaveCount(0);
     await expect(app.picker.locators.referenceBadges).toHaveCount(0);
     await expect(app.picker.locators.referenceHint).toHaveCount(0);
-    await expect(app.picker.locators.quality).toHaveCount(0);
+    await expect(app.picker.locators.quality).toBeVisible();
     await expect(app.picker.locators.movers).toHaveCount(0);
 
     // A second photo makes it a burst: the reference and the settings come back, the single-photo card goes.
@@ -176,6 +179,33 @@ test.describe('one photo, no burst', () => {
     await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
+  });
+
+  test('a photo larger than the standard size comes out at its own size, on screen and in the export', async ({
+    on,
+    page,
+  }) => {
+    test.setTimeout(SINGLE_TIMEOUT * 2);
+    const app = on(page);
+    await openWith(app, 'single/person-large.png');
+    // The device holds the original of a 1920 × 1440 photo, so that is where the card opens.
+    await expect(app.picker.locators.quality).toHaveValue('original');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 1,920 × 1,440 px',
+    );
+    await app.picker.do.selectQuality('standard');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 1,600 × 1,200 px',
+    );
+    await app.picker.do.selectQuality('original');
+
+    if (!(await findsThePerson(app, page))) return;
+    await expect(app.result.locators.stats).toHaveText('1,920 × 1,440 px');
+    const download = await app.result.do.download();
+    expect(jpegSize(readFileSync(await download.path()))).toEqual({
+      width: 1920,
+      height: 1440,
+    });
   });
 
   test('a photo without people ends on the error screen, with the cause, and nothing is returned unchanged', async ({

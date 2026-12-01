@@ -353,6 +353,23 @@ function writeBurst({ name, seed, width, height, frameCount }) {
 }
 
 /** `image` smeared horizontally over `length` pixels, as a camera moving during the exposure would; edges replicated. */
+/** `image` enlarged `factor` times by repeating every pixel: a photo larger than the standard size, with nothing new in it. */
+function enlarged(image, factor) {
+  const large = createImage(image.width * factor, image.height * factor);
+  for (let y = 0; y < large.height; y += 1) {
+    for (let x = 0; x < large.width; x += 1) {
+      const from =
+        (Math.floor(y / factor) * image.width + Math.floor(x / factor)) *
+        CHANNELS;
+      large.data.set(
+        image.data.subarray(from, from + CHANNELS),
+        (y * large.width + x) * CHANNELS,
+      );
+    }
+  }
+  return large;
+}
+
 function motionBlur(image, length) {
   const { width, height } = image;
   const blurred = createImage(width, height);
@@ -460,6 +477,9 @@ writePng(single, 'empty.png', streetScene);
 const withFigure = createImage(640, 480);
 withFigure.data.set(streetScene.data);
 paintFigure(withFigure);
-writePng(single, 'person.png', motionBlur(withFigure, 3));
+const person = motionBlur(withFigure, 3);
+writePng(single, 'person.png', person);
+// 1920 × 1440: larger than the standard 1600, so the output size shows in the result.
+writePng(single, 'person-large.png', enlarged(person, 3));
 writeFileSync(resolve(outputRoot, 'not-an-image.txt'), 'not a photo\n');
 console.log(`fixtures written to ${outputRoot}`);

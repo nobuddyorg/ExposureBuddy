@@ -1,5 +1,4 @@
 import type { DetectionDetail } from '../vision/effects/tiles';
-import type { OutputQuality } from '../vision/pipeline/budget';
 
 /** What happens to what moves between the shots: the classic ghosts, or its movement drawn as a blur along its path. */
 export type MoversMode = 'classic' | 'blur';
@@ -51,14 +50,12 @@ export function moversOf(choice: MoversChoice): BurstMovers | undefined {
       };
 }
 
-/** What the picker combines a burst with; the page keeps the last one used, so going back to change one setting keeps the others. */
+/** What the picker combines a burst with besides its size; the page keeps the last one used, so going back to change one setting keeps the others. */
 export interface BurstSettings {
-  readonly quality: OutputQuality;
   readonly movers: MoversChoice;
 }
 
 export const DEFAULT_BURST_SETTINGS: BurstSettings = {
-  quality: 'standard',
   movers: { mode: 'classic', detail: 'fast', standing: 'keep' },
 };
 

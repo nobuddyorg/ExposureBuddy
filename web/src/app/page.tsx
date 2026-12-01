@@ -26,10 +26,18 @@ import {
   type BurstSettings,
   type MoversChoice,
 } from './exposure/moversChoice';
+import {
+  readSizePreference,
+  storeSizePreference,
+  type SizePreference,
+} from './exposure/sizePreference';
 import { useExposure } from './exposure/useExposure';
 import { usePickedPhotos } from './exposure/usePickedPhotos';
 import { useSinglePhoto } from './exposure/useSinglePhoto';
-import { useReferenceSize } from './exposure/useReferenceSize';
+import {
+  photoSizeOrTypical,
+  useReferenceSize,
+} from './exposure/useReferenceSize';
 import { useShotDate } from './exposure/useShotDate';
 import { browserWorkerFactory } from './exposure/workerFactory';
 import { useLeaveWarning } from './useLeaveWarning';
@@ -71,9 +79,17 @@ export default function Home() {
   const [singleDetail, setSingleDetail] = useState<DetectionDetail>(
     DEFAULT_SINGLE_DETAIL,
   );
+  // Prerendered as the device's choice: the stored one is read on the client, before any photo shows the select.
+  const [size, setSize] = useState<SizePreference>(() =>
+    typeof window === 'undefined' ? 'device' : readSizePreference(),
+  );
+  const chooseSize = (quality: OutputQuality) => {
+    setSize(quality);
+    storeSizePreference(quality);
+  };
 
   const combine = (quality: OutputQuality, movers: MoversChoice) => {
-    setBurstSettings({ quality, movers });
+    setBurstSettings({ movers });
     exposure.start(
       {
         files: picked.photos.map((photo) => photo.file),
@@ -100,9 +116,14 @@ export default function Home() {
     backToPicker();
     clearPhotos();
   };
-  const singlePhoto = (detail: DetectionDetail) => {
+  const singlePhoto = (detail: DetectionDetail, quality: OutputQuality) => {
     setSingleDetail(detail);
-    if (referencePhoto) single.start(referencePhoto.file, detail);
+    if (referencePhoto)
+      single.start(referencePhoto.file, {
+        detail,
+        quality,
+        source: photoSizeOrTypical(referenceSize),
+      });
   };
 
   // Only one of the two runs is ever off idle: starting either one needs the picker, which only idle shows.
@@ -126,10 +147,12 @@ export default function Home() {
           device={device}
           initialSettings={burstSettings}
           initialDetail={singleDetail}
+          initialSize={size}
           onAdd={changePhotos(picked.add)}
           onRemove={changePhotos(picked.remove)}
           onChooseReference={changePhotos(picked.chooseReference)}
           onClear={clearPhotos}
+          onChooseSize={chooseSize}
           onCombine={combine}
           onSinglePhoto={singlePhoto}
         />

@@ -4,13 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Served, WorkerMessage } from '../vision/pipeline/protocol';
 import type { SingleWorkerResponse } from '../vision/pipeline/singleProtocol';
-import { DEFAULT_BUDGET_BYTES } from '../vision/pipeline/budget';
+import {
+  DEFAULT_BUDGET_BYTES,
+  type OutputQuality,
+} from '../vision/pipeline/budget';
 import {
   createFakeFactory,
   type FakeFactory,
   type FakeHandler,
 } from './fakeWorkers.test-support';
-import { useSinglePhoto } from './useSinglePhoto';
+import { useSinglePhoto, type SingleSettings } from './useSinglePhoto';
 
 const unused: FakeHandler = () => {
   throw new Error('not a burst worker');
@@ -48,6 +51,12 @@ function singleHandler(found: boolean): FakeHandler {
   };
 }
 
+const PHONE = { width: 4032, height: 3024 };
+const settings = (
+  detail: 'fast' | 'thorough',
+  quality: OutputQuality = 'standard',
+): SingleSettings => ({ detail, quality, source: PHONE });
+
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 afterEach(() => vi.unstubAllEnvs());
@@ -67,7 +76,9 @@ describe('useSinglePhoto', () => {
 
   it('runs, and ends ready with the result', async () => {
     const { hook } = setup(singleHandler(true));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     expect(hook.result.current.state).toMatchObject({
       status: 'running',
       progress: { stage: 'decode', done: 0, total: 1 },
@@ -79,36 +90,66 @@ describe('useSinglePhoto', () => {
       expect([state.result.width, state.result.height]).toEqual([4, 4]);
   });
 
-  it("asks for the size the device allows, from the app's own ml folder", async () => {
+  it("asks for the size chosen as far as the device holds it, looks at the detection size, from the app's own ml folder", async () => {
     vi.stubEnv('NEXT_PUBLIC_BASE_PATH', '/ExposureBuddy');
     const small = setup(singleHandler(true), {
       poolSize: 1,
       budgetBytes: DEFAULT_BUDGET_BYTES / 2,
     });
     act(() =>
-      small.hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'),
+      small.hook.result.current.start(
+        new File(['x'], 'a.jpg'),
+        settings('fast'),
+      ),
     );
     await flush();
+    // 128 MiB hold 1,677,721 pixels at 80 bytes: 1495 × 1121 of a 4:3 photo, smaller than the standard 1600.
     expect(small.factory.singles[0].sent[0]).toMatchObject({
-      longEdge: 1024,
+      longEdge: 1495,
+      detectionLongEdge: 1024,
       assetBase: `${window.location.origin}/ExposureBuddy/ml`,
     });
   });
 
   it('reports a person-free photo as a failure with the stage it stopped at', async () => {
     const { hook } = setup(singleHandler(false));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     expect(hook.result.current.state).toEqual({
       status: 'failed',
       failure: { kind: 'no_people' },
       progress: { stage: 'detect', done: 0, total: 1 },
+      quality: 'standard',
+    });
+  });
+
+  it('runs the effect at the original size where it is chosen, and keeps detection at its own size', async () => {
+    const { hook, factory } = setup(singleHandler(false));
+    act(() =>
+      hook.result.current.start(
+        new File(['x'], 'a.jpg'),
+        settings('fast', 'original'),
+      ),
+    );
+    await flush();
+    // 256 MiB hold 3,355,443 pixels at 80 bytes: 2115 × 1586 of a 4:3 photo.
+    expect(factory.singles[0].sent[0]).toMatchObject({
+      longEdge: 2115,
+      detectionLongEdge: 1600,
+    });
+    expect(hook.result.current.state).toMatchObject({
+      status: 'failed',
+      quality: 'original',
     });
   });
 
   it('cancels a run in flight: back to idle, the worker ended, no failure shown', async () => {
     const { hook, factory } = setup(singleHandler(true));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     act(() => hook.result.current.reset());
     await flush();
     expect(hook.result.current.state).toEqual({ status: 'idle' });
@@ -117,12 +158,16 @@ describe('useSinglePhoto', () => {
 
   it('frees the worker of a result on reset and when it unmounts', async () => {
     const { hook, factory } = setup(singleHandler(true));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     act(() => hook.result.current.reset());
     expect(factory.singles[0].terminated).toBe(true);
 
-    act(() => hook.result.current.start(new File(['x'], 'b.jpg'), 'thorough'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'b.jpg'), settings('thorough')),
+    );
     await flush();
     hook.unmount();
     expect(factory.singles[1].terminated).toBe(true);
@@ -130,9 +175,13 @@ describe('useSinglePhoto', () => {
 
   it('starting again discards the run before it', async () => {
     const { hook, factory } = setup(singleHandler(true));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
-    act(() => hook.result.current.start(new File(['x'], 'b.jpg'), 'thorough'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'b.jpg'), settings('thorough')),
+    );
     expect(factory.singles[0].terminated).toBe(true);
     await flush();
     expect(hook.result.current.state.status).toBe('ready');
@@ -148,10 +197,13 @@ describe('useSinglePhoto', () => {
     hook.rerender({
       device: { poolSize: 1, budgetBytes: DEFAULT_BUDGET_BYTES / 4 },
     });
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     expect(factory.singles[0].sent[0]).toMatchObject({
-      longEdge: 1024,
+      longEdge: 1057,
+      detectionLongEdge: 1024,
       assetBase: `${window.location.origin}/ml`,
     });
   });
@@ -163,7 +215,9 @@ describe('useSinglePhoto', () => {
       initialProps: { workers: first },
     });
     hook.rerender({ workers: second });
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     expect(first.singles).toHaveLength(0);
     expect(second.singles).toHaveLength(1);
@@ -197,7 +251,9 @@ describe('useSinglePhoto', () => {
       });
     };
     const { hook } = setup(handler);
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     expect(hook.result.current.state).toEqual({
       status: 'running',
@@ -226,7 +282,9 @@ describe('useSinglePhoto', () => {
       return new Promise<never>(() => {});
     };
     const { hook } = setup(handler);
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     await flush();
     expect(hook.result.current.state).toEqual({
       status: 'running',
@@ -238,7 +296,9 @@ describe('useSinglePhoto', () => {
 
   it('frees the worker when it unmounts mid-run', async () => {
     const { hook, factory } = setup(() => new Promise<never>(() => {}));
-    act(() => hook.result.current.start(new File(['x'], 'a.jpg'), 'fast'));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
     hook.unmount();
     expect(factory.singles[0].terminated).toBe(true);
   });

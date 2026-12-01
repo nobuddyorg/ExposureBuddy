@@ -26,6 +26,7 @@ web/src/app/
   exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
+                   sizePreference (the output size last chosen, kept in localStorage),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export)
   vision/          pure TypeScript over typed arrays -- no React, no Next, no DOM (enforced)
     image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness
@@ -35,7 +36,7 @@ web/src/app/
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, in-place blur
     effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
-    pipeline/      memory budget, worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
@@ -83,7 +84,12 @@ the items left times the time per item since the step was first seen, shown as
    frame as RGB, plus the reference copy and one band of output; or the
    stack and two float layers once the frames are gone), must fit the budget, and
    the long edge never exceeds the chosen output size (small 1024, standard
-   1600, large 2400).
+   1600, large 2400). The picker opens on the largest of those sizes that
+   comes out whole in one pass for the photos picked (`defaultBurstQuality` in
+   `vision/pipeline/outputSize.ts`; a 12 MP photo stands in until the
+   reference's size is read), or on the size last chosen on the device
+   (`exposure/sizePreference.ts`, `output-size` in `localStorage`), shared
+   with the single-photo card.
 2. **Reference features.** The middle frame of the burst is the reference
    unless the picker marked another (`usePickedPhotos`, `referencePosition`):
    it minimises the largest camera drift to any other frame. Its grayscale
@@ -318,12 +324,14 @@ sampled ones), which the coordinator reports as the `movers` and `trails` stages
 With exactly one photo picked, the picker offers this mode's action instead
 of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
 runs `createSingleService` over three requests: `single-prepare` (decode to
-a long edge of 1600, or 1024 below the default memory budget; segment with
-DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
+the detection long edge, 1600, or 1024 below the default memory budget and
+never above the output; segment with DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
 overlapping tiles of it (`effects/tiles.ts`; the request's `detail`, `fast` or
 `thorough`, picks the tile sizes), a pixel being a person when enough of the
 tiles that saw it say so;
-reject a mask under 0.2 % of the photo; lift the people into a layer and fill the plate behind them),
+reject a mask under 0.2 % of the photo; decode the photo again at the output
+long edge, unless the two are the same, stretch the mask onto it bilinearly,
+lift the people into a layer and fill the plate behind them),
 `single-render` (one effect with strength, direction and outline width; a new
 outline width rebuilds the scene from the grown mask) and
 `single-render-original` (the photo, for compare). Progress goes out as
@@ -335,9 +343,16 @@ model has seen. The mask found so far is not shown while the search runs.
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
 Nobody found ends on the error screen with the `no_people` failure, never on
-an unchanged photo. By arithmetic, not yet by measurement: a layer is 16
-bytes per pixel and smoke holds three at once, plus the plate and the photo
-(4 each), so a person filling a 1600 × 1200 frame peaks near 100 MB. Segmentation of a 640 × 480 photo took about 0.2 s on a
+an unchanged photo. The output long edge is the size chosen on the card, up to
+the photo's own, as far as the budget holds it (`singleOutput` in
+`vision/pipeline/outputSize.ts`): by arithmetic, 80 bytes per output pixel at
+the peak (the photo, the mask, the plate and a 16-byte people layer kept, and
+smoke's three more layers and the answer while it renders), so 4000 × 2252
+peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. Measured in
+headless Chromium on four shared cores, one 2000 px street photo upscaled to
+4000 × 2252, fast detection: the result opened after 26.5 s (12.0 s at
+1600 × 901), and a change of effect took 8.8 s for smear, 2.7 s for liquid,
+20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Segmentation of a 640 × 480 photo took about 0.2 s on a
 laptop CPU in headless Chromium; a phone has not been measured.
 
 ## The screen
@@ -354,7 +369,7 @@ device and what the host sees.
 | Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
 | Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
 | Full screen    | `ResultFigure` opens `Viewer` (both results)                              | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `detail-select`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                              |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
 | Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),

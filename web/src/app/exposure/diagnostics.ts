@@ -64,6 +64,7 @@ export function diagnosticReport(input: DiagnosticInput): string {
 /** What a failed single-photo run leaves behind: the stage it stopped at and why, never a pixel or a file name. */
 export interface FailedSingleRun {
   readonly progress: SingleProgress;
+  readonly quality: OutputQuality;
   readonly failure: PipelineFailure;
 }
 
@@ -79,7 +80,7 @@ export function singleDiagnosticReport(input: {
     `ExposureBuddy ${version}`,
     `Browser: ${userAgent}`,
     `Device: ${Math.round(device.budgetBytes / MEBIBYTE)} MiB budget`,
-    `Run: one photo, stopped at ${run.progress.stage} (${run.progress.done} of ${run.progress.total})`,
+    `Run: one photo, ${run.quality} size, stopped at ${run.progress.stage} (${run.progress.done} of ${run.progress.total})`,
     `Failure: ${failureSummary(run.failure)}`,
   ].join('\n');
 }

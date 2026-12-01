@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import type { DetectionDetail } from '../vision/effects/tiles';
-import { singleLongEdge } from '../vision/pipeline/budget';
+import type { OutputQuality } from '../vision/pipeline/budget';
+import { detectionLongEdge, singleOutput } from '../vision/pipeline/outputSize';
+import type { Size } from '../vision/types';
 import type { DeviceProfile } from './deviceProfile';
 import type { FailedSingleRun } from './diagnostics';
 import { toPipelineFailure } from './failure';
@@ -27,9 +29,16 @@ type SinglePhotoState =
   | { readonly status: 'ready'; readonly result: SingleResult }
   | ({ readonly status: 'failed' } & FailedSingleRun);
 
+/** What the picker starts one photo with: how hard people are looked for, the size chosen, and the photo's size as read. */
+export interface SingleSettings {
+  readonly detail: DetectionDetail;
+  readonly quality: OutputQuality;
+  readonly source: Size;
+}
+
 export interface SinglePhotoController {
   readonly state: SinglePhotoState;
-  start(file: File, detail: DetectionDetail): void;
+  start(file: File, settings: SingleSettings): void;
   /** Aborts a run in flight or discards a result; either way back to idle. */
   reset(): void;
 }
@@ -50,7 +59,7 @@ function disposeRun(activeRun: RefObject<Run | null>): void {
   run.result?.dispose();
 }
 
-/** Drives one photo through people detection, with the size its device allows. */
+/** Drives one photo through people detection, at the size chosen as far as its device allows. */
 export function useSinglePhoto(
   workers: WorkerFactory,
   device: DeviceProfile,
@@ -60,7 +69,13 @@ export function useSinglePhoto(
 
   useEffect(() => () => disposeRun(activeRun), []);
 
-  const start = (file: File, detail: DetectionDetail) => {
+  const start = (file: File, settings: SingleSettings) => {
+    const { detail, quality, source } = settings;
+    const { longEdge } = singleOutput({
+      source,
+      budgetBytes: device.budgetBytes,
+      quality,
+    });
     disposeRun(activeRun);
     const run: Run = { controller: new AbortController(), result: null };
     activeRun.current = run;
@@ -70,7 +85,8 @@ export function useSinglePhoto(
     runSinglePhoto({
       file,
       workers,
-      longEdge: singleLongEdge(device.budgetBytes),
+      longEdge,
+      detectionLongEdge: detectionLongEdge(device.budgetBytes, longEdge),
       assetBase: pageAssetBase(),
       detail,
       signal: run.controller.signal,
@@ -100,6 +116,7 @@ export function useSinglePhoto(
           status: 'failed',
           failure: toPipelineFailure(error),
           progress: lastProgress,
+          quality,
         });
       },
     );

@@ -25,6 +25,7 @@ const PREPARE = {
   id: 1,
   file: FILE,
   longEdge: 1600,
+  detectionLongEdge: 1600,
   assetBase: 'https://example.test/ml',
   detail: 'fast',
 } as const;

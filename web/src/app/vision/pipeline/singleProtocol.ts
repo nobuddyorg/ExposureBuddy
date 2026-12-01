@@ -19,8 +19,10 @@ export type SingleWorkerRequest =
       readonly type: 'single-prepare';
       readonly id: number;
       readonly file: Blob;
-      /** The photo is decoded to fit this long edge. */
+      /** The effect and the export run at the photo fitted to this long edge. */
       readonly longEdge: number;
+      /** People are looked for in the photo fitted to this long edge, at most `longEdge`; the mask is then stretched to the output. */
+      readonly detectionLongEdge: number;
       /** Absolute URL of the folder the model and the Wasm runtime are served from. */
       readonly assetBase: string;
       /** How hard the people are looked for. */

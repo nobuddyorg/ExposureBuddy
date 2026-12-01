@@ -8,6 +8,7 @@ import {
   type PickedPhoto,
   type PickerNotice,
 } from '../../exposure/pickedPhotos';
+import type { SizePreference } from '../../exposure/sizePreference';
 import type { ReferenceSize } from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
 import type { DetectionDetail } from '../../vision/effects/tiles';
@@ -36,13 +37,17 @@ export interface PhotoPickerProps {
   initialSettings: BurstSettings;
   /** What the single-photo card's detail opens with. */
   initialDetail: DetectionDetail;
+  /** What the output size opens with, for a burst and for one photo alike. */
+  initialSize: SizePreference;
   onAdd: (files: File[]) => void;
   onRemove: (id: string) => void;
   onChooseReference: (id: string) => void;
   onClear: () => void;
+  /** A size picked in either select, for the page to keep. */
+  onChooseSize: (quality: OutputQuality) => void;
   onCombine: (quality: OutputQuality, movers: MoversChoice) => void;
   /** Turns the people in the one picked photo into an effect; offered only while exactly one photo is picked. */
-  onSinglePhoto: (detail: DetectionDetail) => void;
+  onSinglePhoto: (detail: DetectionDetail, quality: OutputQuality) => void;
 }
 
 // A stack of three frames, drawn like ui/Icon's set: 24px grid, stroked in the current colour.
@@ -77,10 +82,12 @@ export default function PhotoPicker({
   device,
   initialSettings,
   initialDetail,
+  initialSize,
   onAdd,
   onRemove,
   onChooseReference,
   onClear,
+  onChooseSize,
   onCombine,
   onSinglePhoto,
 }: PhotoPickerProps) {
@@ -216,7 +223,11 @@ export default function PhotoPicker({
       {isSinglePhoto && (
         <SinglePhotoCard
           unsupported={unsupported}
+          photoSize={referenceSize}
+          device={device}
           initialDetail={initialDetail}
+          initialSize={initialSize}
+          onChooseSize={onChooseSize}
           onStart={onSinglePhoto}
         />
       )}
@@ -227,6 +238,8 @@ export default function PhotoPicker({
           referenceSize={referenceSize}
           device={device}
           initial={initialSettings}
+          initialSize={initialSize}
+          onChooseSize={onChooseSize}
           onCombine={onCombine}
         />
       )}

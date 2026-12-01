@@ -24,8 +24,10 @@ export interface SingleProgress {
 export interface SingleInput {
   readonly file: Blob;
   readonly workers: WorkerFactory;
-  /** The photo is decoded to fit this long edge. */
+  /** The effect and the export run at the photo fitted to this long edge. */
   readonly longEdge: number;
+  /** People are looked for in the photo fitted to this long edge, at most `longEdge`. */
+  readonly detectionLongEdge: number;
   /** Absolute URL of the folder the model and the Wasm runtime are served from. */
   readonly assetBase: string;
   /** How hard the people are looked for. */
@@ -56,8 +58,7 @@ type Rendered = Extract<SingleWorkerResponse, { type: 'single-rendered' }>;
 export async function runSinglePhoto(
   input: SingleInput,
 ): Promise<SingleResult> {
-  const { file, workers, longEdge, assetBase, detail, onProgress, signal } =
-    input;
+  const { file, workers, assetBase, detail, onProgress, signal } = input;
   const port = workers.createSingleWorker();
   const terminate = () => port.terminate();
   signal?.addEventListener('abort', terminate);
@@ -70,7 +71,8 @@ export async function runSinglePhoto(
         type: 'single-prepare',
         id: nextId(),
         file,
-        longEdge,
+        longEdge: input.longEdge,
+        detectionLongEdge: input.detectionLongEdge,
         assetBase,
         detail,
       },

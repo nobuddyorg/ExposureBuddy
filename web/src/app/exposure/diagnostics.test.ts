@@ -95,6 +95,7 @@ describe('diagnosticReport', () => {
 describe('singleDiagnosticReport', () => {
   const run = {
     progress: { stage: 'model', done: 5, total: 17 },
+    quality: 'original',
     failure: { kind: 'unknown', message: 'fetch failed' },
   } as const;
   const report = (failure: FailedSingleRun['failure'] = run.failure) =>
@@ -110,7 +111,7 @@ describe('singleDiagnosticReport', () => {
       'ExposureBuddy 0.1.0 (abc1234)',
       'Browser: TestBrowser/1.0',
       'Device: 512 MiB budget',
-      'Run: one photo, stopped at model (5 of 17)',
+      'Run: one photo, original size, stopped at model (5 of 17)',
       'Failure: unknown: fetch failed',
     ]);
   });

@@ -58,3 +58,18 @@ export function withDateTimeOriginal(jpeg: Buffer, timestamp: string): Buffer {
     jpeg.subarray(2),
   ]);
 }
+
+/** The width and height in `jpeg`'s frame header (baseline or progressive), walking the segments from the start. */
+export function jpegSize(jpeg: Buffer): { width: number; height: number } {
+  let offset = 2;
+  while (offset + 9 < jpeg.length) {
+    const marker = jpeg[offset + 1];
+    if (marker >= 0xc0 && marker <= 0xc2)
+      return {
+        height: jpeg.readUInt16BE(offset + 5),
+        width: jpeg.readUInt16BE(offset + 7),
+      };
+    offset += 2 + jpeg.readUInt16BE(offset + 2);
+  }
+  throw new Error('the JPEG has no frame header');
+}

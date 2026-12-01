@@ -68,7 +68,8 @@ function setup(found: boolean, answeredRenders = Infinity) {
     runSinglePhoto({
       file: new Blob(['x']),
       workers,
-      longEdge: 1600,
+      longEdge: 2400,
+      detectionLongEdge: 1600,
       assetBase: 'https://example.test/ml',
       detail: 'fast',
       onProgress: (p) => progress.push(p),
@@ -84,7 +85,8 @@ describe('runSinglePhoto', () => {
     expect(workers.singles).toHaveLength(1);
     expect(workers.singles[0].sent[0]).toMatchObject({
       type: 'single-prepare',
-      longEdge: 1600,
+      longEdge: 2400,
+      detectionLongEdge: 1600,
       assetBase: 'https://example.test/ml',
     });
     expect(progress).toEqual([
