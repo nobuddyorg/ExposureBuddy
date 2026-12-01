@@ -8,6 +8,7 @@ import { rectSpans } from '../stack/synthetic.test-support';
 import type { AlignedFrame, CompositeParams, RgbaImage } from '../types';
 import { bandedFromRgba } from '../image/banded';
 import { createStackSession } from './stackSession';
+import { GHOSTS_EVERYWHERE } from '../stack/ghostMask';
 
 const SIZE = { width: 64, height: 48 };
 const ALL_ROWS = { start: 0, end: SIZE.height };
@@ -18,6 +19,7 @@ const MEDIAN: CompositeParams = {
   glow: 0,
   trails: false,
   trail: 1,
+  ghostMask: GHOSTS_EVERYWHERE,
 };
 
 function gaussian(random: () => number): number {

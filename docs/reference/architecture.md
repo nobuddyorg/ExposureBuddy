@@ -22,7 +22,7 @@ web/src/app/
   useWakeLock.ts   keeps the screen on while the pipeline runs
   useLeaveWarning.ts   asks to confirm leaving while a run or an unsaved result would be lost
   components/      React only: AppShell (chrome around every page), Header, Help,
-                   PhotoPicker, Progress, Result, PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
+                   PhotoPicker, Progress, Result (with Paint/, the ghost brush), PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
   exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
@@ -31,12 +31,12 @@ web/src/app/
                    benchmark/ the burst benchmark (`npm run benchmark:bursts`, never in `npm test`): runPipeline over real bursts with the
                    app's services in one Node process (inProcessWorkers), the measures and their tables
   vision/          pure TypeScript over typed arrays -- no React, no Next, no DOM (enforced)
-    image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness
+    image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness, the round brush (brush.ts)
     features/      FAST corners, intensity-centroid orientation, rBRIEF descriptors, ORB front door
     matching/      Hamming distance, ratio + cross-check matching
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
-    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, in-place blur
+    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
     effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
     pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the burst benchmark's measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
@@ -144,10 +144,11 @@ the items left times the time per item since the step was first seen, shown as
    per strip.
 
 5. **Composite.** From those buffers the result is rendered for the current
-   background choice and slider values: `background + ghostStrength ×
-blur(moved − background) + glow × blur(max(moved − background, 0))`, where
-   `background` is the estimate picked in `CompositeParams.background` and
-   `moved` is the mean, or the brightest value with `CompositeParams.trails`. It
+   background choice and slider values: `background + mask × (ghostStrength ×
+blur(moved − background) + glow × blur(max(moved − background, 0)))`, where
+   `background` is the estimate picked in `CompositeParams.background`,
+   `moved` is the mean, or the brightest value with `CompositeParams.trails`,
+   and `mask` the painted ghost mask (below), 1 everywhere until the user paints. It
    works one colour channel at a time with the blur done in place, so only
    two single-channel float layers exist at once. It re-runs on every slider
    change in the stack worker, so the aligned frames are never touched again:
@@ -179,6 +180,29 @@ status line says the picture is being drawn (`LiveRenderController.final`;
 when it is final). The canvas keeps the result's full size throughout: a
 smaller preview is stretched over it, so the layout never moves.
 
+### The ghost mask
+
+`CompositeParams.ghostMask` says where the ghosts stay: a grid of one byte per
+cell, 255 keeping the composite as it was, 0 showing the background alone. A
+result opens with `GHOSTS_EVERYWHERE`, one cell of 255 stretched over the whole
+picture. The paint mode (`components/Result/Paint/`) paints a grid of one cell
+per 4 × 4 working pixels (`maskGridSize`, `vision/stack/ghostMask.ts`), rounded
+up at the far edges: 400 × 300 cells, 120 kB, for a 1600 × 1200 result. A
+stroke paints a copy of the mask with a round brush (`vision/image/brush.ts`:
+every cell whose centre lies within the radius of the dragged segment), and
+when the finger lifts the new mask goes out with the other params in the next
+`render` request, through `useLiveRender` like a slider change: the mask
+travels whole with every render (copied, not moved, since the screen keeps it
+for Undo), so the stack worker holds it only while it renders and a render can
+never pair the look of one change with the mask of another. The worker feathers
+it (`featherMask`: three passes of a one-cell box blur, clamped to 0–1) and
+`composite` stretches it bilinearly between cell centres over each row
+(`maskRows`); a mask of one value everywhere skips both and fills the rows. Between equal cells the weight is that cell's exactly, so where
+the mask is 1 the output is the unmasked composite to the bit and where it is 0
+the background to the bit. The presets (`presetMask`: everywhere, nowhere, the
+top or the bottom half) are the keyboard's way to a mask. Undo keeps the
+replaced masks on the main thread, at most `UNDO_STEPS` (20) of them.
+
 Export draws the composite at working resolution to a canvas and hands the
 JPEG to `navigator.share` when the browser can share files, else to a download
 link.
@@ -199,7 +223,14 @@ memory is `max(frameCount × 3 + 5, 37)` bytes per working pixel
 - while rendering, the stack (18), the reference copy (3), two
   single-channel float layers (8), the RGBA output (4) and at most a layer's
   worth of rows the blur saves before overwriting them (4), by which time the
-  frames have been released.
+  frames have been released. A painted ghost mask adds a sixteenth of a byte
+  (its cells) and a quarter (the feathered weights, as floats) per working
+  pixel while it renders, 0.6 MB at 1600 × 1200. The blur's 4 bytes are a
+  whole layer only for a picture at most 264 rows high (`savedRows` of the
+  widest glow blur); from about 300 rows on they leave room for the mask's
+  third of a byte, so the constant stays 37. The main
+  thread keeps the mask and up to 20 earlier ones for Undo: 2.4 MB at
+  1600 × 1200, 5.4 MB at 2400 × 1800.
 
 While aligning, the align workers add their own share: each holds its photo
 decoded at full size (6 bytes per photo pixel with the halved copies on the
@@ -393,14 +424,15 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
-| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
-| Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                              | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
-| Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
+| State          | Component                                                                       | Test ids                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Picking photos | `PhotoPicker`                                                                   | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
+| Combining      | `Progress`                                                                      | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
+| Result         | `Result`                                                                        | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                       |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                    | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`       | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
+| Failed         | `PipelineError`                                                                 | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

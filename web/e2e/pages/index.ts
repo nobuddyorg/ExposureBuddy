@@ -3,6 +3,7 @@ import { type Page } from '@playwright/test';
 import { initHeader } from './header';
 import { initHelp } from './help';
 import { initNotFound } from './not-found';
+import { initPaint } from './paint';
 import { initPicker } from './picker';
 import { initPipelineError } from './pipeline-error';
 import { initPrivacy } from './privacy';
@@ -21,6 +22,9 @@ export function createPageTree(page: Page) {
     },
     get notFound() {
       return initNotFound(page);
+    },
+    get paint() {
+      return initPaint(page);
     },
     get picker() {
       return initPicker(page);

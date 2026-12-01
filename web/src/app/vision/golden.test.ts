@@ -23,6 +23,7 @@ import type {
   StackResult,
 } from './types';
 import { warpRgba } from './warp/warp';
+import { GHOSTS_EVERYWHERE } from './stack/ghostMask';
 
 // The same inputs the digests in golden.test-support.ts were recorded from, fed through today's kernels.
 
@@ -61,6 +62,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 0,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'median',
@@ -69,6 +71,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 0,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'trimmed',
@@ -77,6 +80,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 0.25,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'clipped',
@@ -85,6 +89,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 0.8,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'mode',
@@ -93,6 +98,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 1,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'median',
@@ -101,6 +107,7 @@ const COMPOSITE_PARAMS: CompositeParams[] = [
     glow: 0.5,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
 ];
 
@@ -112,6 +119,7 @@ const BIG_PARAMS: CompositeParams[] = [
     glow: 0.25,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'mode',
@@ -120,6 +128,7 @@ const BIG_PARAMS: CompositeParams[] = [
     glow: 1,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'clipped',
@@ -128,6 +137,7 @@ const BIG_PARAMS: CompositeParams[] = [
     glow: 0.7,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
   {
     background: 'trimmed',
@@ -136,6 +146,7 @@ const BIG_PARAMS: CompositeParams[] = [
     glow: 0,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
   },
 ];
 

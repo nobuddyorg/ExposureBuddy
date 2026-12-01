@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultCompositeParams } from '../../vision/stack/compositeParams';
+import { GHOSTS_EVERYWHERE } from '../../vision/stack/ghostMask';
 import type { RgbaImage } from '../../vision/types';
 import {
   deferred,
@@ -173,6 +174,7 @@ describe('Result: sliders', () => {
         glow: 0.25,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     );
     fireEvent.change(screen.getByTestId('blur-slider'), {
@@ -189,10 +191,28 @@ describe('Result: sliders', () => {
         glow: 0.8,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     );
     // Nothing waits for a debounce: the worker was idle at every move, so each one rendered.
     expect(render).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('Result: background', () => {
+  it('re-renders with the chosen estimate of the scene and keeps the rest of the look', async () => {
+    const render = vi.fn(async () => rgbaImage(4, 3));
+    renderResult(fakeResult({ render }));
+    fireEvent.change(screen.getByTestId('background-select'), {
+      target: { value: 'mode' },
+    });
+    await waitFor(() =>
+      expect(render).toHaveBeenLastCalledWith({
+        ...FAKE_RESULT_DEFAULTS,
+        background: 'mode',
+      }),
+    );
+    expect(screen.getByTestId('background-select')).toHaveValue('mode');
   });
 });
 
@@ -257,6 +277,7 @@ describe('Result: light trails', () => {
         ghostStrength: 1,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     );
   });

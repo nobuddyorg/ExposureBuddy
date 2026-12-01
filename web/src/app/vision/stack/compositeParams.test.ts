@@ -9,6 +9,7 @@ import {
   MAX_GHOST_BLUR,
   trailCompositeParams,
 } from './compositeParams';
+import { GHOSTS_EVERYWHERE, presetMask } from './ghostMask';
 
 describe('clampCompositeParams', () => {
   it('keeps a known background and falls back to the default for an unknown one', () => {
@@ -35,6 +36,7 @@ describe('clampCompositeParams', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     };
     expect(clampCompositeParams(edge)).toEqual(edge);
   });
@@ -48,6 +50,7 @@ describe('clampCompositeParams', () => {
         glow: -1,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     ).toEqual({
       background: 'median' as const,
@@ -56,6 +59,7 @@ describe('clampCompositeParams', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(
       clampCompositeParams({
@@ -65,6 +69,7 @@ describe('clampCompositeParams', () => {
         glow: 7,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     ).toEqual({
       background: 'median' as const,
@@ -73,6 +78,7 @@ describe('clampCompositeParams', () => {
       glow: 1,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 
@@ -85,6 +91,7 @@ describe('clampCompositeParams', () => {
         glow: 0,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }).ghostBlur,
     ).toBe(3);
     expect(
@@ -95,6 +102,7 @@ describe('clampCompositeParams', () => {
         glow: 0,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }).ghostBlur,
     ).toBe(2);
   });
@@ -125,6 +133,7 @@ describe('clampCompositeParams', () => {
         glow: NaN,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     ).toEqual(DEFAULT_COMPOSITE_PARAMS);
     expect(
@@ -135,6 +144,7 @@ describe('clampCompositeParams', () => {
         glow: 0.1,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       }),
     ).toEqual({
       background: 'median' as const,
@@ -143,7 +153,18 @@ describe('clampCompositeParams', () => {
       glow: 0.1,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
+  });
+});
+
+describe('clampCompositeParams, ghost mask', () => {
+  it('passes the painted mask through as it is', () => {
+    const painted = presetMask({ width: 3, height: 2 }, 'top');
+    expect(
+      clampCompositeParams({ ...DEFAULT_COMPOSITE_PARAMS, ghostMask: painted })
+        .ghostMask,
+    ).toBe(painted);
   });
 });
 
@@ -156,6 +177,7 @@ describe('defaultCompositeParams', () => {
       glow: 0.25,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(defaultCompositeParams({ frameCount: 40, longEdge: 1600 })).toEqual({
       background: 'median' as const,
@@ -164,6 +186,7 @@ describe('defaultCompositeParams', () => {
       glow: 0.25,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 
@@ -175,6 +198,7 @@ describe('defaultCompositeParams', () => {
       glow: 0.25,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(defaultCompositeParams({ frameCount: 4, longEdge: 1600 })).toEqual({
       background: 'median' as const,
@@ -183,6 +207,7 @@ describe('defaultCompositeParams', () => {
       glow: 0.25,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 
@@ -194,6 +219,7 @@ describe('defaultCompositeParams', () => {
       glow: 0.25,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 
@@ -242,6 +268,7 @@ describe('trailCompositeParams', () => {
       glow: 0,
       trails: true,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 });

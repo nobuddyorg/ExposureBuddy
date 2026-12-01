@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 
@@ -27,6 +28,10 @@ export interface ResultFigureProps {
   final: boolean;
   alt: string;
   compare: CompareController;
+  /** Laid over the picture, under its buttons: the burst's paint surface while painting. */
+  overlay?: ReactNode;
+  /** The line under the picture; by default how to open it full screen and compare. */
+  caption?: string;
 }
 
 /** The result's picture: pinned at the top while the controls scroll on a phone, held to compare, tapped (or its button pressed) for full screen. */
@@ -37,6 +42,8 @@ export function ResultFigure({
   final,
   alt,
   compare,
+  overlay,
+  caption,
 }: ResultFigureProps) {
   const { t } = useI18n();
   const [viewing, setViewing] = useState(false);
@@ -81,6 +88,7 @@ export function ResultFigure({
           // svh, not dvh: the phone's browser bar collapsing on scroll must not resize the picture; 45svh leaves the controls room beneath it.
           className="card-lift h-auto max-h-[45svh] w-auto max-w-full cursor-zoom-in touch-pan-y select-none rounded-xl bg-muted ring-1 ring-border lg:max-h-[calc(100svh-11rem)] [-webkit-touch-callout:none]"
         />
+        {overlay}
         <IconButton
           data-testid="open-viewer"
           variant="secondary"
@@ -100,7 +108,7 @@ export function ResultFigure({
         />
       </div>
       <figcaption className="text-center text-xs text-muted-foreground">
-        {t('result.compare_hint')}
+        {caption ?? t('result.compare_hint')}
       </figcaption>
       {viewing && (
         <Viewer image={image} alt={alt} compare={compare} onClose={close} />

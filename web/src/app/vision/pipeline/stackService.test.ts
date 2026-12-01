@@ -5,6 +5,7 @@ import { flatFrame } from '../stack/synthetic.test-support';
 import type { StackWorkerResponse } from './protocol';
 import type { StackSession } from './stackSession';
 import { createStackService } from './stackService';
+import { GHOSTS_EVERYWHERE } from '../stack/ghostMask';
 
 const image = (fill: number) => ({
   width: 2,
@@ -111,6 +112,7 @@ describe('createStackService', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     };
 
     const rendered = await serve({ type: 'render', id: 4, params });
@@ -155,6 +157,7 @@ describe('createStackService', () => {
           glow: 0,
           trails: false,
           trail: 1,
+          ghostMask: GHOSTS_EVERYWHERE,
         },
       }),
     ).rejects.toThrow('nothing stacked');

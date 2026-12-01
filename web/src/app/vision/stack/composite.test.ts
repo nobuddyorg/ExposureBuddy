@@ -17,6 +17,7 @@ import {
   stackFrames,
   type Rgb,
 } from './synthetic.test-support';
+import { GHOSTS_EVERYWHERE } from './ghostMask';
 
 const SIZE: Size = { width: 24, height: 16 };
 const FULL: Rect = { x: 0, y: 0, ...SIZE };
@@ -59,6 +60,7 @@ function params(overrides: Partial<CompositeParams>): CompositeParams {
     glow: 0,
     trails: false,
     trail: 1,
+    ghostMask: GHOSTS_EVERYWHERE,
     ...overrides,
   };
 }
@@ -247,6 +249,7 @@ describe('composite', () => {
             glow,
             trails: false,
             trail: 1,
+            ghostMask: GHOSTS_EVERYWHERE,
           });
           expect(isOpaque(image)).toBe(true);
           rgbPixels(image).forEach((value, index) => {

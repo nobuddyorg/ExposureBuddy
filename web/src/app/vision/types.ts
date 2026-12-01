@@ -134,6 +134,8 @@ export interface CompositeParams {
   readonly trails: boolean;
   /** How far the long exposure draws the movers as trails along their paths, from the plain mean (0) to full trails (1); no effect without trails. */
   readonly trail: number;
+  /** Where the ghosts stay: a coarse grid stretched over the picture, 255 keeps the composite, 0 shows the background alone. */
+  readonly ghostMask: GrayImage;
 }
 
 /** `pending` until the frame is looked at; `unreadable` when it could not be decoded at all; `blurred` aligned but left out. */

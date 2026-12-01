@@ -11,6 +11,7 @@ import {
 import type { AlignedFrame, CompositeParams, RgbaImage } from '../types';
 import { NO_OVERLAP_MESSAGE } from './protocol';
 import { createStackSession } from './stackSession';
+import { GHOSTS_EVERYWHERE } from '../stack/ghostMask';
 
 const WIDTH = 6;
 const HEIGHT = 4;
@@ -63,6 +64,7 @@ const MEDIAN: CompositeParams = {
   glow: 0,
   trails: false,
   trail: 1,
+  ghostMask: GHOSTS_EVERYWHERE,
 };
 
 describe('createStackSession', () => {

@@ -22,7 +22,8 @@ interface Result {
     openControls(): Promise<void>;
     openFullScreen(): Promise<void>;
     openFullScreenByKeyboard(): Promise<void>;
-    scrollUpTo(slider: Slider): Promise<void>;
+    scrollToLastSlider(): Promise<void>;
+    scrollToTop(): Promise<void>;
     releaseCompare(): Promise<void>;
     selectEffect(effect: Effect): Promise<void>;
     selectBackground(mode: Background): Promise<void>;
@@ -226,12 +227,15 @@ export function initResult(page: Page): Result {
       await locators.buttons.fullScreen.focus();
       await page.keyboard.press('Enter');
     },
-    // To the foot of the page, as a thumb would scroll to the last control.
-    // As a thumb scrolls the page up until the slider shows at the screen's bottom edge.
-    scrollUpTo: async (slider: Slider) => {
-      await locators.sliders[slider].evaluate((element) =>
+    // Until the last slider shows at the foot of the screen, as a thumb would scroll to it; the ghost brush's card lies further down.
+    scrollToLastSlider: async () => {
+      await locators.sliders.glow.evaluate((element) =>
         element.scrollIntoView({ block: 'end' }),
       );
+    },
+    // Back to the top, where the header covers none of the controls.
+    scrollToTop: async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
     holdCompare: async () => {
       await locators.canvas.hover();

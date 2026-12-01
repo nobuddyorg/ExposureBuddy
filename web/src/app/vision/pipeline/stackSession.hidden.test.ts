@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import { emptySmearSum } from '../effects/smear';
 import { createStackSession } from './stackSession';
+import { GHOSTS_EVERYWHERE } from '../stack/ghostMask';
 
 const SIZE = { width: 4, height: 4 };
 const ALL_ROWS = { start: 0, end: 4 };
@@ -27,6 +28,7 @@ const MEDIAN: CompositeParams = {
   glow: 0,
   trails: false,
   trail: 1,
+  ghostMask: GHOSTS_EVERYWHERE,
 };
 
 const reference = (): RgbaImage => ({

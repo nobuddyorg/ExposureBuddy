@@ -192,6 +192,28 @@ trails as they do on ghosts; switch it off to go back.
 A line on the result screen says how many photos were aligned out of how
 many, and the result's size in pixels.
 
+## Paint where ghosts stay
+
+Below the sliders, **Where ghosts stay** lets you keep the moving things as
+ghosts in some places and show the empty scene in others: the light trails on
+the road, say, but no people on the pavement.
+
+1. Press **Paint on the picture**. While it is on, the picture takes your
+   strokes: it neither scrolls nor zooms under your finger, and a tap does not
+   open it full screen. Press it again to go back.
+2. Choose the brush: **Empty scene** (the moving things vanish where you
+   paint) or **Keep ghosts** (they come back), and a **Brush size**.
+3. Paint over the picture with a finger or the mouse. The painted area is
+   tinted, and every stroke redraws the picture once you lift your finger.
+   The edges of a stroke fade, so they do not show.
+
+**Undo** takes back the last stroke or preset, up to 20 of them. The buttons
+under **For the whole picture** set the whole picture at once: **Ghosts
+everywhere** (as the result opens), **Empty scene everywhere**, **Ghosts only in
+the top half** and **Ghosts only in the bottom half**. They also work with a
+keyboard, which cannot paint. **Change settings** starts from a new result, so
+the painting is not kept.
+
 ## Compare with one photo
 
 **Compare with one photo** swaps the result for the reference photo; press it
@@ -278,6 +300,8 @@ first thing a Tab reaches. **Choose photos** is a button that opens the file
 chooser with Enter or Space. The sliders are range inputs: arrow keys move
 them one step, Home and End jump to the ends, and each has a label and a
 description. Every button has a name and the result image has a description.
+Painting where ghosts stay needs a pointer; with a keyboard, the four buttons
+under **For the whole picture** and **Undo** set where ghosts stay instead.
 The help dialog traps focus, closes
 on Escape and returns focus to the button that opened it. A clean run of the
 automated accessibility checks means "no known regression", not a compliance

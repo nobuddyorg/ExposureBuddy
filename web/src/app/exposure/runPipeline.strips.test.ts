@@ -21,6 +21,7 @@ import type { CompositeParams, RgbaImage } from '../vision/types';
 import { createFakePort } from './fakeWorkers.test-support';
 import { runPipeline } from './runPipeline';
 import type { WorkerFactory } from './workerPort';
+import { GHOSTS_EVERYWHERE } from '../vision/stack/ghostMask';
 
 // The real services and kernels behind in-process workers: a burst stacked in strips must render exactly as in one pass.
 
@@ -135,6 +136,7 @@ describe('a burst stacked in strips', () => {
         glow: 0,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       },
       {
         background: 'mode',
@@ -143,6 +145,7 @@ describe('a burst stacked in strips', () => {
         glow: 0.6,
         trails: false,
         trail: 1,
+        ghostMask: GHOSTS_EVERYWHERE,
       },
     ];
     for (const params of looks)
