@@ -44,7 +44,7 @@ web/src/app/
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
                    ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, make-icons, lighthouse, summaries
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, make-icons, lighthouse, summaries
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key); opened into the gitignored plain/
 ```
 
@@ -145,8 +145,10 @@ blur(moved − background) + glow × blur(max(moved − background, 0))`, where
    `moved` is the mean, or the brightest value with `CompositeParams.trails`. It
    works one colour channel at a time with the blur done in place, so only
    two single-channel float layers exist at once. It re-runs on every slider
-   change in the stack worker, so the aligned frames are never touched again,
-   and the canvas shows the new frame within a debounce. The first render, at
+   change in the stack worker, so the aligned frames are never touched again:
+   at once, without a debounce, one render at a time, and of the changes made
+   while one renders only the newest next (`components/Result/useLiveRender.ts`).
+   The first render, at
    the look the result opens with, is part of the run: it reports the
    `compositing` stage ("Rendering the picture") and the run resolves with
    the picture (`ExposureResult.opening`). It is the slowest render (the noise
@@ -164,6 +166,13 @@ it with a CSS transform. The zoom and pan arithmetic is pure
 stage and 100 %, one image pixel per CSS pixel, the point under the wheel or
 the pinch stays put, and the picture never leaves a gap at an edge it could
 cover.
+
+Until the picture of the latest change is drawn at its full size, the canvas
+is `aria-busy`, Save, Share and the full-screen button are disabled and the
+status line says the picture is being drawn (`LiveRenderController.final`;
+`renderLanes.ts` decides, pure, which answer replaces the picture shown and
+when it is final). The canvas keeps the result's full size throughout: a
+smaller preview is stretched over it, so the layout never moves.
 
 Export draws the composite at working resolution to a canvas and hands the
 JPEG to `navigator.share` when the browser can share files, else to a download
@@ -334,7 +343,9 @@ long edge, unless the two are the same, stretch the mask onto it bilinearly,
 lift the people into a layer and fill the plate behind them),
 `single-render` (one effect with strength, direction and outline width; a new
 outline width rebuilds the scene from the grown mask) and
-`single-render-original` (the photo, for compare). Progress goes out as
+`single-render-original` (the photo, for compare). The photo, its mask and the
+scenes it was rendered from are a `Stage` (`vision/pipeline/singleStage.ts`),
+which keeps the scene of the last outline width asked for. Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
 during `model`, `done` and `total` are bytes of the model and the runtime,
 during `detect` the sections of the photo (the whole photo and its tiles) the
@@ -342,17 +353,31 @@ model has seen. The mask found so far is not shown while the search runs.
 `runSinglePhoto` then reports `render` while the first effect renders at the
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
+Unless the output is small, `runSinglePhoto` then starts a second worker from the
+same script for the previews: `single-downscale` has the first hand out copies of
+the photo and its mask area-averaged to the preview's long edge (the window's
+shorter side, between 480 and 960 px, `vision/pipeline/preview.ts`), and
+`single-adopt` makes them the second worker's stage, which keeps the scenes of
+three outline widths. While a slider moves, every change renders in the preview
+worker at once; once the settings rest for 250 ms the first worker renders the
+full size. The two never wait for each other, and each renders one request at a
+time, the newest waiting one next. A preview is used only where its long edge is at
+most 70 % of the output's, about half its pixels.
 Nobody found ends on the error screen with the `no_people` failure, never on
 an unchanged photo. The output long edge is the size chosen on the card, up to
 the photo's own, as far as the budget holds it (`singleOutput` in
 `vision/pipeline/outputSize.ts`): by arithmetic, 80 bytes per output pixel at
 the peak (the photo, the mask, the plate and a 16-byte people layer kept, and
 smoke's three more layers and the answer while it renders), so 4000 × 2252
-peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. Measured in
+peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. The preview
+worker's peak is set aside first: 121 bytes per pixel of the largest preview
+(the photo, the mask, three scenes and a smoke render), 84 MB for a 4:3 photo. Measured in
 headless Chromium on four shared cores, one 2000 px street photo upscaled to
 4000 × 2252, fast detection: the result opened after 26.5 s (12.0 s at
 1600 × 901), and a change of effect took 8.8 s for smear, 2.7 s for liquid,
-20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Segmentation of a 640 × 480 photo took about 0.2 s on a
+20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Since
+the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
+(`npm run benchmark:render`; the numbers are in design-decisions.md). Segmentation of a 640 × 480 photo took about 0.2 s on a
 laptop CPU in headless Chromium; a phone has not been measured.
 
 ## The screen

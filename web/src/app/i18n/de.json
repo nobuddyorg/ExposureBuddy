@@ -139,6 +139,7 @@
     "alt": "Kombinierte Langzeitbelichtung",
     "single_alt": "Eines der Originalfotos",
     "saved": "Gespeichert als {name}",
+    "rendering": "Das Bild wird in voller Größe berechnet; Speichern und Vollbild warten darauf …",
     "skipped_one": "{count} Foto ließ sich nicht auf die anderen ausrichten und blieb draußen. Das Handy zwischen den Aufnahmen möglichst ruhig halten.",
     "skipped": "{count} Fotos ließen sich nicht auf die anderen ausrichten und blieben draußen. Das Handy zwischen den Aufnahmen möglichst ruhig halten.",
     "blurred_one": "{count} Foto war verwackelt und blieb draußen, damit es das Ergebnis nicht weichzeichnet.",

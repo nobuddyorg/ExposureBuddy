@@ -191,7 +191,8 @@ describe('Result: sliders', () => {
         trail: 1,
       }),
     );
-    expect(render).toHaveBeenCalledTimes(2);
+    // Nothing waits for a debounce: the worker was idle at every move, so each one rendered.
+    expect(render).toHaveBeenCalledTimes(3);
   });
 });
 

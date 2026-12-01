@@ -11,9 +11,9 @@ import { ParamSlider } from '../Result/ParamSlider';
 import { useCanvasImage } from '../Result/useCanvasImage';
 import { useCompare } from '../Result/useCompare';
 import { useExport, type ExportStatus } from '../Result/useExport';
+import { useLiveRender } from '../Result/useLiveRender';
 import { cardClasses } from '../ui/cardClasses';
 import { EffectSelect } from './EffectSelect';
-import { useEffectRender } from './useEffectRender';
 
 export interface SingleResultProps {
   result: Result;
@@ -36,11 +36,12 @@ export default function SingleResult({
   shotDate,
 }: SingleResultProps): React.JSX.Element {
   const { t } = useI18n();
-  const render = useEffectRender(result);
+  const render = useLiveRender(result);
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || render.image;
   const showingOriginal = shown !== render.image;
-  const canvasRef = useCanvasImage(shown);
+  const size = { width: result.width, height: result.height };
+  const canvasRef = useCanvasImage(shown, size);
   const exporter = useExport(canvasRef, { shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
@@ -78,6 +79,8 @@ export default function SingleResult({
       <ResultFigure
         canvasRef={canvasRef}
         image={shown}
+        size={size}
+        final={render.final}
         alt={showingOriginal ? t('result.single_alt') : t('single.alt')}
         compare={compare}
       />
@@ -133,7 +136,7 @@ export default function SingleResult({
         </AdjustPanel>
         <ActionRow
           shareSupported={exporter.shareSupported}
-          comparing={compare.comparing}
+          exportable={!compare.comparing && render.final}
           onDownload={() => void exporter.download()}
           onShare={() => void exporter.share(t('single.title'))}
           onChangeSettings={onChangeSettings}
@@ -144,7 +147,7 @@ export default function SingleResult({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {statusText(exporter.status)}
+          {render.final ? statusText(exporter.status) : t('result.rendering')}
         </p>
         {render.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

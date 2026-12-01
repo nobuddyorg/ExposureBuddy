@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { DetectionDetail } from '../vision/effects/tiles';
 import type { OutputQuality } from '../vision/pipeline/budget';
 import { detectionLongEdge, singleOutput } from '../vision/pipeline/outputSize';
+import { previewLongEdge } from '../vision/pipeline/preview';
 import type { Size } from '../vision/types';
 import type { DeviceProfile } from './deviceProfile';
 import type { FailedSingleRun } from './diagnostics';
@@ -87,6 +88,10 @@ export function useSinglePhoto(
       workers,
       longEdge,
       detectionLongEdge: detectionLongEdge(device.budgetBytes, longEdge),
+      // On a phone held upright the picture shows across the window's shorter side; a preview needs about that much.
+      previewLongEdge: previewLongEdge(
+        Math.min(window.innerWidth, window.innerHeight),
+      ),
       assetBase: pageAssetBase(),
       detail,
       signal: run.controller.signal,

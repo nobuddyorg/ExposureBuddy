@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installCanvasStubs, type CanvasStubs } from './canvas.test-support';
-import { renderResult } from './result.test-support';
+import type { RgbaImage } from '../../vision/types';
+import {
+  deferred,
+  installCanvasStubs,
+  rgbaImage,
+  type CanvasStubs,
+} from './canvas.test-support';
+import { fakeResult, renderResult } from './result.test-support';
 
 let stubs: CanvasStubs;
 
@@ -41,6 +47,27 @@ function stubWebShare(share: (data: ShareData) => Promise<void>) {
 }
 
 describe('Result: save', () => {
+  it('waits for the picture of a change before it saves, shares or opens full screen', async () => {
+    const pending = deferred<RgbaImage>();
+    renderResult(fakeResult({ render: vi.fn(() => pending.promise) }));
+    fireEvent.change(screen.getByTestId('ghost-slider'), {
+      target: { value: '40' },
+    });
+    expect(screen.getByTestId('download')).toBeDisabled();
+    expect(screen.getByTestId('open-viewer')).toBeDisabled();
+    expect(screen.getByTestId('result-canvas')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.getByTestId('export-status')).toHaveTextContent(
+      'Drawing the picture at full size',
+    );
+    pending.resolve(rgbaImage(4, 3, 9));
+    await waitFor(() => expect(screen.getByTestId('download')).toBeEnabled());
+    expect(screen.getByTestId('open-viewer')).toBeEnabled();
+    expect(screen.getByTestId('export-status')).toHaveTextContent('');
+  });
+
   it('clicks a download anchor with a dated JPEG name and confirms it', async () => {
     const user = userEvent.setup();
     const clicked: HTMLAnchorElement[] = [];

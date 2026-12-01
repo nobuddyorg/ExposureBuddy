@@ -19,6 +19,7 @@ import {
   detectionLongEdge,
   singleOutput,
 } from './outputSize';
+import { previewPeakBytes } from './preview';
 
 const MEBIBYTE = 1024 * 1024;
 const PHONE = { width: 4032, height: 3024 };
@@ -145,11 +146,11 @@ describe('singleOutput', () => {
   });
 
   it('comes out as large as the budget holds, and says that memory made it smaller', () => {
-    // 768 MiB holds 10,066,329 pixels at 80 bytes: 3663 × 2747 does, 3664 × 2748 does not.
+    // 768 MiB less the preview's 83,635,200 bytes holds 9,020,889 pixels at 80 bytes: 3468 × 2601 does, 3469 × 2602 does not.
     expect(single(PHONE, 768 * MEBIBYTE, 'original')).toEqual({
-      width: 3663,
-      height: 2747,
-      longEdge: 3663,
+      width: 3468,
+      height: 2601,
+      longEdge: 3468,
       limited: true,
     });
   });
@@ -166,14 +167,20 @@ describe('singleOutput', () => {
     });
   });
 
-  it('takes a size whose peak is exactly the budget', () => {
-    expect(
-      single(
-        { width: 1000, height: 500 },
-        1000 * 500 * SINGLE_BYTES_PER_PIXEL,
-        'original',
-      ),
-    ).toEqual({ width: 1000, height: 500, longEdge: 1000, limited: false });
+  it('takes a size whose peak, with the preview beside it, is exactly the budget', () => {
+    const source = { width: 1000, height: 500 };
+    const exact =
+      1000 * 500 * SINGLE_BYTES_PER_PIXEL + previewPeakBytes(source);
+    expect(single(source, exact, 'original')).toEqual({
+      width: 1000,
+      height: 500,
+      longEdge: 1000,
+      limited: false,
+    });
+    expect(single(source, exact - 1, 'original')).toMatchObject({
+      longEdge: 999,
+      limited: false,
+    });
   });
 
   it('never goes below the floor for lack of memory', () => {
@@ -198,7 +205,10 @@ describe('singleOutput', () => {
           const output = single(source, budgetBytes, quality);
           const fits = (size: { width: number; height: number }) =>
             size.width * size.height <=
-            Math.min(MAX_WORKING_PIXELS, budgetBytes / SINGLE_BYTES_PER_PIXEL);
+            Math.min(
+              MAX_WORKING_PIXELS,
+              (budgetBytes - previewPeakBytes(source)) / SINGLE_BYTES_PER_PIXEL,
+            );
           const wanted = Math.floor(
             Math.min(
               qualityLongEdge(quality),

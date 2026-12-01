@@ -139,6 +139,7 @@
     "alt": "Combined long-exposure image",
     "single_alt": "One of the original photos",
     "saved": "Saved as {name}",
+    "rendering": "Drawing the picture at full size; saving and full screen wait for it…",
     "skipped_one": "{count} photo did not line up with the others and was left out. Keep the phone as still as you can between shots.",
     "skipped": "{count} photos did not line up with the others and were left out. Keep the phone as still as you can between shots.",
     "blurred_one": "{count} photo was blurred, so it was left out rather than soften the result.",

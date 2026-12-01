@@ -8,6 +8,7 @@ import {
   qualityLongEdge,
   type OutputQuality,
 } from './budget';
+import { previewPeakBytes } from './preview';
 
 /** The output sizes from the largest down: a default is the first of them the device holds. */
 export const QUALITIES_LARGEST_FIRST: readonly OutputQuality[] = [
@@ -54,7 +55,8 @@ export interface SingleOutput extends Size {
 
 /**
  * One photo at `quality`: fitted to the long edge as the worker decodes it, never upscaled, at most MAX_WORKING_PIXELS, and as
- * large as SINGLE_BYTES_PER_PIXEL lets the budget hold. The budget alone never takes the long edge below MIN_LONG_EDGE.
+ * large as SINGLE_BYTES_PER_PIXEL lets the budget hold once the preview's share is set aside. The budget alone never takes the
+ * long edge below MIN_LONG_EDGE.
  */
 export function singleOutput(input: {
   readonly source: Size;
@@ -75,7 +77,7 @@ export function singleOutput(input: {
   const floor = Math.min(wanted, MIN_LONG_EDGE);
   const affordable = Math.min(
     MAX_WORKING_PIXELS,
-    budgetBytes / SINGLE_BYTES_PER_PIXEL,
+    (budgetBytes - previewPeakBytes(source)) / SINGLE_BYTES_PER_PIXEL,
   );
   const fits = (longEdge: number) => {
     const size = fitWithin(source, longEdge);

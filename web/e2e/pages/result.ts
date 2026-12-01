@@ -129,11 +129,17 @@ export function initResult(page: Page): Result {
     strength: page.getByTestId('strength-slider'),
     trails: page.getByTestId('trails-toggle'),
   };
-  // The composite re-renders in a worker after a debounce: wait for a change, then for two identical reads of it.
+  // A large picture shows a preview first; the canvas is busy until the full-size picture of the change is drawn.
+  const waitForFullSize = () =>
+    expect(locators.canvas).toHaveAttribute('aria-busy', 'false', {
+      timeout: 60_000,
+    });
+  // The picture re-renders in a worker: wait for a change, for the full size, then for two identical reads of it.
   const waitForRender = async (previousDigest: number) => {
     await expect
       .poll(() => canvasDigest(locators.canvas), { timeout: 15_000 })
       .not.toBe(previousDigest);
+    await waitForFullSize();
     await expect
       .poll(async () => {
         const first = await canvasDigest(locators.canvas);
@@ -264,6 +270,7 @@ export function initResult(page: Page): Result {
     selectBackground: async (mode: Background) => {
       await interactions.openControls();
       await locators.background.selectOption(mode);
+      await waitForFullSize();
       let previous = -1;
       await expect
         .poll(

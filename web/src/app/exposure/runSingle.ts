@@ -3,13 +3,15 @@ import {
   type EffectParams,
 } from '../vision/effects/effectParams';
 import type { DetectionDetail } from '../vision/effects/tiles';
+import { wantsPreview } from '../vision/pipeline/preview';
+import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
   SingleStage,
   SingleWorkerResponse,
 } from '../vision/pipeline/singleProtocol';
 import type { RgbaImage } from '../vision/types';
 import { PipelineError } from './failure';
-import { request, type WorkerFactory } from './workerPort';
+import { request, type WorkerFactory, type WorkerPort } from './workerPort';
 
 /** The worker's stages, then the first render, which this side asks for. */
 export type SingleProgressStage = SingleStage | 'render';
@@ -28,6 +30,8 @@ export interface SingleInput {
   readonly longEdge: number;
   /** People are looked for in the photo fitted to this long edge, at most `longEdge`. */
   readonly detectionLongEdge: number;
+  /** While a slider moves the effect renders at this long edge in a second worker, if that saves enough over `longEdge`. */
+  readonly previewLongEdge: number;
   /** Absolute URL of the folder the model and the Wasm runtime are served from. */
   readonly assetBase: string;
   /** How hard the people are looked for. */
@@ -45,7 +49,10 @@ export interface SingleResult {
     readonly params: EffectParams;
     readonly image: RgbaImage;
   };
+  /** The effect at the output size, from the worker that prepared the photo. */
   render(params: EffectParams): Promise<RgbaImage>;
+  /** The effect at the preview size, from a second worker, so it never waits for an output-size render; only for a large output. */
+  readonly preview?: (params: EffectParams) => Promise<RgbaImage>;
   /** The photo as it was, for comparing; named as the burst result names it, so the compare toggle serves both. */
   renderReference(): Promise<RgbaImage>;
   dispose(): void;
@@ -53,6 +60,52 @@ export interface SingleResult {
 
 type Prepared = Extract<SingleWorkerResponse, { type: 'single-prepared' }>;
 type Rendered = Extract<SingleWorkerResponse, { type: 'single-rendered' }>;
+type Downscaled = Extract<SingleWorkerResponse, { type: 'single-downscaled' }>;
+
+interface PreviewSetup {
+  /** The prepared worker, which hands out the copy. */
+  readonly source: WorkerPort;
+  /** The worker that adopts it. */
+  readonly preview: WorkerPort;
+  readonly longEdge: number;
+  readonly nextId: () => number;
+  readonly signal?: AbortSignal;
+}
+
+/** Has `preview` adopt a copy of the photo and its mask at `longEdge`; resolves once it renders. */
+async function adoptPreview(setup: PreviewSetup): Promise<WorkerPort> {
+  const { source, preview, longEdge, nextId, signal } = setup;
+  const { image, mask } = await request<Downscaled>(
+    source,
+    { type: 'single-downscale', id: nextId(), longEdge },
+    { signal },
+  );
+  await request(
+    preview,
+    { type: 'single-adopt', id: nextId(), image, mask },
+    { signal, transfer: transferablesOf({ image, mask }) },
+  );
+  return preview;
+}
+
+const renderOn = async (
+  port: WorkerPort,
+  {
+    signal,
+    ...message
+  }: {
+    readonly id: number;
+    readonly params: EffectParams;
+    readonly signal?: AbortSignal;
+  },
+) =>
+  (
+    await request<Rendered>(
+      port,
+      { type: 'single-render', ...message },
+      { signal },
+    )
+  ).image;
 
 /** Finds the people in one photo on this device; rejects with a `no_people` failure when there are none. */
 export async function runSinglePhoto(
@@ -60,7 +113,8 @@ export async function runSinglePhoto(
 ): Promise<SingleResult> {
   const { file, workers, assetBase, detail, onProgress, signal } = input;
   const port = workers.createSingleWorker();
-  const terminate = () => port.terminate();
+  const ports = [port];
+  const terminate = () => ports.forEach((each) => each.terminate());
   signal?.addEventListener('abort', terminate);
   let lastId = 0;
   const nextId = () => (lastId += 1);
@@ -94,18 +148,11 @@ export async function runSinglePhoto(
       { type: 'single-render', id: nextId(), params: DEFAULT_EFFECT_PARAMS },
       { signal },
     );
-    return {
+    const result: SingleResult = {
       width: prepared.width,
       height: prepared.height,
       opening: { params: DEFAULT_EFFECT_PARAMS, image: opening.image },
-      render: async (params) =>
-        (
-          await request<Rendered>(
-            port,
-            { type: 'single-render', id: nextId(), params },
-            { signal },
-          )
-        ).image,
+      render: (params) => renderOn(port, { id: nextId(), params, signal }),
       renderReference: async () =>
         (
           await request<Rendered>(
@@ -116,12 +163,29 @@ export async function runSinglePhoto(
         ).image,
       dispose: () => {
         signal?.removeEventListener('abort', terminate);
-        port.terminate();
+        terminate();
       },
+    };
+    if (!wantsPreview(input.previewLongEdge, input.longEdge)) return result;
+    const preview = workers.createSingleWorker();
+    ports.push(preview);
+    const ready = adoptPreview({
+      source: port,
+      preview,
+      longEdge: input.previewLongEdge,
+      nextId,
+      signal,
+    });
+    // Not awaited here: a copy that fails is reported by the first preview asked for.
+    ready.catch(() => {});
+    return {
+      ...result,
+      preview: async (params) =>
+        renderOn(await ready, { id: nextId(), params, signal }),
     };
   } catch (error) {
     signal?.removeEventListener('abort', terminate);
-    port.terminate();
+    terminate();
     throw error;
   }
 }

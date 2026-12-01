@@ -103,10 +103,10 @@ describe('useSinglePhoto', () => {
       ),
     );
     await flush();
-    // 128 MiB hold 1,677,721 pixels at 80 bytes: 1495 × 1121 of a 4:3 photo, smaller than the standard 1600.
+    // 128 MiB less the preview's 83,635,200 bytes hold 632,320 pixels at 80 bytes: 917 × 688 of a 4:3 photo, smaller than 1600.
     expect(small.factory.singles[0].sent[0]).toMatchObject({
-      longEdge: 1495,
-      detectionLongEdge: 1024,
+      longEdge: 917,
+      detectionLongEdge: 917,
       assetBase: `${window.location.origin}/ExposureBuddy/ml`,
     });
   });
@@ -134,9 +134,9 @@ describe('useSinglePhoto', () => {
       ),
     );
     await flush();
-    // 256 MiB hold 3,355,443 pixels at 80 bytes: 2115 × 1586 of a 4:3 photo.
+    // 256 MiB less the preview's 83,635,200 bytes hold 2,310,003 pixels at 80 bytes: 1755 × 1316 of a 4:3 photo.
     expect(factory.singles[0].sent[0]).toMatchObject({
-      longEdge: 2115,
+      longEdge: 1755,
       detectionLongEdge: 1600,
     });
     expect(hook.result.current.state).toMatchObject({
@@ -201,9 +201,10 @@ describe('useSinglePhoto', () => {
       hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
     );
     await flush();
+    // A quarter of the default budget no longer holds the preview beside the photo: the photo comes out at the floor.
     expect(factory.singles[0].sent[0]).toMatchObject({
-      longEdge: 1057,
-      detectionLongEdge: 1024,
+      longEdge: 640,
+      detectionLongEdge: 640,
       assetBase: `${window.location.origin}/ml`,
     });
   });
@@ -220,7 +221,31 @@ describe('useSinglePhoto', () => {
     );
     await flush();
     expect(first.singles).toHaveLength(0);
-    expect(second.singles).toHaveLength(1);
+    // The photo's worker, and its preview's.
+    expect(second.singles).toHaveLength(2);
+  });
+
+  it("previews at the window's shorter side, within the bounds of a preview", async () => {
+    const { hook, factory } = setup(singleHandler(true));
+    act(() =>
+      hook.result.current.start(new File(['x'], 'a.jpg'), settings('fast')),
+    );
+    await flush();
+    // jsdom's window is 1024 × 768: the preview's long edge is 768.
+    expect(factory.singles[0].sent).toContainEqual(
+      expect.objectContaining({ type: 'single-downscale', longEdge: 768 }),
+    );
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(915);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(412);
+    act(() =>
+      hook.result.current.start(new File(['x'], 'b.jpg'), settings('fast')),
+    );
+    await flush();
+    // A phone held upright: 412 px across, the least a preview has.
+    expect(factory.singles[2].sent).toContainEqual(
+      expect.objectContaining({ type: 'single-downscale', longEdge: 480 }),
+    );
+    vi.restoreAllMocks();
   });
 
   it('shows each stage the worker reports while it is still running', async () => {

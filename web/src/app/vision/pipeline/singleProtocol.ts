@@ -35,6 +35,19 @@ export type SingleWorkerRequest =
     }
   | { readonly type: 'single-render-original'; readonly id: number }
   | {
+      readonly type: 'single-downscale';
+      readonly id: number;
+      /** The prepared photo and its people's mask fitted to this long edge, for a preview worker to adopt. */
+      readonly longEdge: number;
+    }
+  | {
+      readonly type: 'single-adopt';
+      readonly id: number;
+      /** What a `single-downscaled` answered: this worker renders previews from them, as if it had prepared the photo itself. */
+      readonly image: RgbaImage;
+      readonly mask: GrayImage;
+    }
+  | {
       readonly type: 'movers-masks';
       readonly id: number;
       /** The photos of a burst, each with the transform that put it onto the reference at `working`. */
@@ -85,6 +98,13 @@ export type SingleWorkerResponse =
       readonly id: number;
       readonly image: RgbaImage;
     }
+  | {
+      readonly type: 'single-downscaled';
+      readonly id: number;
+      readonly image: RgbaImage;
+      readonly mask: GrayImage;
+    }
+  | { readonly type: 'single-adopted'; readonly id: number }
   | {
       readonly type: 'movers-progress';
       readonly id: number;

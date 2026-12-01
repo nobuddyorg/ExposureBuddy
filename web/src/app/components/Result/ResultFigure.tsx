@@ -9,7 +9,7 @@ import {
 } from 'react';
 
 import { useI18n } from '../../i18n/useI18n';
-import type { RgbaImage } from '../../vision/types';
+import type { RgbaImage, Size } from '../../vision/types';
 import { Icon } from '../ui/Icon';
 import { IconButton } from '../ui/IconButton';
 import { CompareButton } from './CompareButton';
@@ -21,6 +21,10 @@ export interface ResultFigureProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   /** What the canvas shows right now: the result, or the photo while comparing. */
   image: RgbaImage;
+  /** The result's full size, which the canvas keeps while a smaller preview is stretched over it. */
+  size: Size;
+  /** Whether `image` is the full-size picture of the current settings; until it is, it is not opened full screen. */
+  final: boolean;
   alt: string;
   compare: CompareController;
 }
@@ -29,6 +33,8 @@ export interface ResultFigureProps {
 export function ResultFigure({
   canvasRef,
   image,
+  size,
+  final,
   alt,
   compare,
 }: ResultFigureProps) {
@@ -44,7 +50,8 @@ export function ResultFigure({
   };
   const lift = (event: PointerEvent) => {
     compare.hold(false);
-    if (event.timeStamp - pressedAt.current < HOLD_DELAY_MS) setViewing(true);
+    if (final && event.timeStamp - pressedAt.current < HOLD_DELAY_MS)
+      setViewing(true);
     pressedAt.current = Number.NEGATIVE_INFINITY;
   };
   const abandon = () => {
@@ -59,12 +66,13 @@ export function ResultFigure({
         <canvas
           ref={canvasRef}
           data-testid="result-canvas"
-          width={image.width}
-          height={image.height}
+          width={size.width}
+          height={size.height}
           // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role -- jsx-a11y counts every canvas as interactive; this one is a picture, and img is its role
           role="img"
           aria-label={alt}
-          style={{ aspectRatio: `${image.width} / ${image.height}` }}
+          aria-busy={!final}
+          style={{ aspectRatio: `${size.width} / ${size.height}` }}
           onPointerDown={press}
           onPointerUp={lift}
           onPointerCancel={abandon}
@@ -78,6 +86,7 @@ export function ResultFigure({
           variant="secondary"
           aria-label={t('viewer.open')}
           title={t('viewer.open')}
+          disabled={!final}
           onClick={() => setViewing(true)}
           className="absolute top-2 right-2 bg-card/90 backdrop-blur"
         >

@@ -108,7 +108,7 @@ describe('the output size of one photo', () => {
     await user.selectOptions(sizeSelect(), 'original');
     expect(props.onChooseSize).toHaveBeenCalledExactlyOnceWith('original');
     expect(sizeLine()).toHaveTextContent(
-      'Comes out up to 3,663 × 2,747 px. Smaller than the size chosen: this device does not have the memory for this photo at that size.',
+      'Comes out up to 3,468 × 2,601 px. Smaller than the size chosen: this device does not have the memory for this photo at that size.',
     );
     await user.click(screen.getByTestId('single-photo'));
     expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith(

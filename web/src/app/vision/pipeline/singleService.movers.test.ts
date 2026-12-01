@@ -8,11 +8,8 @@ import type {
   SingleWorkerRequest,
   SingleWorkerResponse,
 } from './singleProtocol';
-import {
-  createSingleService,
-  MOVER_MARGIN_SHARE,
-  type SingleSteps,
-} from './singleService';
+import { MOVER_MARGIN_SHARE } from './singleMovers';
+import { createSingleService, type SingleSteps } from './singleService';
 
 const translation = (dx: number, dy: number): Homography =>
   Float64Array.from([1, 0, dx, 0, 1, dy, 0, 0, 1]);

@@ -5,8 +5,8 @@ import { buttonClasses } from '../ui/buttonClasses';
 
 export interface ActionRowProps {
   shareSupported: boolean;
-  /** The canvas shows the single photo while comparing; exporting it as the result would mislead. */
-  comparing: boolean;
+  /** Whether the canvas shows the full-size result of the current settings: not the photo while comparing, nor a picture still rendering. */
+  exportable: boolean;
   onDownload: () => void;
   onShare: () => void;
   /** Back to the picker with the same photos and settings. */
@@ -18,7 +18,7 @@ export interface ActionRowProps {
 /** Save and, where the browser can, share, with two quiet ways back to the picker: to change a setting, or to start with other photos. */
 export function ActionRow({
   shareSupported,
-  comparing,
+  exportable,
   onDownload,
   onShare,
   onChangeSettings,
@@ -32,7 +32,7 @@ export function ActionRow({
         type="button"
         data-testid="download"
         onClick={onDownload}
-        disabled={comparing}
+        disabled={!exportable}
         className={buttonClasses({ className: 'grow basis-40' })}
       >
         {t('result.download')}
@@ -42,7 +42,7 @@ export function ActionRow({
           type="button"
           data-testid="share"
           onClick={onShare}
-          disabled={comparing}
+          disabled={!exportable}
           className={buttonClasses({
             variant: 'secondary',
             className: 'grow basis-32',

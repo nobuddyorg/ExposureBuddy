@@ -1,47 +1,30 @@
-import { identityHomography, scaleHomography } from '../geometry/homography';
-import { dilateMask, maskCoverage, resizeMask } from '../effects/mask';
-import {
-  growRadius,
-  prepareScene,
-  renderScene,
-  type Scene,
-} from '../effects/render';
+import { maskCoverage, resizeMask } from '../effects/mask';
 import type { DetectionDetail } from '../effects/tiles';
-import { warpMask } from '../effects/warpMask';
-import { toRgba } from '../image/banded';
-import { warpRgba } from '../warp/warp';
-import type { GrayImage, Homography, RgbaImage, Size } from '../types';
-import { ALIGNMENT_LONG_EDGE } from './budget';
-import { spreadOut } from './blurFrames';
-import {
-  standingAreas,
-  temporalDeviation,
-  withoutStaticAreas,
-} from './staticMovers';
-import { emptySmearSum } from '../effects/smear';
-import { addTrailFrame, MAX_TRAIL_FRAMES, type TrailSettings } from './trail';
-import { trackAreas } from './trackAreas';
+import type { GrayImage, RgbaImage } from '../types';
+import { PREVIEW_SCENES } from './preview';
 import type { Served } from './protocol';
 import { transferablesOf, unexpectedRequest } from './protocol';
+import { createMoversService, type MoversSteps } from './singleMovers';
 import type {
-  MoversPhase,
-  MoversTrail,
   SingleStage,
   SingleWorkerRequest,
   SingleWorkerResponse,
 } from './singleProtocol';
+import {
+  createStage,
+  downscaled,
+  renderStage,
+  type Stage,
+} from './singleStage';
 
 /** Fewer people pixels than this share of the photo are taken for noise in the segmenter's output, not for a person. */
 export const MIN_PERSON_COVERAGE = 0.002;
 
-/** How far a mover's mask is grown, as a share of the photo's long edge: the model's outline stops short of hair, shoes and soft edges. */
-export const MOVER_MARGIN_SHARE = 0.012;
+/** The output-size photo keeps the scene of one outline width: another one costs as much memory as the photo four times over. */
+const OUTPUT_SCENES = 1;
 
 /** The browser-only steps, injected so the service runs in Node under test. */
-export interface SingleSteps {
-  decode(file: Blob, longEdge: number): Promise<RgbaImage>;
-  /** The photo at exactly `size`. */
-  decodeAt(file: Blob, size: Size): Promise<RgbaImage>;
+export interface SingleSteps extends MoversSteps {
   /** The mask of the people in `image`, 255 on a person; reports each stage with its progress as it goes. */
   segmentPeople(
     image: RgbaImage,
@@ -55,73 +38,36 @@ export interface SingleSteps {
       ) => void;
     },
   ): Promise<GrayImage>;
-  /** One mask per image of everything that moves (people, vehicles, animals), 255 on it; the model is loaded once for all. */
-  segmentMovers(
-    images: readonly RgbaImage[],
-    options: {
-      readonly assetBase: string;
-      readonly detail: DetectionDetail;
-      readonly onFrame: (done: number) => void;
-    },
-  ): Promise<GrayImage[]>;
 }
 
 export type SingleService = (
   request: SingleWorkerRequest,
 ) => Promise<Served<SingleWorkerResponse>>;
 
-interface Prepared {
-  readonly image: RgbaImage;
-  /** What the model found, before any growing. */
-  readonly mask: GrayImage;
-  readonly scene: Scene;
-  /** The `grow` the scene was built with. */
-  readonly grow: number;
-}
-
-type MoversItems = Extract<
+type Request<Type extends SingleWorkerRequest['type']> = Extract<
   SingleWorkerRequest,
-  { type: 'movers-masks' }
->['items'];
+  { type: Type }
+>;
 
-/** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
-function alignedTo(
-  image: RgbaImage,
-  homography: Homography,
-  size: Size,
-): RgbaImage {
-  const identity = identityHomography();
-  if (homography.every((entry, index) => entry === identity[index]))
-    return image;
-  return toRgba(warpRgba(image, homography, size).image);
-}
-
-/** Answers the single-photo worker's requests: prepares one photo, then renders it with any effect, as often as asked. */
+/**
+ * Answers the single-photo worker's requests: prepares one photo, then renders it with any effect, as often as asked. A second
+ * worker adopts a smaller copy of the photo and its mask and renders the previews from it, while the first renders the output.
+ */
 export function createSingleService(
   steps: SingleSteps,
   postProgress: (message: SingleWorkerResponse) => void,
 ): SingleService {
-  let prepared: Prepared | null = null;
+  let prepared: Stage | null = null;
+  const movers = createMoversService(steps, postProgress);
 
   const served = (
     response: SingleWorkerResponse,
     transfer: ArrayBuffer[] = [],
   ): Served<SingleWorkerResponse> => ({ response, transfer });
 
-  const preparedOrThrow = (): Prepared => {
+  const preparedOrThrow = (): Stage => {
     if (!prepared) throw new Error('No photo with people has been prepared.');
     return prepared;
-  };
-
-  // The scene is rebuilt only when the mask's growth changes: the plate behind the people depends on it.
-  const grownScene = (grow: number): Scene => {
-    const current = preparedOrThrow();
-    if (grow === current.grow) return current.scene;
-    const grown = dilateMask(current.mask, growRadius(grow, current.image));
-    // Growing a mask that has people never empties it, so the fallback is never used.
-    const scene = prepareScene(current.image, grown) ?? current.scene;
-    prepared = { ...current, scene, grow };
-    return scene;
   };
 
   const rendered = (id: number, image: RgbaImage) =>
@@ -129,21 +75,17 @@ export function createSingleService(
 
   // The effect and the export run at the output size: the photo decoded again unless it already is, the mask stretched onto it.
   const atOutputSize = async (
-    request: Extract<SingleWorkerRequest, { type: 'single-prepare' }>,
+    request: Request<'single-prepare'>,
     detected: { readonly seen: RgbaImage; readonly found: GrayImage },
-  ): Promise<Prepared | null> => {
+  ): Promise<Stage | null> => {
     const image =
       request.longEdge === request.detectionLongEdge
         ? detected.seen
         : await steps.decode(request.file, request.longEdge);
-    const mask = resizeMask(detected.found, image);
-    const scene = prepareScene(image, mask);
-    return scene && { image, mask, scene, grow: 0 };
+    return createStage(image, resizeMask(detected.found, image), OUTPUT_SCENES);
   };
 
-  const prepare = async (
-    request: Extract<SingleWorkerRequest, { type: 'single-prepare' }>,
-  ) => {
+  const prepare = async (request: Request<'single-prepare'>) => {
     const { id } = request;
     const progress = (stage: SingleStage, done: number, total: number) =>
       postProgress({ type: 'single-progress', id, stage, done, total });
@@ -170,146 +112,38 @@ export function createSingleService(
     });
   };
 
-  // The trails of the burst: a few frames, each decoded and aligned at the working size, their movers smeared along their paths.
-  const smearedTrails = async (
-    request: {
-      readonly items: MoversItems;
-      readonly working: Size;
-      readonly trail: TrailSettings;
-    },
-    found: {
-      readonly moving: readonly GrayImage[];
-      readonly standing: readonly GrayImage[];
-    },
-    onFrame: (done: number, total: number) => void,
-  ): Promise<MoversTrail> => {
-    const { trail, items, working } = request;
-    const chosen = spreadOut(
-      items.map((_, index) => index),
-      MAX_TRAIL_FRAMES,
-    );
-    onFrame(0, chosen.length);
-    const tracked = trackAreas(chosen.map((index) => found.moving[index]));
-    const sum = emptySmearSum(working);
-    for (const [done, index] of chosen.entries()) {
-      const decoded = await steps.decodeAt(items[index].file, working);
-      addTrailFrame(
-        sum,
-        {
-          image: alignedTo(decoded, items[index].homography, working),
-          moving: tracked[done],
-          standing: found.standing[index],
-        },
-        trail,
-      );
-      onFrame(done + 1, chosen.length);
-    }
-    return { sum, frames: chosen.length };
-  };
-
-  // Masks an earlier search found: only the trails are drawn again, with the settings asked for now.
-  const trailAgain = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-trail' }>,
-  ) => {
-    const { id } = request;
-    const trail = await smearedTrails(
-      request,
-      { moving: request.masks, standing: request.standing },
-      (done, total) =>
-        postProgress({
-          type: 'movers-progress',
-          id,
-          phase: 'trail',
-          done,
-          total,
-        }),
-    );
+  // The preview's worker gets copies: this one keeps rendering the output from its own.
+  const downscale = ({ id, longEdge }: Request<'single-downscale'>) => {
+    const { image, mask } = downscaled(preparedOrThrow(), longEdge);
     return served(
-      { type: 'movers-trailed', id, trail },
-      transferablesOf({ trail }),
+      { type: 'single-downscaled', id, image, mask },
+      transferablesOf({ image, mask }),
     );
   };
 
-  const findMovers = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
-  ) => {
-    const { id, items, working } = request;
-    const longEdge = Math.min(
-      ALIGNMENT_LONG_EDGE,
-      Math.max(working.width, working.height),
-    );
-    const progress = (phase: MoversPhase, done: number, total: number) =>
-      postProgress({ type: 'movers-progress', id, phase, done, total });
-    const frame = (done: number) => progress('search', done, items.length);
-    frame(0);
-    const images: RgbaImage[] = [];
-    for (const item of items)
-      images.push(await steps.decode(item.file, longEdge));
-    const found = await steps.segmentMovers(images, {
-      assetBase: request.assetBase,
-      detail: request.detail,
-      onFrame: frame,
-    });
-    const moved = found.map((mask, index) =>
-      dilateMask(
-        warpMask(
-          mask,
-          scaleHomography(
-            items[index].homography,
-            images[index].width / working.width,
-          ),
-        ),
-        Math.max(
-          1,
-          Math.round(MOVER_MARGIN_SHARE * Math.max(mask.width, mask.height)),
-        ),
-      ),
-    );
-    // The model also takes statues and reliefs for people in some frames; what does not change between the frames is not a mover.
-    const deviation = temporalDeviation(
-      images.map((image, index) =>
-        alignedTo(
-          image,
-          scaleHomography(items[index].homography, image.width / working.width),
-          image,
-        ),
-      ),
-    );
-    const masks = moved.map((mask) => withoutStaticAreas(mask, deviation));
-    // Still, but livelier than a statue: people who stand about, which the trails may blur; statues are left alone.
-    const standing = moved.map((mask) => standingAreas(mask, deviation));
-    const { trail } = request;
-    const trailed =
-      trail &&
-      (await smearedTrails(
-        { items, working, trail },
-        { moving: masks, standing },
-        (done, total) => progress('trail', done, total),
-      ));
-    return served(
-      {
-        type: 'movers-masked',
-        id,
-        masks,
-        standing,
-        ...(trailed && { trail: trailed }),
-      },
-      transferablesOf({ masks, standing, trailed }),
-    );
+  const adopt = ({ id, image, mask }: Request<'single-adopt'>) => {
+    const stage = createStage(image, mask, PREVIEW_SCENES);
+    if (!stage) throw new Error('The copy for the preview shows nobody.');
+    prepared = stage;
+    return served({ type: 'single-adopted', id });
   };
 
   return async (request) => {
     switch (request.type) {
       case 'movers-masks':
-        return findMovers(request);
+        return movers.findMovers(request);
       case 'movers-trail':
-        return trailAgain(request);
+        return movers.trailAgain(request);
       case 'single-prepare':
         return prepare(request);
+      case 'single-downscale':
+        return downscale(request);
+      case 'single-adopt':
+        return adopt(request);
       case 'single-render':
         return rendered(
           request.id,
-          renderScene(grownScene(request.params.grow), request.params),
+          renderStage(preparedOrThrow(), request.params),
         );
       case 'single-render-original': {
         const { image } = preparedOrThrow();

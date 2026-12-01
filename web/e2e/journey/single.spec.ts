@@ -201,6 +201,23 @@ test.describe('one photo, no burst', () => {
 
     if (!(await findsThePerson(app, page))) return;
     await expect(app.result.locators.stats).toHaveText('1,920 × 1,440 px');
+
+    // A change shows a smaller preview first; once it settles the canvas holds the full-size picture, pixel for pixel.
+    await app.result.do.setStrength(0.3);
+    const effect = await app.result.do.canvasPixels();
+    expect([effect.width, effect.height]).toEqual([1920, 1440]);
+    const beforeCompare = await app.result.do.canvasDigest();
+    await app.result.do.toggleCompare();
+    await expect
+      .poll(() => app.result.do.canvasDigest(), { timeout: 15_000 })
+      .not.toBe(beforeCompare);
+    const original = await app.result.do.canvasPixels();
+    // The street beside the person is the photo's own pixels: an enlarged preview would have softened its 3 px blocks.
+    const street = (image: typeof original) =>
+      Array.from(image.data.slice(0, 4 * 120));
+    expect(street(effect)).toEqual(street(original));
+    await app.result.do.toggleCompare();
+
     const download = await app.result.do.download();
     expect(jpegSize(readFileSync(await download.path()))).toEqual({
       width: 1920,

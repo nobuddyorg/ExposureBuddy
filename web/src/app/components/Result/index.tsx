@@ -16,8 +16,8 @@ import {
 } from './sliderValues';
 import { useCanvasImage } from './useCanvasImage';
 import { useCompare } from './useCompare';
-import { useComposite } from './useComposite';
 import { useExport, type ExportStatus } from './useExport';
+import { useLiveRender } from './useLiveRender';
 
 export interface ResultProps {
   result: ExposureResult;
@@ -40,11 +40,12 @@ export default function Result({
   shotDate,
 }: ResultProps): React.JSX.Element {
   const { t, tCount } = useI18n();
-  const composite = useComposite(result);
+  const composite = useLiveRender(result);
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || composite.image;
   const showingReference = shown !== composite.image;
-  const canvasRef = useCanvasImage(shown);
+  const size = { width: result.width, height: result.height };
+  const canvasRef = useCanvasImage(shown, size);
   const exporter = useExport(canvasRef, { shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
@@ -110,6 +111,8 @@ export default function Result({
       <ResultFigure
         canvasRef={canvasRef}
         image={shown}
+        size={size}
+        final={composite.final}
         alt={showingReference ? t('result.single_alt') : t('result.alt')}
         compare={compare}
       />
@@ -134,7 +137,7 @@ export default function Result({
         </AdjustPanel>
         <ActionRow
           shareSupported={exporter.shareSupported}
-          comparing={compare.comparing}
+          exportable={!compare.comparing && composite.final}
           onDownload={() => void exporter.download()}
           onShare={() => void exporter.share(t('result.title'))}
           onChangeSettings={onChangeSettings}
@@ -145,7 +148,9 @@ export default function Result({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {statusText(exporter.status)}
+          {composite.final
+            ? statusText(exporter.status)
+            : t('result.rendering')}
         </p>
         {composite.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

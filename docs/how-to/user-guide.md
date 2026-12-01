@@ -57,8 +57,10 @@ sharp.
   chose last, and the line under it says what the photo will come out at.
   The people are always looked for at the standard size; only the effect and
   the saved picture use the size you chose. A larger picture takes longer to
-  open and to redraw after each change: at about 9 megapixels, a laptop needs
-  several seconds per slider change, and about 20 seconds for smoke.
+  open. While you move a slider, a smaller preview follows it at once; the
+  full-size picture is drawn when you let go, which at about 9 megapixels
+  takes a laptop several seconds, and about 20 seconds for smoke. Saving,
+  sharing and the full-screen view wait for it.
 - **While it works**, the photo is shown, dimmed, above the progress: the
   search counts the sections of the photo it has looked at and, once a few
   are done, says about how long it still needs.

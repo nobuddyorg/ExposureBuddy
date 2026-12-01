@@ -333,6 +333,23 @@ compute the expected scene. The directory is gitignored: change the generator,
 not the files ([why](../explanation/design-decisions.md#why-the-e2e-fixtures-are-generated-never-committed)).
 CI runs it before every build that the e2e suite follows.
 
+## Render timings
+
+`scripts/benchmark-render.mjs` times how the single-photo result answers a change
+(Strength, Effect → Smoke, Outline) in a served build, at the sizes given (Standard
+and Original by default): when the canvas first showed it and when the full-size
+picture was drawn. It drives headless Chromium in a phone-sized window and prints
+the core count with every run.
+
+```bash
+cd web
+npm run build && node scripts/serve-export.mjs 4173 /ExposureBuddy &
+npm run benchmark:render -- http://localhost:4173/ExposureBuddy/ path/to/photo.jpg standard original
+```
+
+A build from before the preview reports the same time twice. The numbers it
+measured are in [design-decisions.md](../explanation/design-decisions.md#why-a-slider-previews-small-and-the-full-size-waits-until-it-rests).
+
 ## Benchmark photos
 
 The quality benchmarks use real photos and bursts, kept encrypted in
