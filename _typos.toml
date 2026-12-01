@@ -11,6 +11,7 @@ extend-exclude = [
   "web/src/app/components/PipelineError/index.test.tsx",
   "web/src/app/components/Progress/index.test.tsx",
   "web/e2e/public/i18n.spec.ts",
+  "web/e2e/journey/single.spec.ts",
   "web/e2e/fixtures",
 ]
 
