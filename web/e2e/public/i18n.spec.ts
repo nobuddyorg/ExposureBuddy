@@ -1,7 +1,7 @@
 import { expect, test } from '../fixture';
 
-const GERMAN_TITLE = 'Fotoserie auswählen';
-const ENGLISH_TITLE = 'Pick your burst';
+const GERMAN_TITLE = 'Fotoserie oder ein Foto auswählen';
+const ENGLISH_TITLE = 'Pick a burst, or one photo';
 
 // Language is decided client-side; a wrong <html lang> mispronounces the page with no visible symptom.
 test.describe('the language a page arrives in', () => {

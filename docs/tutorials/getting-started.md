@@ -25,8 +25,9 @@ checkout and open `http://localhost:3000`
 ## 3. Pick the photos
 
 Tap **Choose photos** and select the whole burst; on a desktop you can also
-drop the files onto the dotted area. Thumbnails and a count appear. Leave
-**Output size** on **Standard** for now.
+drop the files onto the dotted area. Thumbnails and a count appear, and with
+two or more photos the burst settings below them. Leave **Output size** on
+**Standard** for now.
 
 Tap **Combine**. The progress screen names each stage and lists every photo
 with its status: _reference_ for the one the others line up on (the middle

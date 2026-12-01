@@ -11,7 +11,6 @@ import {
   type MoversMode,
   type StandingPeople,
 } from '../../exposure/moversChoice';
-import { MIN_PHOTOS } from '../../exposure/pickedPhotos';
 import type { ReferenceSize } from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
 import {
@@ -32,7 +31,7 @@ export interface CombineControlsProps {
   onCombine: (quality: OutputQuality, movers: MoversChoice) => void;
 }
 
-/** The output size choice and the one primary action; disabled, with the reason, until the burst is big enough. */
+/** A burst's settings, then its one primary action, which stays on screen while the grid scrolls. */
 export function CombineControls({
   count,
   unsupported,
@@ -49,12 +48,9 @@ export function CombineControls({
   const moversId = useId();
   const detailId = useId();
   const standingId = useId();
-  const reasonId = useId();
   const sizeId = useId();
-  const tooFew = count < MIN_PHOTOS;
   const sizeLine = (): string => {
-    if (referenceSize.kind === 'none')
-      return count > 0 ? t('picker.result_reading') : '';
+    if (referenceSize.kind === 'none') return t('picker.result_reading');
     if (referenceSize.kind === 'unreadable') return '';
     const estimate = estimateOutput({
       source: referenceSize.size,
@@ -98,126 +94,112 @@ export function CombineControls({
   };
 
   return (
-    // A grid, so the button lines up with the select and both hint lines share the row below.
-    <div
-      className={cardClasses('grid gap-x-4 p-4 sm:grid-cols-[1fr_auto] sm:p-5')}
-    >
-      <label
-        htmlFor={selectId}
-        className={labelClasses('mb-1.5 sm:col-start-1 sm:row-start-1')}
-      >
-        {t('picker.quality')}
-      </label>
-      <select
-        id={selectId}
-        data-testid="quality-select"
-        value={quality}
-        aria-describedby={sizeId}
-        onChange={(event) => setQuality(event.target.value as OutputQuality)}
-        className={fieldClasses('sm:col-start-1 sm:row-start-2')}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <p
-        id={sizeId}
-        data-testid="result-size"
-        aria-live="polite"
-        className="mt-1.5 min-h-4 text-xs text-muted-foreground sm:col-start-1 sm:row-start-3"
-      >
-        {sizeLine()}
-      </p>
-      <label
-        htmlFor={moversId}
-        className={labelClasses('mb-1.5 mt-4 sm:col-start-1 sm:row-start-4')}
-      >
-        {t('picker.movers')}
-      </label>
-      <div className="flex gap-2 sm:col-start-1 sm:row-start-5">
+    <>
+      <div className={cardClasses('p-4 sm:p-5')}>
+        <label htmlFor={selectId} className={labelClasses('mb-1.5')}>
+          {t('picker.quality')}
+        </label>
         <select
-          id={moversId}
-          data-testid="movers-select"
-          value={mode}
-          aria-describedby={`${moversId}-help`}
-          onChange={(event) => setMode(event.target.value as MoversMode)}
-          className={fieldClasses('flex-1')}
+          id={selectId}
+          data-testid="quality-select"
+          value={quality}
+          aria-describedby={sizeId}
+          onChange={(event) => setQuality(event.target.value as OutputQuality)}
+          className={fieldClasses()}
         >
-          {MOVERS_MODES.map((value) => (
-            <option key={value} value={value}>
-              {modeNames[value]}
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
-        {mode !== 'classic' && (
+        <p
+          id={sizeId}
+          data-testid="result-size"
+          aria-live="polite"
+          className="mt-1.5 min-h-4 text-xs text-muted-foreground"
+        >
+          {sizeLine()}
+        </p>
+        <label htmlFor={moversId} className={labelClasses('mb-1.5 mt-4')}>
+          {t('picker.movers')}
+        </label>
+        <div className="flex gap-2">
           <select
-            id={detailId}
-            data-testid="movers-detail-select"
-            aria-label={t('picker.movers_detail')}
-            value={detail}
-            onChange={(event) =>
-              setDetail(event.target.value as DetectionDetail)
-            }
+            id={moversId}
+            data-testid="movers-select"
+            value={mode}
+            aria-describedby={`${moversId}-help`}
+            onChange={(event) => setMode(event.target.value as MoversMode)}
             className={fieldClasses('flex-1')}
           >
-            {DETECTION_DETAILS_IN_ORDER.map((value) => (
+            {MOVERS_MODES.map((value) => (
               <option key={value} value={value}>
-                {detailNames[value]}
+                {modeNames[value]}
               </option>
             ))}
           </select>
-        )}
-      </div>
-      {mode === 'blur' && (
-        <div className="mt-2 sm:col-start-1 sm:row-start-6">
-          <label htmlFor={standingId} className={labelClasses('mb-1.5')}>
-            {t('picker.standing')}
-          </label>
-          <select
-            id={standingId}
-            data-testid="standing-select"
-            value={standing}
-            onChange={(event) =>
-              setStanding(event.target.value as StandingPeople)
-            }
-            className={fieldClasses()}
-          >
-            {STANDING_PEOPLE_IN_ORDER.map((value) => (
-              <option key={value} value={value}>
-                {standingNames[value]}
-              </option>
-            ))}
-          </select>
+          {mode !== 'classic' && (
+            <select
+              id={detailId}
+              data-testid="movers-detail-select"
+              aria-label={t('picker.movers_detail')}
+              value={detail}
+              onChange={(event) =>
+                setDetail(event.target.value as DetectionDetail)
+              }
+              className={fieldClasses('flex-1')}
+            >
+              {DETECTION_DETAILS_IN_ORDER.map((value) => (
+                <option key={value} value={value}>
+                  {detailNames[value]}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
-      )}
-      <p
-        id={`${moversId}-help`}
-        className="mt-1.5 text-xs text-muted-foreground sm:col-start-1 sm:row-start-7"
-      >
-        {t('picker.movers_help')}
-      </p>
+        {mode === 'blur' && (
+          <div className="mt-2">
+            <label htmlFor={standingId} className={labelClasses('mb-1.5')}>
+              {t('picker.standing')}
+            </label>
+            <select
+              id={standingId}
+              data-testid="standing-select"
+              value={standing}
+              onChange={(event) =>
+                setStanding(event.target.value as StandingPeople)
+              }
+              className={fieldClasses()}
+            >
+              {STANDING_PEOPLE_IN_ORDER.map((value) => (
+                <option key={value} value={value}>
+                  {standingNames[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <p
+          id={`${moversId}-help`}
+          className="mt-1.5 text-xs text-muted-foreground"
+        >
+          {t('picker.movers_help')}
+        </p>
+      </div>
       <button
         type="button"
         data-testid="combine"
-        disabled={tooFew || unsupported}
-        aria-describedby={tooFew ? reasonId : undefined}
+        disabled={unsupported}
         onClick={() => onCombine(quality, { mode, detail, standing })}
+        // Sticky in the picker's column, so it stays on screen while a long grid scrolls past.
         className={buttonClasses({
-          className: 'mt-4 w-full sm:col-start-2 sm:row-start-2 sm:mt-0',
+          className:
+            'card-lift sticky bottom-[max(1rem,env(safe-area-inset-bottom))] w-full',
         })}
       >
         {tCount('picker.combine', count)}
       </button>
-      {tooFew && (
-        <p
-          id={reasonId}
-          className="mt-3 text-xs text-muted-foreground sm:col-start-2 sm:row-start-3 sm:mt-1.5 sm:text-right"
-        >
-          {t('picker.need_more', { count: MIN_PHOTOS })}
-        </p>
-      )}
-    </div>
+    </>
   );
 }

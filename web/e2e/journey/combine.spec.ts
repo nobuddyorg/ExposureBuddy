@@ -41,8 +41,15 @@ test.describe('the whole journey', () => {
     const app = on(page);
 
     await app.picker.do.open();
+    // Nothing to set or start before there is a burst.
+    await expect(app.picker.locators.quality).toHaveCount(0);
+    await expect(app.picker.locators.buttons.combine).toHaveCount(0);
     await app.picker.do.addPhotos(listBurst(BURST));
     await expect(app.picker.locators.thumbnails).toHaveCount(FRAME_COUNT);
+    // The action stays on screen while the top of the grid is, even where the settings push it below the fold.
+    await app.picker.do.scrollToTile(0);
+    await expect(app.picker.locators.buttons.combine).toBeInViewport();
+    await expect(app.picker.locators.movers).toHaveValue('classic');
     await expect(app.picker.locators.count).toContainText(String(FRAME_COUNT));
     // WebKit decodes a blob: thumbnail a moment after it is in the DOM.
     await expect

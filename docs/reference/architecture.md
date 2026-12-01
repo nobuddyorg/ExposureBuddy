@@ -256,8 +256,8 @@ frames smeared).
 
 ## The single-photo mode
 
-With exactly one photo picked, the picker offers a second action beside the
-burst's. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
+With exactly one photo picked, the picker offers this mode's action instead
+of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
 runs `createSingleService` over three requests: `single-prepare` (decode to
 a long edge of 1600, or 1024 below the default memory budget; segment with
 DeepLab v3 through MediaPipe on the CPU, over the whole photo and over

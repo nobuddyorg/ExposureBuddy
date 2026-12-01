@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 type Quality = 'low' | 'standard' | 'high' | 'original';
 type Detail = 'fast' | 'thorough';
 type Movers = 'classic' | 'blur';
+type Box = { x: number; y: number; width: number; height: number };
 
 interface Picker {
   (): Locator;
@@ -14,9 +15,11 @@ interface Picker {
     open(): Promise<void>;
     singlePhoto(detail?: Detail): Promise<void>;
     removePhoto(index: number): Promise<void>;
+    scrollToTile(index: number): Promise<void>;
     selectMovers(movers: Movers, detail?: Detail): Promise<void>;
     selectQuality(quality: Quality): Promise<void>;
     thumbnailNaturalWidth(index: number): Promise<number>;
+    tileTargets(index: number): Promise<{ choose: Box; remove: Box }>;
   };
   locators: {
     buttons: {
@@ -28,11 +31,14 @@ interface Picker {
     count: Locator;
     detail: Locator;
     dropzone: Locator;
+    headline: Locator;
     input: Locator;
     movers: Locator;
     moversDetail: Locator;
     notice: Locator;
     quality: Locator;
+    referenceBadges: Locator;
+    referenceHint: Locator;
     referenceTile: Locator;
     resultSize: Locator;
     thumbnails: Locator;
@@ -55,11 +61,14 @@ export function initPicker(page: Page): Picker {
     count: page.getByTestId('photo-count'),
     detail: page.getByTestId('detail-select'),
     dropzone: page.getByTestId('photo-dropzone'),
+    headline: page.getByRole('main').getByRole('heading', { level: 1 }),
     input: page.getByTestId('photo-input'),
     movers: page.getByTestId('movers-select'),
     moversDetail: page.getByTestId('movers-detail-select'),
     notice: page.getByTestId('picker-notice'),
     quality: page.getByTestId('quality-select'),
+    referenceBadges: page.getByTestId('reference-badge'),
+    referenceHint: page.getByTestId('reference-hint'),
     referenceTile: page
       .getByTestId('photo-tile')
       .and(page.locator('[data-reference="true"]')),
@@ -94,6 +103,9 @@ export function initPicker(page: Page): Picker {
     removePhoto: async (index: number) => {
       await locators.tiles.nth(index).getByTestId('remove-photo').click();
     },
+    scrollToTile: async (index: number) => {
+      await locators.tiles.nth(index).scrollIntoViewIfNeeded();
+    },
     // The detail, fast unless asked, is chosen only once there is something to search for.
     selectMovers: async (movers: Movers, detail: Detail = 'fast') => {
       await locators.movers.selectOption(movers);
@@ -112,6 +124,14 @@ export function initPicker(page: Page): Picker {
             ? element.naturalWidth
             : (element.querySelector('img')?.naturalWidth ?? 0),
         ),
+    // Where a tap lands on a tile: the photo chooses the reference, the button removes it.
+    tileTargets: async (index: number) => {
+      const tile = locators.tiles.nth(index);
+      const choose = await tile.getByTestId('choose-reference').boundingBox();
+      const remove = await tile.getByTestId('remove-photo').boundingBox();
+      if (!choose || !remove) throw new Error(`tile ${index} is not laid out`);
+      return { choose, remove };
+    },
   };
   return Object.assign(() => root, { locators, do: interactions });
 }
