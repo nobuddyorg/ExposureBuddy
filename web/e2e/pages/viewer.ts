@@ -64,10 +64,15 @@ export function initViewer(page: Page): Viewer {
     toggleCompare: async () => {
       await locators.buttons.compare.click();
     },
-    // One scroll up over the middle of the picture.
+    // One scroll up over the middle of the picture, dispatched: Playwright has no mouse wheel on mobile WebKit.
     wheelZoomIn: async () => {
-      await locators.stage.hover();
-      await page.mouse.wheel(0, -300);
+      const box = await locators.stage.boundingBox();
+      if (!box) throw new Error('The viewer stage is not on screen.');
+      await locators.stage.dispatchEvent('wheel', {
+        deltaY: -300,
+        clientX: box.x + box.width / 2,
+        clientY: box.y + box.height / 2,
+      });
     },
     zoomInByKeyboard: async () => {
       await page.keyboard.press('+');
