@@ -41,17 +41,19 @@ function renderSingle(overrides: Partial<Result> = {}) {
     dispose: vi.fn(),
     ...overrides,
   };
-  const onStartOver = vi.fn();
+  const onChangeSettings = vi.fn();
+  const onNewPhotos = vi.fn();
   render(
     <I18nProvider>
       <SingleResult
         result={result}
-        onStartOver={onStartOver}
+        onChangeSettings={onChangeSettings}
+        onNewPhotos={onNewPhotos}
         shotDate={{ kind: 'undated' }}
       />
     </I18nProvider>,
   );
-  return { renderEffect, renderOriginal, onStartOver };
+  return { renderEffect, renderOriginal, onChangeSettings, onNewPhotos };
 }
 
 describe('SingleResult', () => {
@@ -160,10 +162,13 @@ describe('SingleResult', () => {
     vi.unstubAllGlobals();
   });
 
-  it('goes back to the picker on start over', async () => {
-    const { onStartOver } = renderSingle();
-    await userEvent.click(screen.getByTestId('start-over'));
-    expect(onStartOver).toHaveBeenCalledTimes(1);
+  it('goes back to the picker to change the detail, or to pick a new photo', async () => {
+    const { onChangeSettings, onNewPhotos } = renderSingle();
+    await userEvent.click(screen.getByTestId('change-settings'));
+    expect(onChangeSettings).toHaveBeenCalledTimes(1);
+    expect(onNewPhotos).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('new-photos'));
+    expect(onNewPhotos).toHaveBeenCalledTimes(1);
   });
 
   it('says why a render failed', async () => {

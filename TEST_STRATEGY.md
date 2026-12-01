@@ -384,8 +384,7 @@ beyond a dedicated hook and the platform's own tooling.
 - **Read function coverage, not line coverage, when deciding what a browser
   suite never reached.** Minified bundles map function starts reliably and
   block ranges inside async bodies poorly.
-- **Poll for expected state wherever the UI debounces or waits on a
-  worker.** An assertion straight after a slider change reads the previous
+- **Poll for expected state wherever the UI waits on a worker.** An assertion straight after a slider change reads the previous
   render.
 
 ### Not here
@@ -407,7 +406,7 @@ a phone viewport is a target, not a variation.
 
 A UI change gets one E2E case for its journey; field-level detail (disabled
 states, validation wording, focus order) belongs in component tests. Poll for
-expected state wherever the UI debounces or waits on a worker.
+expected state wherever the UI waits on a worker.
 
 ### How the browser suite addresses the UI
 
@@ -479,8 +478,9 @@ Four rules keep this from decaying:
 The result is a canvas. A page object reads its backing store (what the
 pipeline drew, at its resolution, not the CSS size) and hands the spec either
 the pixels, for a ground-truth comparison, or a cheap digest, for "did it
-change". A render that happens in a worker after a debounce is waited for by
-the page object: a changed digest, then two identical reads of it.
+change". A render that happens in a worker is waited for by the page object:
+a changed digest, then the canvas no longer `aria-busy` (a large single photo
+shows a smaller preview before its full size), then two identical reads of it.
 
 ### Accessibility
 

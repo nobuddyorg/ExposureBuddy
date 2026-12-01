@@ -52,6 +52,15 @@ sharp.
   searches small sections of the photo for people far away and takes about
   a minute on a laptop, longer on a phone; _fast_ takes about a quarter of
   that and finds the nearer people.
+- **Output size** works as for a burst, up to the photo's own size: the card
+  opens on the largest size your device's memory holds, or on the size you
+  chose last, and the line under it says what the photo will come out at.
+  The people are always looked for at the standard size; only the effect and
+  the saved picture use the size you chose. A larger picture takes longer to
+  open. While you move a slider, a smaller preview follows it at once; the
+  full-size picture is drawn when you let go, which at about 9 megapixels
+  takes a laptop several seconds, and about 20 seconds for smoke. Saving,
+  sharing and the full-screen view wait for it.
 - **While it works**, the photo is shown, dimmed, above the progress: the
   search counts the sections of the photo it has looked at and, once a few
   are done, says about how long it still needs.
@@ -88,8 +97,11 @@ emptiest.
 
 **Output size** sets how large the result is: **Small, fast** (1024 px on the
 long side), **Standard** (1600 px), **Large, slow** (2400 px) or **Original
-size, slowest** (the photos' own size, up to about 16 megapixels). The line
-under the choice says what your burst will come out at. When a burst is too
+size, slowest** (the photos' own size, up to about 16 megapixels). It opens
+on the largest size your device can combine in one go for the photos you
+picked, and once you choose a size yourself, the app remembers it on this
+device for the next visit (and for a single photo). The line under the
+choice says what your burst will come out at. When a burst is too
 large to combine in one go, the app combines it in strips instead of making
 it smaller: the result is exactly the same, it just reads every photo again
 for each strip, and the line says how many passes that takes. A large burst may
@@ -211,8 +223,9 @@ The saved JPEG carries one piece of metadata: the date and time the reference
 photo was taken, so the gallery sorts it next to
 the burst. No location, no camera model, nothing else from the originals.
 
-Nothing is stored between visits: reloading the page forgets the burst and
-the result, which is why leaving asks for confirmation until the result is
+Nothing of your photos is stored between visits (only your choice of output
+size, language and theme): reloading the page forgets the burst and the
+result, which is why leaving asks for confirmation until the result is
 saved or shared.
 
 ## Install as an app

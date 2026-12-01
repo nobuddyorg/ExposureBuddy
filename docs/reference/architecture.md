@@ -23,8 +23,10 @@ web/src/app/
   useLeaveWarning.ts   asks to confirm leaving while a run or an unsaved result would be lost
   components/      React only: AppShell (chrome around every page), Header, Help,
                    PhotoPicker, Progress, Result, PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
-  exposure/        the pipeline as the UI sees it: runPipeline (coordinator), runSingle + useSinglePhoto (one photo), decode, useExposure,
+  exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
+                   keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
+                   sizePreference (the output size last chosen, kept in localStorage),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export)
   vision/          pure TypeScript over typed arrays -- no React, no Next, no DOM (enforced)
     image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness
@@ -34,7 +36,7 @@ web/src/app/
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, in-place blur
     effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
-    pipeline/      memory budget, worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
@@ -42,7 +44,7 @@ web/src/app/
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
                    ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, make-icons, lighthouse, summaries
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, make-icons, lighthouse, summaries
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key); opened into the gitignored plain/
 ```
 
@@ -61,9 +63,11 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
 
 One burst goes through five stages. Each stage reports progress to the UI as
 `{ stage, done, total, frames }`, in units the screen can name: photos while
-aligning (the reference counts as the first one in place) and while movers are
+aligning (the reference counts as the first one in place), while an earlier
+run's alignment is applied again (`placing`) and while movers are
 searched (`movers`) and smeared (`trails`), a percentage while stacking, none
-for the one-item steps. The hooks stamp every report with `performance.now()`
+for the one-item steps. Every report also names the steps the run took over
+from an earlier one (`reused`), so the progress screen lists them as done. The hooks stamp every report with `performance.now()`
 and fold it into the step's pace (`exposure/timeLeft.ts`, pure, the clock
 passed in): once the count has moved on three times in a step, the time left is
 the items left times the time per item since the step was first seen, shown as
@@ -80,7 +84,12 @@ the items left times the time per item since the step was first seen, shown as
    frame as RGB, plus the reference copy and one band of output; or the
    stack and two float layers once the frames are gone), must fit the budget, and
    the long edge never exceeds the chosen output size (small 1024, standard
-   1600, large 2400).
+   1600, large 2400). The picker opens on the largest of those sizes that
+   comes out whole in one pass for the photos picked (`defaultBurstQuality` in
+   `vision/pipeline/outputSize.ts`; a 12 MP photo stands in until the
+   reference's size is read), or on the size last chosen on the device
+   (`exposure/sizePreference.ts`, `output-size` in `localStorage`), shared
+   with the single-photo card.
 2. **Reference features.** The middle frame of the burst is the reference
    unless the picker marked another (`usePickedPhotos`, `referencePosition`):
    it minimises the largest camera drift to any other frame. Its grayscale
@@ -136,8 +145,10 @@ blur(moved − background) + glow × blur(max(moved − background, 0))`, where
    `moved` is the mean, or the brightest value with `CompositeParams.trails`. It
    works one colour channel at a time with the blur done in place, so only
    two single-channel float layers exist at once. It re-runs on every slider
-   change in the stack worker, so the aligned frames are never touched again,
-   and the canvas shows the new frame within a debounce. The first render, at
+   change in the stack worker, so the aligned frames are never touched again:
+   at once, without a debounce, one render at a time, and of the changes made
+   while one renders only the newest next (`components/Result/useLiveRender.ts`).
+   The first render, at
    the look the result opens with, is part of the run: it reports the
    `compositing` stage ("Rendering the picture") and the run resolves with
    the picture (`ExposureResult.opening`). It is the slowest render (the noise
@@ -155,6 +166,13 @@ it with a CSS transform. The zoom and pan arithmetic is pure
 stage and 100 %, one image pixel per CSS pixel, the point under the wheel or
 the pinch stays put, and the picture never leaves a gap at an edge it could
 cover.
+
+Until the picture of the latest change is drawn at its full size, the canvas
+is `aria-busy`, Save, Share and the full-screen button are disabled and the
+status line says the picture is being drawn (`LiveRenderController.final`;
+`renderLanes.ts` decides, pure, which answer replaces the picture shown and
+when it is final). The canvas keeps the result's full size throughout: a
+smaller preview is stretched over it, so the layout never moves.
 
 Export draws the composite at working resolution to a canvas and hands the
 JPEG to `navigator.share` when the browser can share files, else to a download
@@ -195,6 +213,36 @@ the same plan, before the burst is combined.
 `vision/golden.test.ts` holds the kernels to digests recorded before the
 bands, row runs and in-place blur were introduced: the saving costs no bit of
 the output.
+
+### Another run of the same photos
+
+The result offers two ways back to the picker: **Change settings** keeps the
+photos, the reference and the settings (the page remembers the last ones
+combined with, and the single-photo detail), **New photos** clears them. What a
+run worked out about the photos stays in `useExposure` for the session as a
+`KeptWork` (`exposure/keptWork.ts`), handed to the next `runPipeline` as `kept`
+and refreshed through `onKeep`:
+
+- the **alignment**: every photo's verdict (aligned, skipped, blurred,
+  unreadable) and, per stacked frame, its homography and warp kernel. It holds
+  while the files (the same `File` objects, in the same order), the reference
+  and the inputs of the working size (`WorkingSizing`: frame count, budget,
+  output size, pool) are the same. A run that takes it over decodes the
+  reference as usual, then sends every stacked frame as one `warp-rows` of all
+  its rows instead of `align` (the `placing` stage): no features, no matching,
+  no learned second try, and the blurred frames are not decoded at all.
+- the **movers**: the moving and the standing masks of the reference and every
+  stacked frame, at the alignment size, with the detail they were searched
+  with. They hold beside that alignment while the detail is the same, so a new
+  choice for people who stand about only draws the trails again
+  (`movers-trail`). They are kept only while they take at most a quarter of the
+  memory budget (`KEPT_MOVERS_SHARE`).
+
+`reusableFor(kept, run)` is the one place that decides what still holds: other
+photos, another reference or another working size void everything, another
+detail the movers; the look, Classic or Blur and the standing blur void
+nothing. The page drops it all (`forget`) on New photos, on Clear and whenever
+a photo is added or removed or the reference changes.
 
 ### Worker protocol
 
@@ -266,12 +314,17 @@ one sample to the next as a long exposure would. The last sample's movers
 streak back along the way they came. People who stand about (found by the model,
 but unchanged between the frames, or moving less than 0.6 % of the long edge)
 are blurred sideways by the choice in the picker, or left alone. The answer is
-the sums of premultiplied colour and coverage (`pipeline/trail.ts`), moved to
-the coordinator, which sends them to the stack worker after the last strip as
+the masks, the standing areas and the sums of premultiplied colour and coverage
+(`pipeline/trail.ts`), moved to the coordinator, which sends them to the stack worker after the last strip as
 `set-trail`. The session keeps them and, at every render, redraws the long
 exposure as `background × (1 − coverage) + colour`, mixed with the plain mean by
 the trail slider (`stack/trailMean.ts`), so the background mode and the sliders
-keep working. Progress goes out as `movers-progress` with a `phase`: `search`
+keep working. `movers-trail` carries masks and standing areas an earlier
+`movers-masked` answered, with the files, the transforms and the trail settings,
+and answers `movers-trailed` with the sums alone: the search is skipped and only
+the sampled frames are decoded and smeared. The coordinator copies the masks to
+the stack worker (`add-mask`) rather than moving them, so they can stay for the
+next run. Progress goes out as `movers-progress` with a `phase`: `search`
 (photos searched, of every aligned one), then `trail` (photos smeared, of the
 sampled ones), which the coordinator reports as the `movers` and `trails` stages.
 
@@ -280,15 +333,19 @@ sampled ones), which the coordinator reports as the `movers` and `trails` stages
 With exactly one photo picked, the picker offers this mode's action instead
 of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
 runs `createSingleService` over three requests: `single-prepare` (decode to
-a long edge of 1600, or 1024 below the default memory budget; segment with
-DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
+the detection long edge, 1600, or 1024 below the default memory budget and
+never above the output; segment with DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
 overlapping tiles of it (`effects/tiles.ts`; the request's `detail`, `fast` or
 `thorough`, picks the tile sizes), a pixel being a person when enough of the
 tiles that saw it say so;
-reject a mask under 0.2 % of the photo; lift the people into a layer and fill the plate behind them),
+reject a mask under 0.2 % of the photo; decode the photo again at the output
+long edge, unless the two are the same, stretch the mask onto it bilinearly,
+lift the people into a layer and fill the plate behind them),
 `single-render` (one effect with strength, direction and outline width; a new
 outline width rebuilds the scene from the grown mask) and
-`single-render-original` (the photo, for compare). Progress goes out as
+`single-render-original` (the photo, for compare). The photo, its mask and the
+scenes it was rendered from are a `Stage` (`vision/pipeline/singleStage.ts`),
+which keeps the scene of the last outline width asked for. Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
 during `model`, `done` and `total` are bytes of the model and the runtime,
 during `detect` the sections of the photo (the whole photo and its tiles) the
@@ -296,10 +353,31 @@ model has seen. The mask found so far is not shown while the search runs.
 `runSinglePhoto` then reports `render` while the first effect renders at the
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
+Unless the output is small, `runSinglePhoto` then starts a second worker from the
+same script for the previews: `single-downscale` has the first hand out copies of
+the photo and its mask area-averaged to the preview's long edge (the window's
+shorter side, between 480 and 960 px, `vision/pipeline/preview.ts`), and
+`single-adopt` makes them the second worker's stage, which keeps the scenes of
+three outline widths. While a slider moves, every change renders in the preview
+worker at once; once the settings rest for 250 ms the first worker renders the
+full size. The two never wait for each other, and each renders one request at a
+time, the newest waiting one next. A preview is used only where its long edge is at
+most 70 % of the output's, about half its pixels.
 Nobody found ends on the error screen with the `no_people` failure, never on
-an unchanged photo. By arithmetic, not yet by measurement: a layer is 16
-bytes per pixel and smoke holds three at once, plus the plate and the photo
-(4 each), so a person filling a 1600 × 1200 frame peaks near 100 MB. Segmentation of a 640 × 480 photo took about 0.2 s on a
+an unchanged photo. The output long edge is the size chosen on the card, up to
+the photo's own, as far as the budget holds it (`singleOutput` in
+`vision/pipeline/outputSize.ts`): by arithmetic, 80 bytes per output pixel at
+the peak (the photo, the mask, the plate and a 16-byte people layer kept, and
+smoke's three more layers and the answer while it renders), so 4000 × 2252
+peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. The preview
+worker's peak is set aside first: 121 bytes per pixel of the largest preview
+(the photo, the mask, three scenes and a smoke render), 84 MB for a 4:3 photo. Measured in
+headless Chromium on four shared cores, one 2000 px street photo upscaled to
+4000 × 2252, fast detection: the result opened after 26.5 s (12.0 s at
+1600 × 901), and a change of effect took 8.8 s for smear, 2.7 s for liquid,
+20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Since
+the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
+(`npm run benchmark:render`; the numbers are in design-decisions.md). Segmentation of a 640 × 480 photo took about 0.2 s on a
 laptop CPU in headless Chromium; a phone has not been measured.
 
 ## The screen
@@ -310,14 +388,14 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `combine`, `picker-notice`      |
-| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `frame-status`, `cancel`                                                                                                                                              |
-| Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `start-over` |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                              | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                 |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                        |
-| Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                         |
+| State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
+| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
+| Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                              | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
+| Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

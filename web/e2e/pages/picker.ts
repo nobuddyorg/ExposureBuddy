@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 type Quality = 'low' | 'standard' | 'high' | 'original';
 type Detail = 'fast' | 'thorough';
 type Movers = 'classic' | 'blur';
+type Standing = 'keep' | 'soft' | 'strong';
 type Box = { x: number; y: number; width: number; height: number };
 
 interface Picker {
@@ -18,6 +19,7 @@ interface Picker {
     scrollToTile(index: number): Promise<void>;
     selectMovers(movers: Movers, detail?: Detail): Promise<void>;
     selectQuality(quality: Quality): Promise<void>;
+    selectStanding(standing: Standing): Promise<void>;
     thumbnailNaturalWidth(index: number): Promise<number>;
     tileTargets(index: number): Promise<{ choose: Box; remove: Box }>;
   };
@@ -41,6 +43,7 @@ interface Picker {
     referenceHint: Locator;
     referenceTile: Locator;
     resultSize: Locator;
+    standing: Locator;
     thumbnails: Locator;
     tiles: Locator;
   };
@@ -73,6 +76,7 @@ export function initPicker(page: Page): Picker {
       .getByTestId('photo-tile')
       .and(page.locator('[data-reference="true"]')),
     resultSize: page.getByTestId('result-size'),
+    standing: page.getByTestId('standing-select'),
     thumbnails: page.getByTestId('photo-thumb'),
     tiles: page.getByTestId('photo-tile'),
   };
@@ -114,6 +118,10 @@ export function initPicker(page: Page): Picker {
     },
     selectQuality: async (quality: Quality) => {
       await locators.quality.selectOption(quality);
+    },
+    // Offered only with the blur.
+    selectStanding: async (standing: Standing) => {
+      await locators.standing.selectOption(standing);
     },
     // A thumbnail that decoded has a natural width; a broken image has 0.
     thumbnailNaturalWidth: (index: number) =>

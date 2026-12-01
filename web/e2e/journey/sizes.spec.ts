@@ -1,6 +1,6 @@
 import { expect, test } from '../fixture';
 
-import { listBurst } from '../helpers';
+import { fixturePath, listBurst } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
@@ -30,5 +30,32 @@ test.describe('the output size', () => {
     expect(Number(width)).toBeGreaterThan(560);
     expect(Number(width)).toBeLessThanOrEqual(640);
     expect(Number(height)).toBeLessThanOrEqual(480);
+  });
+
+  test('opens on the largest size the device holds in one pass, and the size last chosen is remembered on the device', async ({
+    on,
+    page,
+  }) => {
+    const app = on(page);
+    await app.picker.do.open();
+    await app.picker.do.addPhotos(listBurst('burst-street').slice(0, 4));
+    // Four 640 × 480 photos fit whole on any device: the default is the photos' own size.
+    await expect(app.picker.locators.quality).toHaveValue('original');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 640 × 480 px',
+    );
+    await app.picker.do.selectQuality('low');
+
+    // A new visit: the photos are gone, the choice is not.
+    await app.picker.do.open();
+    await app.picker.do.addPhotos(listBurst('burst-street').slice(0, 4));
+    await expect(app.picker.locators.quality).toHaveValue('low');
+    // One photo shares the choice.
+    await app.picker.do.clear();
+    await app.picker.do.addPhotos([fixturePath('single/person-large.png')]);
+    await expect(app.picker.locators.quality).toHaveValue('low');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 1,024 × 768 px',
+    );
   });
 });

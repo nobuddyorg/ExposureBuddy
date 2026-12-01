@@ -16,32 +16,36 @@ import {
 } from './sliderValues';
 import { useCanvasImage } from './useCanvasImage';
 import { useCompare } from './useCompare';
-import { useComposite } from './useComposite';
 import { useExport, type ExportStatus } from './useExport';
+import { useLiveRender } from './useLiveRender';
 
 export interface ResultProps {
   result: ExposureResult;
   /** How many photos were picked, for the stats line. */
   totalCount: number;
-  /** Back to the picker; the page disposes the result. */
-  onStartOver: () => void;
+  /** Back to the picker with the same photos and settings; the page disposes the result. */
+  onChangeSettings: () => void;
+  /** Back to an empty picker; the page disposes the result. */
+  onNewPhotos: () => void;
   /** When the reference photo was taken, for the saved image. */
   shotDate: ShotDate;
 }
 
-/** The result screen: the composite on a canvas, the three sliders, compare, save, share and start over. */
+/** The result screen: the composite on a canvas, the three sliders, compare, save, share, and the ways back to the picker. */
 export default function Result({
   result,
   totalCount,
-  onStartOver,
+  onChangeSettings,
+  onNewPhotos,
   shotDate,
 }: ResultProps): React.JSX.Element {
   const { t, tCount } = useI18n();
-  const composite = useComposite(result);
+  const composite = useLiveRender(result);
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || composite.image;
   const showingReference = shown !== composite.image;
-  const canvasRef = useCanvasImage(shown);
+  const size = { width: result.width, height: result.height };
+  const canvasRef = useCanvasImage(shown, size);
   const exporter = useExport(canvasRef, { shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
@@ -107,6 +111,8 @@ export default function Result({
       <ResultFigure
         canvasRef={canvasRef}
         image={shown}
+        size={size}
+        final={composite.final}
         alt={showingReference ? t('result.single_alt') : t('result.alt')}
         compare={compare}
       />
@@ -131,17 +137,20 @@ export default function Result({
         </AdjustPanel>
         <ActionRow
           shareSupported={exporter.shareSupported}
-          comparing={compare.comparing}
+          exportable={!compare.comparing && composite.final}
           onDownload={() => void exporter.download()}
           onShare={() => void exporter.share(t('result.title'))}
-          onStartOver={onStartOver}
+          onChangeSettings={onChangeSettings}
+          onNewPhotos={onNewPhotos}
         />
         <p
           role="status"
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {statusText(exporter.status)}
+          {composite.final
+            ? statusText(exporter.status)
+            : t('result.rendering')}
         </p>
         {composite.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

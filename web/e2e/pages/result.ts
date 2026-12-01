@@ -22,14 +22,15 @@ interface Result {
     openControls(): Promise<void>;
     openFullScreen(): Promise<void>;
     openFullScreenByKeyboard(): Promise<void>;
-    scrollToEnd(): Promise<void>;
+    scrollUpTo(slider: Slider): Promise<void>;
     releaseCompare(): Promise<void>;
     selectEffect(effect: Effect): Promise<void>;
     selectBackground(mode: Background): Promise<void>;
     setSlider(slider: Slider, fraction: number): Promise<void>;
     setGrow(fraction: number): Promise<void>;
     setStrength(fraction: number): Promise<void>;
-    startOver(): Promise<void>;
+    changeSettings(): Promise<void>;
+    newPhotos(): Promise<void>;
     toggleCompare(): Promise<void>;
     toggleTrails(): Promise<void>;
     watchCanvasArrival(): Promise<void>;
@@ -41,7 +42,8 @@ interface Result {
       download: Locator;
       fullScreen: Locator;
       share: Locator;
-      startOver: Locator;
+      changeSettings: Locator;
+      newPhotos: Locator;
     };
     angle: Locator;
     background: Locator;
@@ -108,7 +110,8 @@ export function initResult(page: Page): Result {
       download: page.getByTestId('download'),
       fullScreen: page.getByTestId('open-viewer'),
       share: page.getByTestId('share'),
-      startOver: page.getByTestId('start-over'),
+      changeSettings: page.getByTestId('change-settings'),
+      newPhotos: page.getByTestId('new-photos'),
     },
     canvas: page.getByTestId('result-canvas'),
     effect: page.getByTestId('effect-select'),
@@ -126,11 +129,17 @@ export function initResult(page: Page): Result {
     strength: page.getByTestId('strength-slider'),
     trails: page.getByTestId('trails-toggle'),
   };
-  // The composite re-renders in a worker after a debounce: wait for a change, then for two identical reads of it.
+  // A large picture shows a preview first; the canvas is busy until the full-size picture of the change is drawn.
+  const waitForFullSize = () =>
+    expect(locators.canvas).toHaveAttribute('aria-busy', 'false', {
+      timeout: 60_000,
+    });
+  // The picture re-renders in a worker: wait for a change, for the full size, then for two identical reads of it.
   const waitForRender = async (previousDigest: number) => {
     await expect
       .poll(() => canvasDigest(locators.canvas), { timeout: 15_000 })
       .not.toBe(previousDigest);
+    await waitForFullSize();
     await expect
       .poll(async () => {
         const first = await canvasDigest(locators.canvas);
@@ -218,9 +227,10 @@ export function initResult(page: Page): Result {
       await page.keyboard.press('Enter');
     },
     // To the foot of the page, as a thumb would scroll to the last control.
-    scrollToEnd: async () => {
-      await page.evaluate(() =>
-        window.scrollTo(0, document.documentElement.scrollHeight),
+    // As a thumb scrolls the page up until the slider shows at the screen's bottom edge.
+    scrollUpTo: async (slider: Slider) => {
+      await locators.sliders[slider].evaluate((element) =>
+        element.scrollIntoView({ block: 'end' }),
       );
     },
     holdCompare: async () => {
@@ -261,6 +271,7 @@ export function initResult(page: Page): Result {
     selectBackground: async (mode: Background) => {
       await interactions.openControls();
       await locators.background.selectOption(mode);
+      await waitForFullSize();
       let previous = -1;
       await expect
         .poll(
@@ -274,8 +285,13 @@ export function initResult(page: Page): Result {
         )
         .toBe(true);
     },
-    startOver: async () => {
-      await locators.buttons.startOver.click();
+    // Back to the picker with the photos and the settings as they were.
+    changeSettings: async () => {
+      await locators.buttons.changeSettings.click();
+    },
+    // Back to an empty picker.
+    newPhotos: async () => {
+      await locators.buttons.newPhotos.click();
     },
     toggleCompare: async () => {
       await locators.buttons.compare.click();

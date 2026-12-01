@@ -3,7 +3,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PickedPhoto } from './pickedPhotos';
+import { TYPICAL_PHOTO } from '../vision/pipeline/outputSize';
 import {
+  photoSizeOrTypical,
   readImageSize,
   useReferenceSize,
   type ReferenceSize,
@@ -157,5 +159,14 @@ describe('readImageSize', () => {
     const { revoke } = stubImage(() => Promise.reject(new Error('broken')));
     await expect(readImageSize(new Blob(['x']))).rejects.toThrow('broken');
     expect(revoke).toHaveBeenCalledWith('blob:photo');
+  });
+});
+
+describe('photoSizeOrTypical', () => {
+  it('is the size read, and a typical phone photo until then or when none can be read', () => {
+    const read = { width: 640, height: 480 };
+    expect(photoSizeOrTypical({ kind: 'known', size: read })).toBe(read);
+    expect(photoSizeOrTypical({ kind: 'none' })).toBe(TYPICAL_PHOTO);
+    expect(photoSizeOrTypical({ kind: 'unreadable' })).toBe(TYPICAL_PHOTO);
   });
 });

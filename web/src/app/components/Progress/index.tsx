@@ -6,8 +6,9 @@ import type { PipelineProgress } from '../../exposure/runPipeline';
 import { useI18n } from '../../i18n/useI18n';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
+import { Icon } from '../ui/Icon';
 import { FrameChip } from './FrameChip';
-import { percentDone, progressCount, stageLabel } from './labels';
+import { percentDone, progressCount, reusedLabel, stageLabel } from './labels';
 import { ProgressPhoto } from './ProgressPhoto';
 import { StepStatus } from './StepStatus';
 
@@ -60,6 +61,25 @@ export default function Progress({
         }}
         millisecondsLeft={millisecondsLeft}
       />
+
+      {progress.reused.length > 0 && (
+        <div data-testid="progress-reused" className="flex flex-col gap-1.5">
+          <p className="text-sm font-medium">{t('progress.reused_title')}</p>
+          <ul className="flex flex-col gap-1">
+            {progress.reused.map((step) => (
+              <li
+                key={step}
+                data-testid="progress-reused-step"
+                data-step={step}
+                className="flex items-center gap-1.5 text-sm text-muted-foreground"
+              >
+                <Icon name="check" className="h-4 w-4 shrink-0 text-accent" />
+                {reusedLabel(t, step)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {progress.frames.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">

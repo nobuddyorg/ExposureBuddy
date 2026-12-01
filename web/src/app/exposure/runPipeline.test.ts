@@ -464,7 +464,7 @@ describe('runPipeline', () => {
     await expect(result).rejects.toMatchObject({
       failure: {
         kind: 'unknown',
-        message: 'Unexpected reference-set while warping a strip.',
+        message: 'Unexpected reference-set while warping again.',
       },
     });
   });

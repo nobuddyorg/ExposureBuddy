@@ -19,8 +19,10 @@ export type SingleWorkerRequest =
       readonly type: 'single-prepare';
       readonly id: number;
       readonly file: Blob;
-      /** The photo is decoded to fit this long edge. */
+      /** The effect and the export run at the photo fitted to this long edge. */
       readonly longEdge: number;
+      /** People are looked for in the photo fitted to this long edge, at most `longEdge`; the mask is then stretched to the output. */
+      readonly detectionLongEdge: number;
       /** Absolute URL of the folder the model and the Wasm runtime are served from. */
       readonly assetBase: string;
       /** How hard the people are looked for. */
@@ -32,6 +34,19 @@ export type SingleWorkerRequest =
       readonly params: EffectParams;
     }
   | { readonly type: 'single-render-original'; readonly id: number }
+  | {
+      readonly type: 'single-downscale';
+      readonly id: number;
+      /** The prepared photo and its people's mask fitted to this long edge, for a preview worker to adopt. */
+      readonly longEdge: number;
+    }
+  | {
+      readonly type: 'single-adopt';
+      readonly id: number;
+      /** What a `single-downscaled` answered: this worker renders previews from them, as if it had prepared the photo itself. */
+      readonly image: RgbaImage;
+      readonly mask: GrayImage;
+    }
   | {
       readonly type: 'movers-masks';
       readonly id: number;
@@ -45,6 +60,20 @@ export type SingleWorkerRequest =
       readonly detail: DetectionDetail;
       /** When set, a few frames also get their movers smeared along their paths at the working size; see `trail` in the answer. */
       readonly trail?: TrailSettings;
+    }
+  | {
+      readonly type: 'movers-trail';
+      readonly id: number;
+      /** As in `movers-masks`, in the order the masks were found in. */
+      readonly items: readonly {
+        readonly file: Blob;
+        readonly homography: Homography;
+      }[];
+      readonly working: Size;
+      /** What an earlier `movers-masked` answered for these items: the search is not done again. */
+      readonly masks: readonly GrayImage[];
+      readonly standing: readonly GrayImage[];
+      readonly trail: TrailSettings;
     };
 
 export type SingleWorkerResponse =
@@ -70,6 +99,13 @@ export type SingleWorkerResponse =
       readonly image: RgbaImage;
     }
   | {
+      readonly type: 'single-downscaled';
+      readonly id: number;
+      readonly image: RgbaImage;
+      readonly mask: GrayImage;
+    }
+  | { readonly type: 'single-adopted'; readonly id: number }
+  | {
       readonly type: 'movers-progress';
       readonly id: number;
       /** `search`: photos searched for movers; then, with trails asked for, `trail`: photos whose movers are smeared. */
@@ -83,6 +119,19 @@ export type SingleWorkerResponse =
       readonly id: number;
       /** One per item, in order, laid over the reference: 255 where a person, a vehicle or an animal was found. */
       readonly masks: readonly GrayImage[];
+      /** One per item, in order: where people stand about, which the trails may blur. */
+      readonly standing: readonly GrayImage[];
       /** With `trail` asked for: the smeared movers of those frames added up, at the working size. */
-      readonly trail?: { readonly sum: SmearSum; readonly frames: number };
+      readonly trail?: MoversTrail;
+    }
+  | {
+      readonly type: 'movers-trailed';
+      readonly id: number;
+      readonly trail: MoversTrail;
     };
+
+/** The smeared movers of `frames` sampled frames added up, at the working size. */
+export interface MoversTrail {
+  readonly sum: SmearSum;
+  readonly frames: number;
+}

@@ -117,11 +117,15 @@ describe('Result: mounting', () => {
     );
   });
 
-  it('starts over through the callback', async () => {
+  it('goes back to change the settings, or to pick new photos, each through its own callback', async () => {
     const user = userEvent.setup();
-    const { onStartOver } = renderResult();
-    await user.click(screen.getByTestId('start-over'));
-    expect(onStartOver).toHaveBeenCalledOnce();
+    const { onChangeSettings, onNewPhotos } = renderResult();
+    await user.click(screen.getByRole('button', { name: 'Change settings' }));
+    expect(onChangeSettings).toHaveBeenCalledOnce();
+    expect(onNewPhotos).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'New photos' }));
+    expect(onNewPhotos).toHaveBeenCalledOnce();
+    expect(onChangeSettings).toHaveBeenCalledOnce();
   });
 
   it('surfaces a render that failed', async () => {
@@ -187,7 +191,8 @@ describe('Result: sliders', () => {
         trail: 1,
       }),
     );
-    expect(render).toHaveBeenCalledTimes(2);
+    // Nothing waits for a debounce: the worker was idle at every move, so each one rendered.
+    expect(render).toHaveBeenCalledTimes(3);
   });
 });
 

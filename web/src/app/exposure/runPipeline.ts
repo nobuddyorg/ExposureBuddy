@@ -4,20 +4,16 @@ import {
   stripRanges,
   type OutputQuality,
 } from '../vision/pipeline/budget';
-import { blurredFrames } from '../vision/pipeline/blurred';
 import {
   defaultCompositeParams,
   trailCompositeParams,
 } from '../vision/stack/compositeParams';
-import type { SmearSum } from '../vision/effects/smear';
-import type { TrailSettings } from '../vision/pipeline/trail';
-import type { WarpKernel } from '../vision/warp/warp';
-import type { DetectionDetail } from '../vision/effects/tiles';
-import type { SingleWorkerResponse } from '../vision/pipeline/singleProtocol';
+import type { MoversTrail } from '../vision/pipeline/singleProtocol';
 import type {
   AlignWorkerResponse,
   StackProgress,
   StackWorkerResponse,
+  WorkingSizing,
 } from '../vision/pipeline/protocol';
 import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
@@ -28,17 +24,47 @@ import type {
   RowRange,
   Size,
 } from '../vision/types';
+import {
+  alignBurst,
+  onPool,
+  placeKept,
+  warpAgain,
+  type AlignmentRun,
+} from './burstAlignment';
+import {
+  settleMovers,
+  type MoversOptions,
+  type StackedPhoto,
+} from './burstMovers';
 import { PipelineError, toPipelineFailure } from './failure';
+import {
+  fitsKept,
+  moversBytes,
+  reusableFor,
+  reusedSteps,
+  type KeptAlignment,
+  type KeptWork,
+  type Placement,
+  type ReusedStep,
+} from './keptWork';
 import { request, type WorkerFactory, type WorkerPort } from './workerPort';
 
 export type PipelineStage =
-  'reference' | 'aligning' | 'movers' | 'trails' | 'stacking' | 'compositing';
+  | 'reference'
+  | 'aligning'
+  | 'placing'
+  | 'movers'
+  | 'trails'
+  | 'stacking'
+  | 'compositing';
 
 export interface PipelineProgress {
   readonly stage: PipelineStage;
   readonly done: number;
   readonly total: number;
   readonly frames: readonly FrameReport[];
+  /** The steps this run took from an earlier one, the same in every report of the run. */
+  readonly reused: readonly ReusedStep[];
 }
 
 interface PipelineOptions {
@@ -52,13 +78,7 @@ interface PipelineOptions {
     readonly assetBase: string;
   };
   /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background. */
-  readonly movers?: {
-    /** Absolute URL of the folder the model and the Wasm runtime are served from. */
-    readonly assetBase: string;
-    readonly detail: DetectionDetail;
-    /** A few frames get their movers smeared along the way they went, and the long exposure shows those trails instead of ghost copies. */
-    readonly trail: TrailSettings;
-  };
+  readonly movers?: MoversOptions;
 }
 
 export interface PipelineInput {
@@ -71,6 +91,10 @@ export interface PipelineInput {
   readonly workers: WorkerFactory;
   readonly onProgress: (progress: PipelineProgress) => void;
   readonly signal?: AbortSignal;
+  /** What earlier runs worked out; whatever still holds for this run is taken over instead of done again. */
+  readonly kept?: KeptWork;
+  /** Gets what this run worked out that a later run could take over, each time there is more of it. */
+  readonly onKeep?: (work: KeptWork) => void;
 }
 
 /** The finished stack: renders live in its worker until disposed. */
@@ -92,12 +116,6 @@ export interface ExposureResult {
   dispose(): void;
 }
 
-/** The smeared movers of the sampled frames, added up. */
-interface TrailSum {
-  readonly sum: SmearSum;
-  readonly frames: number;
-}
-
 type ReferenceDecoded = Extract<
   AlignWorkerResponse,
   { type: 'reference-decoded' }
@@ -112,23 +130,6 @@ function pendingReport(index: number): FrameReport {
   return { index, status: 'pending', matches: 0, inliers: 0 };
 }
 
-/** Runs `task` on every item, each port taking the next item as soon as it is free; resolves when all are done. */
-async function onPool<Item>(
-  ports: readonly WorkerPort[],
-  items: readonly Item[],
-  task: (port: WorkerPort, item: Item) => Promise<void>,
-): Promise<void> {
-  let next = 0;
-  const drain = async (port: WorkerPort) => {
-    while (next < items.length) {
-      const item = items[next];
-      next += 1;
-      await task(port, item);
-    }
-  };
-  await Promise.all(ports.map(drain));
-}
-
 export function countAligned(frames: readonly FrameReport[]): number {
   return frames.filter(
     (frame) => frame.status === 'aligned' || frame.status === 'reference',
@@ -140,21 +141,32 @@ export async function runPipeline(
 ): Promise<ExposureResult> {
   const { files, reference, names, options, workers, onProgress, signal } =
     input;
+  const budgetBytes = options.budgetBytes ?? DEFAULT_BUDGET_BYTES;
   const total = files.length;
   if (total < 2)
     throw new PipelineError({ kind: 'too_few_aligned', count: total });
   if (reference < 0 || reference >= total)
     throw new RangeError(`No photo ${reference} among ${total} to align to.`);
 
-  const frames = files.map((_, index) => pendingReport(index));
-  // The transform of every frame that aligned, by burst index: a strip warps with it again.
-  const homographies = new Map<number, Homography>();
-  // The sampling kernel each aligned frame was warped with, by burst index: a strip is warped with the same one.
-  const kernels = new Map<number, WarpKernel>();
-  // How crisp the reference and every aligned frame are, by burst index: the blurred ones are dropped before the crop.
-  const sharpnessByFrame = new Map<number, number>();
+  const sizing: WorkingSizing = {
+    frameCount: total,
+    budgetBytes,
+    maxLongEdge: qualityLongEdge(options.quality),
+    requestedWorkers: options.poolSize,
+  };
+  const reusable = reusableFor(input.kept ?? {}, {
+    files,
+    reference,
+    sizing,
+    detail: options.movers?.detail,
+  });
+  const reused = reusedSteps(reusable);
+  // Kept verdicts show from the first report on: those photos are already done.
+  const frames = reusable.alignment
+    ? [...reusable.alignment.frames]
+    : files.map((_, index) => pendingReport(index));
   const emit = (stage: PipelineStage, done: number, outOf: number) =>
-    onProgress({ stage, done, total: outOf, frames: [...frames] });
+    onProgress({ stage, done, total: outOf, frames: [...frames], reused });
   let lastId = 0;
   const nextId = () => {
     lastId += 1;
@@ -178,12 +190,7 @@ export async function runPipeline(
         type: 'decode-reference',
         id: nextId(),
         file: files[index],
-        sizing: {
-          frameCount: total,
-          budgetBytes: options.budgetBytes ?? DEFAULT_BUDGET_BYTES,
-          maxLongEdge: qualityLongEdge(options.quality),
-          requestedWorkers: options.poolSize,
-        },
+        sizing,
       },
       { signal },
     );
@@ -198,151 +205,68 @@ export async function runPipeline(
     return response;
   };
 
-  const alignOne = async (
-    port: WorkerPort,
-    index: number,
+  const alignment: AlignmentRun = {
+    files,
+    names,
+    reference,
+    frames,
+    aligners,
+    stack,
+    signal,
+    nextId,
+    emit,
+  };
+
+  // A strip after the first: every stacked frame is decoded and warped again, only those rows, and handed to the stack worker.
+  const warpStrip = (
+    placements: ReadonlyMap<number, Placement>,
     target: Size,
-    type: 'align' | 'align-learned' = 'align',
-  ): Promise<FrameReport> => {
-    const response = await request<AlignWorkerResponse>(
-      port,
-      { type, id: nextId(), file: files[index], target },
-      { signal },
-    );
-    if (response.type === 'unreadable')
-      return { index, status: 'unreadable', matches: 0, inliers: 0 };
-    if (response.type === 'skipped') {
-      return {
+    rows: RowRange,
+    onDone: () => void,
+  ) =>
+    onPool(aligners, [...placements], async (port, [index, placement]) => {
+      const frame = await warpAgain(alignment, port, {
         index,
-        status: 'skipped',
-        matches: response.matches,
-        inliers: response.inliers,
-      };
-    }
-    if (response.type !== 'aligned')
-      throw new Error(`Unexpected ${response.type} while aligning.`);
-    homographies.set(index, response.homography);
-    kernels.set(index, response.kernel);
-    sharpnessByFrame.set(index, response.sharpness);
-    await request(
-      stack,
-      { type: 'add-frame', id: nextId(), index, frame: response.frame },
-      { transfer: transferablesOf(response.frame), signal },
-    );
-    return {
-      index,
-      status: 'aligned',
-      matches: response.matches,
-      inliers: response.inliers,
-    };
-  };
-
-  // A second try, with learned keypoints, for every frame the corner-based alignment skipped; one worker, since the network is slow.
-  // Failing to load or run it leaves those frames skipped, as they were: this is a second chance, not a new way to fail.
-  const retryWithLearning = async (assetBase: string, target: Size) => {
-    const skippedFrames = frames.filter((frame) => frame.status === 'skipped');
-    if (skippedFrames.length === 0) return;
-    try {
-      const [port] = aligners;
-      const prepared = await request<AlignWorkerResponse>(
-        port,
-        {
-          type: 'learned-reference',
-          id: nextId(),
-          file: files[reference],
-          target,
-          assetBase,
-        },
-        { signal },
-      );
-      if (prepared.type !== 'learned-reference-set') return;
-      for (const { index } of skippedFrames) {
-        frames[index] = await alignOne(port, index, target, 'align-learned');
-      }
-    } catch (error) {
-      if (signal?.aborted) throw error;
-    }
-  };
-
-  // A strip after the first: every aligned frame is decoded and warped again, only those rows, and handed to the stack worker.
-  const warpStrip = (target: Size, rows: RowRange, onDone: () => void) =>
-    onPool(aligners, [...homographies], async (port, [index, homography]) => {
-      const response = await request<AlignWorkerResponse>(
-        port,
-        {
-          type: 'warp-rows',
-          id: nextId(),
-          file: files[index],
-          target,
-          homography,
-          kernel: kernels.get(index) as WarpKernel,
-          rows,
-        },
-        { signal },
-      );
-      if (response.type === 'unreadable')
-        throw new PipelineError({ kind: 'decode_failed', name: names[index] });
-      if (response.type !== 'warped-rows')
-        throw new Error(`Unexpected ${response.type} while warping a strip.`);
+        placement,
+        target,
+        rows,
+      });
       await request(
         stack,
-        { type: 'add-rows', id: nextId(), index, frame: response.frame, rows },
-        { transfer: transferablesOf(response.frame), signal },
+        { type: 'add-rows', id: nextId(), index, frame, rows },
+        { transfer: transferablesOf(frame), signal },
       );
       onDone();
     });
 
-  // The reference counts as a frame of its own, with the identity as its transform.
-  const findMovers = async (
-    movers: NonNullable<PipelineOptions['movers']>,
-    working: Size,
-  ) => {
-    const finder = workers.createSingleWorker();
-    // An abort rejects the request in flight, so the finally block also stops the finder on a cancel.
-    try {
-      const keys = ['reference' as const, ...homographies.keys()];
-      const masks = await request<
-        Extract<SingleWorkerResponse, { type: 'movers-masked' }>
-      >(
-        finder,
-        {
-          type: 'movers-masks',
-          id: nextId(),
-          items: keys.map((key) => ({
-            file: files[key === 'reference' ? reference : key],
-            homography:
-              key === 'reference'
-                ? IDENTITY()
-                : (homographies.get(key) as Homography),
-          })),
-          working,
-          assetBase: movers.assetBase,
-          detail: movers.detail,
-          ...(movers.trail && { trail: movers.trail }),
-        },
-        {
-          signal,
-          onProgress: (message) => {
-            const { phase, done, total } = message as Extract<
-              SingleWorkerResponse,
-              { type: 'movers-progress' }
-            >;
-            emit(phase === 'search' ? 'movers' : 'trails', done, total);
-          },
-        },
-      );
-      for (const [position, key] of keys.entries()) {
-        const mask = masks.masks[position];
-        await request(
-          stack,
-          { type: 'add-mask', id: nextId(), index: key, mask },
-          { transfer: transferablesOf({ mask }), signal },
-        );
-      }
-      return masks.trail;
-    } finally {
-      finder.terminate();
-    }
+  // Finds the movers in every stacked photo, or takes over those an earlier run found, and keeps what is new while it fits.
+  const moversOf = async (
+    movers: MoversOptions,
+    { working, alignment }: { working: Size; alignment: KeptAlignment },
+  ): Promise<MoversTrail | undefined> => {
+    const photos: StackedPhoto[] = [
+      { key: 'reference', file: files[reference], homography: IDENTITY() },
+      ...[...alignment.placements].map(([key, { homography }]) => ({
+        key,
+        file: files[key],
+        homography,
+      })),
+    ];
+    const settled = await settleMovers(
+      { workers, stack, signal, nextId, emit },
+      {
+        photos,
+        working,
+        options: movers,
+        ...(reusable.movers && { found: reusable.movers }),
+      },
+    );
+    if (!reusable.movers && fitsKept(moversBytes(settled.found), budgetBytes))
+      input.onKeep?.({
+        alignment,
+        movers: { ...settled.found, detail: movers.detail },
+      });
+    return settled.trail;
   };
 
   try {
@@ -361,7 +285,6 @@ export async function runPipeline(
       matches: 0,
       inliers: 0,
     };
-    sharpnessByFrame.set(reference, decoded.sharpness);
     await Promise.all([
       request(
         stack,
@@ -382,41 +305,27 @@ export async function runPipeline(
       ),
     ]);
 
-    const order = frames
-      .map((frame) => frame.index)
-      .filter((index) => index !== reference);
-    // The reference counts as the first photo in place, so the count reads in the photos the user picked.
-    let done = 1;
-    emit('aligning', done, total);
-    await onPool(aligners, order, async (port, index) => {
-      frames[index] = await alignOne(port, index, working);
-      done += 1;
-      emit('aligning', done, total);
-    });
-
-    if (options.learned)
-      await retryWithLearning(options.learned.assetBase, working);
-
-    for (const index of blurredFrames(sharpnessByFrame, reference)) {
-      await request(
-        stack,
-        { type: 'drop-frame', id: nextId(), index },
-        { signal },
-      );
-      homographies.delete(index);
-      kernels.delete(index);
-      frames[index] = { ...frames[index], status: 'blurred' };
+    let kept = reusable.alignment;
+    if (kept) {
+      await placeKept(alignment, kept.placements, working);
+    } else {
+      const placements = await alignBurst(alignment, {
+        target: working,
+        referenceSharpness: decoded.sharpness,
+        ...(options.learned && { learnedAssetBase: options.learned.assetBase }),
+      });
+      kept = { files, reference, sizing, frames: [...frames], placements };
+      input.onKeep?.({ alignment: kept });
     }
+    const { placements } = kept;
 
     const alignedCount = countAligned(frames);
     if (alignedCount < 2)
       throw new PipelineError({ kind: 'too_few_aligned', count: alignedCount });
 
-    let trail: TrailSum | undefined;
-    if (options.movers) {
-      emit('movers', 0, alignedCount);
-      trail = await findMovers(options.movers, working);
-    }
+    const trail =
+      options.movers &&
+      (await moversOf(options.movers, { working, alignment: kept }));
 
     const summary = await request<Cropped>(
       stack,
@@ -425,14 +334,14 @@ export async function runPipeline(
     );
     const strips = stripRanges(summary.rect, decoded.stripRows);
     // Progress in units: stacking each strip is one, and so is warping one frame again for each strip after the first.
-    const units = strips.length * (1 + homographies.size) - homographies.size;
+    const units = strips.length * (1 + placements.size) - placements.size;
     let unitsDone = 0;
     const emitStacking = (fraction = 0) =>
       emit('stacking', Math.round(((unitsDone + fraction) / units) * 100), 100);
     emitStacking();
     for (const [position, rows] of strips.entries()) {
       if (position > 0)
-        await warpStrip(working, rows, () => {
+        await warpStrip(placements, working, rows, () => {
           unitsDone += 1;
           emitStacking();
         });

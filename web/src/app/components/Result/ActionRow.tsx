@@ -5,20 +5,24 @@ import { buttonClasses } from '../ui/buttonClasses';
 
 export interface ActionRowProps {
   shareSupported: boolean;
-  /** The canvas shows the single photo while comparing; exporting it as the result would mislead. */
-  comparing: boolean;
+  /** Whether the canvas shows the full-size result of the current settings: not the photo while comparing, nor a picture still rendering. */
+  exportable: boolean;
   onDownload: () => void;
   onShare: () => void;
-  onStartOver: () => void;
+  /** Back to the picker with the same photos and settings. */
+  onChangeSettings: () => void;
+  /** Back to an empty picker. */
+  onNewPhotos: () => void;
 }
 
-/** Save and, where the browser can, share, with a quiet way back to the picker. */
+/** Save and, where the browser can, share, with two quiet ways back to the picker: to change a setting, or to start with other photos. */
 export function ActionRow({
   shareSupported,
-  comparing,
+  exportable,
   onDownload,
   onShare,
-  onStartOver,
+  onChangeSettings,
+  onNewPhotos,
 }: ActionRowProps) {
   const { t } = useI18n();
 
@@ -28,7 +32,7 @@ export function ActionRow({
         type="button"
         data-testid="download"
         onClick={onDownload}
-        disabled={comparing}
+        disabled={!exportable}
         className={buttonClasses({ className: 'grow basis-40' })}
       >
         {t('result.download')}
@@ -38,7 +42,7 @@ export function ActionRow({
           type="button"
           data-testid="share"
           onClick={onShare}
-          disabled={comparing}
+          disabled={!exportable}
           className={buttonClasses({
             variant: 'secondary',
             className: 'grow basis-32',
@@ -47,14 +51,24 @@ export function ActionRow({
           {t('result.share')}
         </button>
       )}
-      <button
-        type="button"
-        data-testid="start-over"
-        onClick={onStartOver}
-        className={buttonClasses({ variant: 'ghost', className: 'shrink-0' })}
-      >
-        {t('result.start_over')}
-      </button>
+      <div className="flex basis-full flex-wrap gap-2">
+        <button
+          type="button"
+          data-testid="change-settings"
+          onClick={onChangeSettings}
+          className={buttonClasses({ variant: 'ghost', className: 'shrink-0' })}
+        >
+          {t('result.change_settings')}
+        </button>
+        <button
+          type="button"
+          data-testid="new-photos"
+          onClick={onNewPhotos}
+          className={buttonClasses({ variant: 'ghost', className: 'shrink-0' })}
+        >
+          {t('result.new_photos')}
+        </button>
+      </div>
     </div>
   );
 }

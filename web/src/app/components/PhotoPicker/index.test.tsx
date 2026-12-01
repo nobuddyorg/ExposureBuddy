@@ -3,60 +3,27 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PickedPhoto } from '../../exposure/pickedPhotos';
+import {
+  DEFAULT_BURST_SETTINGS,
+  DEFAULT_SINGLE_DETAIL,
+} from '../../exposure/moversChoice';
 import { usePickedPhotos } from '../../exposure/usePickedPhotos';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import PhotoPicker, { type PhotoPickerProps } from './index';
+import {
+  DEVICE,
+  PHONE,
+  image,
+  picked,
+  renderPicker,
+  setUpPicker,
+} from './picker.test-support';
 
-beforeEach(() => {
-  localStorage.clear();
-  localStorage.setItem('lang', 'en');
-  // jsdom has no object URLs; the thumbnails only need some src.
-  vi.stubGlobal('URL', {
-    ...URL,
-    createObjectURL: vi.fn(() => 'blob:thumb'),
-    revokeObjectURL: vi.fn(),
-  });
-});
+beforeEach(setUpPicker);
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function image(name: string) {
-  return new File(['x'], name, { type: 'image/jpeg', lastModified: 1 });
-}
-
-const DEVICE = { poolSize: 1, budgetBytes: 256 * 1024 * 1024 };
-const PHONE = { width: 4032, height: 3024 };
-
-function picked(names: string[]): PickedPhoto[] {
-  return names.map((name) => ({ id: name, file: image(name) }));
-}
-
-function renderPicker(overrides: Partial<PhotoPickerProps> = {}) {
-  const props: PhotoPickerProps = {
-    photos: [],
-    reference: -1,
-    notice: null,
-    unsupported: false,
-    referenceSize: { kind: 'none' },
-    device: DEVICE,
-    onAdd: vi.fn(),
-    onRemove: vi.fn(),
-    onChooseReference: vi.fn(),
-    onClear: vi.fn(),
-    onCombine: vi.fn(),
-    onSinglePhoto: vi.fn(),
-    ...overrides,
-  };
-  render(
-    <I18nProvider>
-      <PhotoPicker {...props} />
-    </I18nProvider>,
-  );
-  return props;
-}
 
 // The picker as the page wires it: the hook decides what is accepted, the component shows it.
 function WiredPicker({
@@ -73,10 +40,14 @@ function WiredPicker({
       unsupported={false}
       referenceSize={{ kind: 'none' }}
       device={DEVICE}
+      initialSettings={DEFAULT_BURST_SETTINGS}
+      initialDetail={DEFAULT_SINGLE_DETAIL}
+      initialSize="device"
       onAdd={photos.add}
       onRemove={photos.remove}
       onChooseReference={photos.chooseReference}
       onClear={photos.clear}
+      onChooseSize={vi.fn()}
       onCombine={onCombine}
       onSinglePhoto={vi.fn()}
     />
@@ -212,19 +183,41 @@ describe('PhotoPicker, with photos', () => {
     expect(combine).toHaveTextContent('Combine 2 photos');
     expect(combine).not.toHaveAttribute('aria-describedby');
 
-    await user.click(combine);
-    expect(onCombine).toHaveBeenLastCalledWith('standard', {
-      mode: 'classic',
-      detail: 'fast',
-      standing: 'keep',
-    });
-
-    await user.selectOptions(screen.getByTestId('quality-select'), 'high');
+    // Two 12 MP photos on 256 MiB: the large size is the largest that comes out whole in one pass.
     await user.click(combine);
     expect(onCombine).toHaveBeenLastCalledWith('high', {
       mode: 'classic',
       detail: 'fast',
       standing: 'keep',
+    });
+
+    await user.selectOptions(screen.getByTestId('quality-select'), 'low');
+    await user.click(combine);
+    expect(onCombine).toHaveBeenLastCalledWith('low', {
+      mode: 'classic',
+      detail: 'fast',
+      standing: 'keep',
+    });
+  });
+
+  it('opens with the settings it is given, as after going back to change one', async () => {
+    const user = userEvent.setup();
+    const { onCombine } = renderPicker({
+      photos: picked(['a.jpg', 'b.jpg']),
+      initialSettings: {
+        movers: { mode: 'blur', detail: 'thorough', standing: 'strong' },
+      },
+      initialSize: 'low',
+    });
+    expect(screen.getByTestId('quality-select')).toHaveValue('low');
+    expect(screen.getByTestId('movers-select')).toHaveValue('blur');
+    expect(screen.getByTestId('movers-detail-select')).toHaveValue('thorough');
+    expect(screen.getByTestId('standing-select')).toHaveValue('strong');
+    await user.click(screen.getByTestId('combine'));
+    expect(onCombine).toHaveBeenLastCalledWith('low', {
+      mode: 'blur',
+      detail: 'thorough',
+      standing: 'strong',
     });
   });
 
@@ -263,7 +256,7 @@ describe('PhotoPicker, with photos', () => {
     ).toEqual(['Unchanged', 'Blur a little', 'Blur a lot']);
     await user.selectOptions(standing, 'soft');
     await user.click(screen.getByTestId('combine'));
-    expect(onCombine).toHaveBeenLastCalledWith('standard', {
+    expect(onCombine).toHaveBeenLastCalledWith('high', {
       mode: 'blur',
       detail: 'thorough',
       standing: 'soft',
@@ -463,7 +456,7 @@ describe('PhotoPicker, result size', () => {
       photos: picked(['a.jpg', 'b.jpg', 'c.jpg']),
       referenceSize: { kind: 'known', size: PHONE },
     });
-    expect(sizeLine()).toHaveTextContent('Comes out up to 1,600 × 1,200 px');
+    expect(sizeLine()).toHaveTextContent('Comes out up to 2,400 × 1,800 px');
     expect(sizeLine()).not.toHaveTextContent('Smaller than the size chosen');
     await user.selectOptions(screen.getByTestId('quality-select'), 'low');
     expect(sizeLine()).toHaveTextContent('Comes out up to 1,024 × 768 px');
@@ -508,7 +501,10 @@ describe('PhotoPicker, single-photo mode', () => {
     await userEvent.click(
       within(card).getByRole('button', { name: 'Turn people into ghosts' }),
     );
-    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith('thorough');
+    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith(
+      'thorough',
+      'standard',
+    );
   });
 
   it('offers the detection as thorough first and starts as fast when that is chosen', async () => {
@@ -518,7 +514,24 @@ describe('PhotoPicker, single-photo mode', () => {
     expect(select).toHaveAccessibleName('Detection');
     await userEvent.selectOptions(select, 'fast');
     await userEvent.click(screen.getByTestId('single-photo'));
-    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith('fast');
+    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith(
+      'fast',
+      'standard',
+    );
+  });
+
+  it('opens with the detail it is given, as after going back to change it', async () => {
+    const props = renderPicker({
+      photos: picked(['a.jpg']),
+      reference: 0,
+      initialDetail: 'fast',
+    });
+    expect(screen.getByTestId('detail-select')).toHaveValue('fast');
+    await userEvent.click(screen.getByTestId('single-photo'));
+    expect(props.onSinglePhoto).toHaveBeenCalledExactlyOnceWith(
+      'fast',
+      'standard',
+    );
   });
 
   it('describes the download of the model on the button', () => {
@@ -550,7 +563,6 @@ describe('PhotoPicker, single-photo mode', () => {
   it('shows no burst settings and no reference for a single photo, but keeps Add more and remove', () => {
     renderPicker({ photos: picked(['a.jpg']), reference: 0 });
     expect(screen.queryByTestId('combine')).toBeNull();
-    expect(screen.queryByTestId('quality-select')).toBeNull();
     expect(screen.queryByTestId('movers-select')).toBeNull();
     expect(screen.queryByTestId('reference-hint')).toBeNull();
     expect(screen.queryByTestId('reference-badge')).toBeNull();

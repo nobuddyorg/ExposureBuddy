@@ -38,6 +38,9 @@ describe('Privacy', () => {
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'no cookies',
     );
+    expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
+      'language, theme and output size, in the browser',
+    );
     expect(screen.getByTestId('privacy-saved')).toHaveTextContent(
       'no location',
     );
@@ -68,6 +71,9 @@ describe('Privacy', () => {
     ).toBeVisible();
     expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
       'nicht hochgeladen',
+    );
+    expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
+      'Sprache, Farbschema und Ausgabegröße',
     );
   });
 

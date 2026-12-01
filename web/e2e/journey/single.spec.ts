@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
 import { fixturePath } from '../helpers';
+import { jpegSize } from '../jpeg';
 
 test.use({ locale: 'en-GB' });
 
@@ -90,7 +93,7 @@ function mlCachedUrls(page: Page) {
 }
 
 test.describe('one photo, no burst', () => {
-  test('the landing names the mode, and one photo gets neither a reference nor the burst settings', async ({
+  test('the landing names the mode, and one photo gets its output size but neither a reference nor the movers setting', async ({
     on,
     page,
   }) => {
@@ -103,7 +106,7 @@ test.describe('one photo, no burst', () => {
     await expect(app.picker.locators.referenceTile).toHaveCount(0);
     await expect(app.picker.locators.referenceBadges).toHaveCount(0);
     await expect(app.picker.locators.referenceHint).toHaveCount(0);
-    await expect(app.picker.locators.quality).toHaveCount(0);
+    await expect(app.picker.locators.quality).toBeVisible();
     await expect(app.picker.locators.movers).toHaveCount(0);
 
     // A second photo makes it a burst: the reference and the settings come back, the single-photo card goes.
@@ -173,8 +176,53 @@ test.describe('one photo, no burst', () => {
     const download = await app.result.do.download();
     expect(download.suggestedFilename()).toMatch(/\.jpe?g$/);
 
-    await app.result.do.startOver();
+    await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
+    await expect(app.picker.locators.thumbnails).toHaveCount(0);
+  });
+
+  test('a photo larger than the standard size comes out at its own size, on screen and in the export', async ({
+    on,
+    page,
+  }) => {
+    test.setTimeout(SINGLE_TIMEOUT * 2);
+    const app = on(page);
+    await openWith(app, 'single/person-large.png');
+    // The device holds the original of a 1920 × 1440 photo, so that is where the card opens.
+    await expect(app.picker.locators.quality).toHaveValue('original');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 1,920 × 1,440 px',
+    );
+    await app.picker.do.selectQuality('standard');
+    await expect(app.picker.locators.resultSize).toHaveText(
+      'Comes out up to 1,600 × 1,200 px',
+    );
+    await app.picker.do.selectQuality('original');
+
+    if (!(await findsThePerson(app, page))) return;
+    await expect(app.result.locators.stats).toHaveText('1,920 × 1,440 px');
+
+    // A change shows a smaller preview first; once it settles the canvas holds the full-size picture, pixel for pixel.
+    await app.result.do.setStrength(0.3);
+    const effect = await app.result.do.canvasPixels();
+    expect([effect.width, effect.height]).toEqual([1920, 1440]);
+    const beforeCompare = await app.result.do.canvasDigest();
+    await app.result.do.toggleCompare();
+    await expect
+      .poll(() => app.result.do.canvasDigest(), { timeout: 15_000 })
+      .not.toBe(beforeCompare);
+    const original = await app.result.do.canvasPixels();
+    // The street beside the person is the photo's own pixels: an enlarged preview would have softened its 3 px blocks.
+    const street = (image: typeof original) =>
+      Array.from(image.data.slice(0, 4 * 120));
+    expect(street(effect)).toEqual(street(original));
+    await app.result.do.toggleCompare();
+
+    const download = await app.result.do.download();
+    expect(jpegSize(readFileSync(await download.path()))).toEqual({
+      width: 1920,
+      height: 1440,
+    });
   });
 
   test('a photo without people ends on the error screen, with the cause, and nothing is returned unchanged', async ({
@@ -309,7 +357,11 @@ test.describe('one photo, accessibility', () => {
     await expect(app.result.locators.effect).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo);
 
-    await app.result.do.startOver();
+    // Back to change the detail: the photo and the detail it ran with are still there.
+    await app.result.do.changeSettings();
+    await expect(app.picker.locators.thumbnails).toHaveCount(1);
+    await expect(app.picker.locators.detail).toHaveValue('fast');
+    await app.picker.do.clear();
     await app.picker.do.addPhotos([fixturePath('single/empty.png')]);
     await app.picker.do.singlePhoto();
     await expect(app.pipelineError()).toBeVisible({ timeout: SINGLE_TIMEOUT });

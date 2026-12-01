@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { TYPICAL_PHOTO } from '../vision/pipeline/outputSize';
 import type { Size } from '../vision/types';
 import type { PickedPhoto } from './pickedPhotos';
 
@@ -26,6 +27,11 @@ export async function readImageSize(file: Blob): Promise<Size> {
 }
 
 const NONE: ReferenceSize = { kind: 'none' };
+
+/** The photo's size once read; a typical phone photo stands in until then, or for a photo the browser cannot read. */
+export function photoSizeOrTypical(size: ReferenceSize): Size {
+  return size.kind === 'known' ? size.size : TYPICAL_PHOTO;
+}
 
 interface Measured {
   readonly photo: PickedPhoto | undefined;

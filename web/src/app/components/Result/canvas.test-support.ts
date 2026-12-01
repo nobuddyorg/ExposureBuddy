@@ -4,7 +4,7 @@ import type { RgbaImage } from '../../vision/types';
 
 export interface CanvasStubs {
   /** The one 2D context every canvas answers with. */
-  readonly context: { putImageData: Mock };
+  readonly context: { putImageData: Mock; drawImage: Mock };
   readonly toBlob: Mock;
   restore(): void;
 }
@@ -20,7 +20,7 @@ class FakeImageData {
 
 /** Stubs jsdom's context-less canvas: `getContext('2d')` answers one recording context, `toBlob` a JPEG blob. */
 export function installCanvasStubs(): CanvasStubs {
-  const context = { putImageData: vi.fn() };
+  const context = { putImageData: vi.fn(), drawImage: vi.fn() };
   const getContext = vi
     .spyOn(HTMLCanvasElement.prototype, 'getContext')
     .mockImplementation(() => context as unknown as CanvasRenderingContext2D);

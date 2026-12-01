@@ -19,11 +19,25 @@ import {
   singleDiagnosticReport,
 } from './exposure/diagnostics';
 import { isPipelineSupported } from './exposure/support';
-import { moversOf, type MoversChoice } from './exposure/moversChoice';
+import {
+  DEFAULT_BURST_SETTINGS,
+  DEFAULT_SINGLE_DETAIL,
+  moversOf,
+  type BurstSettings,
+  type MoversChoice,
+} from './exposure/moversChoice';
+import {
+  readSizePreference,
+  storeSizePreference,
+  type SizePreference,
+} from './exposure/sizePreference';
 import { useExposure } from './exposure/useExposure';
 import { usePickedPhotos } from './exposure/usePickedPhotos';
 import { useSinglePhoto } from './exposure/useSinglePhoto';
-import { useReferenceSize } from './exposure/useReferenceSize';
+import {
+  photoSizeOrTypical,
+  useReferenceSize,
+} from './exposure/useReferenceSize';
 import { useShotDate } from './exposure/useShotDate';
 import { browserWorkerFactory } from './exposure/workerFactory';
 import { useLeaveWarning } from './useLeaveWarning';
@@ -58,8 +72,24 @@ export default function Home() {
   const referencePhoto = picked.photos.at(picked.reference);
   const referenceSize = useReferenceSize(referencePhoto);
   const shotDate = useShotDate(referencePhoto);
+  // The settings last used, so going back from a result to change one keeps the others.
+  const [burstSettings, setBurstSettings] = useState<BurstSettings>(
+    DEFAULT_BURST_SETTINGS,
+  );
+  const [singleDetail, setSingleDetail] = useState<DetectionDetail>(
+    DEFAULT_SINGLE_DETAIL,
+  );
+  // Prerendered as the device's choice: the stored one is read on the client, before any photo shows the select.
+  const [size, setSize] = useState<SizePreference>(() =>
+    typeof window === 'undefined' ? 'device' : readSizePreference(),
+  );
+  const chooseSize = (quality: OutputQuality) => {
+    setSize(quality);
+    storeSizePreference(quality);
+  };
 
-  const combine = (quality: OutputQuality, movers: MoversChoice) =>
+  const combine = (quality: OutputQuality, movers: MoversChoice) => {
+    setBurstSettings({ movers });
     exposure.start(
       {
         files: picked.photos.map((photo) => photo.file),
@@ -68,17 +98,32 @@ export default function Home() {
       },
       quality,
     );
+  };
   // Arrows over the hook's methods: the controller is an object, and unbound-method has a point.
   const backToPicker = () => {
     exposure.reset();
     single.reset();
   };
-  const startOver = () => {
+  // What the runs worked out belongs to the photos and the reference they had: any change to either drops it.
+  const changePhotos =
+    <Args extends unknown[]>(change: (...args: Args) => void) =>
+    (...args: Args) => {
+      exposure.forget();
+      change(...args);
+    };
+  const clearPhotos = changePhotos(picked.clear);
+  const newPhotos = () => {
     backToPicker();
-    picked.clear();
+    clearPhotos();
   };
-  const singlePhoto = (detail: DetectionDetail) => {
-    if (referencePhoto) single.start(referencePhoto.file, detail);
+  const singlePhoto = (detail: DetectionDetail, quality: OutputQuality) => {
+    setSingleDetail(detail);
+    if (referencePhoto)
+      single.start(referencePhoto.file, {
+        detail,
+        quality,
+        source: photoSizeOrTypical(referenceSize),
+      });
   };
 
   // Only one of the two runs is ever off idle: starting either one needs the picker, which only idle shows.
@@ -100,10 +145,14 @@ export default function Home() {
           unsupported={!supported}
           referenceSize={referenceSize}
           device={device}
-          onAdd={picked.add}
-          onRemove={picked.remove}
-          onChooseReference={picked.chooseReference}
-          onClear={picked.clear}
+          initialSettings={burstSettings}
+          initialDetail={singleDetail}
+          initialSize={size}
+          onAdd={changePhotos(picked.add)}
+          onRemove={changePhotos(picked.remove)}
+          onChooseReference={changePhotos(picked.chooseReference)}
+          onClear={clearPhotos}
+          onChooseSize={chooseSize}
           onCombine={combine}
           onSinglePhoto={singlePhoto}
         />
@@ -127,7 +176,8 @@ export default function Home() {
       {single.state.status === 'ready' && (
         <SingleResult
           result={single.state.result}
-          onStartOver={startOver}
+          onChangeSettings={backToPicker}
+          onNewPhotos={newPhotos}
           shotDate={shotDate}
         />
       )}
@@ -147,7 +197,8 @@ export default function Home() {
         <Result
           result={state.result}
           totalCount={picked.photos.length}
-          onStartOver={startOver}
+          onChangeSettings={backToPicker}
+          onNewPhotos={newPhotos}
           shotDate={shotDate}
         />
       )}

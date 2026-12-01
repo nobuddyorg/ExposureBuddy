@@ -10,16 +10,48 @@ import {
 import { runSinglePhoto, type SingleProgress } from './runSingle';
 import { toPipelineFailure } from './failure';
 
+const PREVIEWED = {
+  effect: 'liquid',
+  strength: 0.9,
+  angle: 0,
+  grow: 0.4,
+} as const;
+
 const unused: FakeHandler = () => {
   throw new Error('not a burst worker');
 };
 
-/** A single-photo worker; effect renders after the first `answeredRenders` never answer. */
-function setup(found: boolean, answeredRenders = Infinity) {
+/** A single-photo worker; effect renders after the first `answeredRenders` never answer; previews at `previewLongEdge`. */
+function setup(
+  found: boolean,
+  {
+    answeredRenders = Infinity,
+    previewLongEdge = 2400,
+    adopts = true,
+    downscales = true,
+  } = {},
+) {
   let renders = 0;
   const handler: FakeHandler = (message, post) => {
     const { id } = message;
     switch (message.type) {
+      case 'single-downscale':
+        if (!downscales) return new Promise<never>(() => {});
+        return {
+          response: {
+            type: 'single-downscaled',
+            id,
+            image: rgba(4, 3, 1),
+            mask: { width: 4, height: 3, data: new Uint8Array(12) },
+          } as SingleWorkerResponse,
+          transfer: [],
+        };
+      case 'single-adopt':
+        if (!adopts) throw new Error('The copy shows nobody.');
+        return {
+          response: { type: 'single-adopted', id },
+          transfer: [],
+        };
       case 'single-prepare':
         post({
           type: 'single-progress',
@@ -45,7 +77,7 @@ function setup(found: boolean, answeredRenders = Infinity) {
           response: {
             type: 'single-rendered',
             id,
-            image: rgba(8, 6, 7),
+            image: message.params === PREVIEWED ? rgba(4, 3, 5) : rgba(8, 6, 7),
           } as SingleWorkerResponse,
           transfer: [],
         };
@@ -68,7 +100,9 @@ function setup(found: boolean, answeredRenders = Infinity) {
     runSinglePhoto({
       file: new Blob(['x']),
       workers,
-      longEdge: 1600,
+      longEdge: 2400,
+      detectionLongEdge: 1600,
+      previewLongEdge,
       assetBase: 'https://example.test/ml',
       detail: 'fast',
       onProgress: (p) => progress.push(p),
@@ -84,7 +118,8 @@ describe('runSinglePhoto', () => {
     expect(workers.singles).toHaveLength(1);
     expect(workers.singles[0].sent[0]).toMatchObject({
       type: 'single-prepare',
-      longEdge: 1600,
+      longEdge: 2400,
+      detectionLongEdge: 1600,
       assetBase: 'https://example.test/ml',
     });
     expect(progress).toEqual([
@@ -189,7 +224,7 @@ describe('runSinglePhoto', () => {
   });
 
   it('ends the worker and rejects as cancelled when the signal aborts during the first render', async () => {
-    const { workers, progress, run } = setup(true, 0);
+    const { workers, progress, run } = setup(true, { answeredRenders: 0 });
     const controller = new AbortController();
     const pending = run(controller.signal);
     await expect.poll(() => progress.at(-1)?.stage).toBe('render');
@@ -201,7 +236,7 @@ describe('runSinglePhoto', () => {
   });
 
   it('rejects a render that is waiting when the signal aborts', async () => {
-    const { run } = setup(true, 1);
+    const { run } = setup(true, { answeredRenders: 1 });
     const controller = new AbortController();
     const result = await run(controller.signal);
     const pending = result.render({
@@ -220,5 +255,83 @@ describe('runSinglePhoto', () => {
     const result = await run(controller.signal);
     controller.abort();
     await expect(result.renderReference()).rejects.toThrow('cancelled');
+  });
+
+  describe('with a preview', () => {
+    it('offers no preview when it would not save enough over the output', async () => {
+      const { workers, run } = setup(true, { previewLongEdge: 1700 });
+      const result = await run();
+      expect(result.preview).toBeUndefined();
+      expect(workers.singles).toHaveLength(1);
+    });
+
+    it('has a second worker adopt a copy at the preview size, and renders previews there', async () => {
+      const { workers, run } = setup(true, { previewLongEdge: 960 });
+      const result = await run();
+      expect(workers.singles).toHaveLength(2);
+      const [photo, preview] = workers.singles;
+      const image = await result.preview?.(PREVIEWED);
+      expect([image?.width, image?.height]).toEqual([4, 3]);
+      expect(photo.sent.map((m) => m.type)).toEqual([
+        'single-prepare',
+        'single-render',
+        'single-downscale',
+      ]);
+      expect(photo.sent[2]).toMatchObject({ longEdge: 960 });
+      expect(preview.sent.map((m) => m.type)).toEqual([
+        'single-adopt',
+        'single-render',
+      ]);
+      expect(preview.sent[0]).toMatchObject({
+        image: rgba(4, 3, 1),
+        mask: { width: 4, height: 3 },
+      });
+      expect(preview.transfers[0]).toHaveLength(2);
+      expect(preview.sent[1]).toMatchObject({ params: PREVIEWED });
+      // The output still renders in the photo's own worker.
+      expect((await result.render(PREVIEWED)).width).toBe(4);
+      expect(photo.sent.at(-1)).toMatchObject({ type: 'single-render' });
+    });
+
+    it('numbers the requests of both workers in one sequence', async () => {
+      const { workers, run } = setup(true, { previewLongEdge: 960 });
+      const result = await run();
+      await result.preview?.(PREVIEWED);
+      expect([
+        ...workers.singles[0].sent.map((m) => m.id),
+        ...workers.singles[1].sent.map((m) => m.id),
+      ]).toEqual([1, 2, 3, 4, 5]);
+    });
+
+    it('ends both workers when disposed, and when the signal aborts', async () => {
+      const disposed = setup(true, { previewLongEdge: 960 });
+      (await disposed.run()).dispose();
+      expect(disposed.workers.singles.map((w) => w.terminations)).toEqual([
+        1, 1,
+      ]);
+      const aborted = setup(true, { previewLongEdge: 960 });
+      const controller = new AbortController();
+      await aborted.run(controller.signal);
+      controller.abort();
+      expect(aborted.workers.singles.map((w) => w.terminations)).toEqual([
+        1, 1,
+      ]);
+    });
+
+    it('rejects a preview as cancelled when the signal aborts while the copy is made', async () => {
+      const { run } = setup(true, { previewLongEdge: 960, downscales: false });
+      const controller = new AbortController();
+      const result = await run(controller.signal);
+      controller.abort();
+      await expect(result.preview?.(PREVIEWED)).rejects.toThrow('cancelled');
+    });
+
+    it('rejects a preview when the copy could not be made', async () => {
+      const { run } = setup(true, { previewLongEdge: 960, adopts: false });
+      const result = await run();
+      await expect(result.preview?.(PREVIEWED)).rejects.toThrow(
+        'The copy shows nobody.',
+      );
+    });
   });
 });

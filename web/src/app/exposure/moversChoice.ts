@@ -49,3 +49,15 @@ export function moversOf(choice: MoversChoice): BurstMovers | undefined {
         standingBlur: STANDING_BLUR[choice.standing],
       };
 }
+
+/** What the picker combines a burst with besides its size; the page keeps the last one used, so going back to change one setting keeps the others. */
+export interface BurstSettings {
+  readonly movers: MoversChoice;
+}
+
+export const DEFAULT_BURST_SETTINGS: BurstSettings = {
+  movers: { mode: 'classic', detail: 'fast', standing: 'keep' },
+};
+
+/** How hard the single-photo mode looks for people until another detail is chosen. */
+export const DEFAULT_SINGLE_DETAIL: DetectionDetail = 'thorough';

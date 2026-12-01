@@ -99,13 +99,18 @@ const single: FakeHandler = (request, post) => {
       total: items.length,
     } as WorkerMessage),
   );
-  const masks = items.map(() => ({
+  const mask = () => ({
     width: 2,
     height: 2,
     data: new Uint8Array(4).fill(255),
-  }));
+  });
   return {
-    response: { type: 'movers-masked', id, masks } as WorkerMessage,
+    response: {
+      type: 'movers-masked',
+      id,
+      masks: items.map(mask),
+      standing: items.map(mask),
+    } as WorkerMessage,
     transfer: [],
   };
 };
@@ -166,7 +171,7 @@ describe('runPipeline with movers', () => {
     );
   });
 
-  it('moves every mask to the stack worker instead of copying it', async () => {
+  it('copies every mask to the stack worker, so they can stay for the next run', async () => {
     const { workers, result } = start({ movers: MOVERS });
     await result;
     const stack = workers.stacks[0];
@@ -174,12 +179,7 @@ describe('runPipeline with movers', () => {
       request.type === 'add-mask' ? [position] : [],
     );
     expect(masks).toHaveLength(3);
-    for (const position of masks) {
-      const { mask } = stack.sent[position] as unknown as {
-        mask: { data: Uint8Array };
-      };
-      expect(stack.transfers[position]).toEqual([mask.data.buffer]);
-    }
+    for (const position of masks) expect(stack.transfers[position]).toEqual([]);
   });
 
   it('reports the photos searched as the movers stage', async () => {
@@ -230,6 +230,34 @@ describe('runPipeline with movers', () => {
         error instanceof PipelineError && error.failure.kind === 'cancelled',
     );
     expect(workers.singles[0].terminations).toBeGreaterThan(0);
+  });
+
+  it('stops waiting for the stack worker when the run is cancelled while it takes the masks', async () => {
+    const controller = new AbortController();
+    const holdsMasks: FakeHandler = (request, post) =>
+      request.type === 'add-mask'
+        ? new Promise<void>(() => {})
+        : stack(request, post);
+    const workers = createFakeFactory(align, holdsMasks, single);
+    const result = runPipeline({
+      files,
+      reference: 1,
+      names: files.map((each) => each.name),
+      options: { quality: 'low', poolSize: 1, movers: MOVERS },
+      onProgress: () => {},
+      workers,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() =>
+      expect(
+        workers.stacks[0].sent.some((request) => request.type === 'add-mask'),
+      ).toBe(true),
+    );
+    controller.abort();
+    await expect(result).rejects.toSatisfy(
+      (error) =>
+        error instanceof PipelineError && error.failure.kind === 'cancelled',
+    );
   });
 
   it('fails with the cause when the browser cannot run the detection', async () => {
