@@ -97,7 +97,13 @@ describe('PhotoPicker, empty', () => {
   it('shows the title, the choose button, the drop hint and the tips', () => {
     renderPicker();
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Pick your burst' }),
+      screen.getByRole('heading', {
+        level: 2,
+        name: 'Pick a burst, or one photo',
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/One photo turns the people in it into ghosts/),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Choose photos' })).toBeVisible();
     expect(screen.getByText('or drop them here')).toBeInTheDocument();
@@ -109,12 +115,12 @@ describe('PhotoPicker, empty', () => {
     expect(screen.queryByTestId('photo-count')).toBeNull();
   });
 
-  it('keeps the tagline as the heading, the app name living in the header', () => {
+  it('names both modes in the heading, the app name living in the header', () => {
     renderPicker();
     expect(
       screen.getByRole('heading', {
         level: 1,
-        name: 'Long exposures from a burst of phone photos',
+        name: 'Long exposures from a burst, or ghosts from one photo',
       }),
     ).toBeVisible();
     expect(screen.queryByText('ExposureBuddy')).toBeNull();
@@ -132,12 +138,13 @@ describe('PhotoPicker, empty', () => {
     expect(input).toHaveAccessibleName('Choose photos');
   });
 
-  it('disables combine with the reason while there are too few photos', () => {
+  it('shows no settings and no action before a photo is picked', () => {
     renderPicker();
-    const combine = screen.getByTestId('combine');
-    expect(combine).toBeDisabled();
-    expect(combine).toHaveAccessibleDescription('Add at least 2 photos');
-    expect(combine).toHaveTextContent('Combine 0 photos');
+    expect(screen.queryByTestId('quality-select')).toBeNull();
+    expect(screen.queryByTestId('movers-select')).toBeNull();
+    expect(screen.queryByTestId('result-size')).toBeNull();
+    expect(screen.queryByTestId('combine')).toBeNull();
+    expect(screen.queryByTestId('single-photo')).toBeNull();
   });
 
   it('shows the unsupported notice and keeps combine disabled', () => {
@@ -203,7 +210,7 @@ describe('PhotoPicker, with photos', () => {
     const combine = screen.getByTestId('combine');
     expect(combine).toBeEnabled();
     expect(combine).toHaveTextContent('Combine 2 photos');
-    expect(screen.queryByText('Add at least 2 photos')).toBeNull();
+    expect(combine).not.toHaveAttribute('aria-describedby');
 
     await user.click(combine);
     expect(onCombine).toHaveBeenLastCalledWith('standard', {
@@ -269,7 +276,7 @@ describe('PhotoPicker, with photos', () => {
   });
 
   it('labels the quality select with its four options', () => {
-    renderPicker();
+    renderPicker({ photos: picked(['a.jpg', 'b.jpg']) });
     const select = screen.getByRole('combobox', { name: 'Output size' });
     expect(select).toHaveAttribute('data-testid', 'quality-select');
     expect(
@@ -302,9 +309,12 @@ describe('PhotoPicker, with photos', () => {
     expect(
       screen.getByRole('button', { name: 'Align the others to photo 3' }),
     ).toHaveAttribute('aria-pressed', 'false');
+    const remove = screen.getByRole('button', { name: 'Remove photo 3' });
+    // Side by side in the tile, never one inside the other.
+    expect(remove.closest('[data-testid="choose-reference"]')).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'Remove photo 3' }),
-    ).toBeVisible();
+      within(tiles[2]).getByTestId('choose-reference'),
+    ).not.toContainElement(remove);
     expect(screen.getByTestId('reference-hint')).toHaveTextContent(
       'Tap another photo to use that one instead',
     );
@@ -434,11 +444,6 @@ describe('PhotoPicker, wired to the hook', () => {
 describe('PhotoPicker, result size', () => {
   const sizeLine = () => screen.getByTestId('result-size');
 
-  it('says nothing before any photo is picked', () => {
-    renderPicker();
-    expect(sizeLine()).toHaveTextContent('');
-  });
-
   it('says it is working the size out while the reference photo is read', () => {
     renderPicker({ photos: picked(['a.jpg', 'b.jpg']) });
     expect(sizeLine()).toHaveTextContent('Working out the result size');
@@ -542,18 +547,33 @@ describe('PhotoPicker, single-photo mode', () => {
     expect(screen.getByTestId('single-photo')).toBeDisabled();
   });
 
-  it('shows no burst controls and no reference hint for a single photo, but keeps Add more', () => {
+  it('shows no burst settings and no reference for a single photo, but keeps Add more and remove', () => {
     renderPicker({ photos: picked(['a.jpg']), reference: 0 });
     expect(screen.queryByTestId('combine')).toBeNull();
     expect(screen.queryByTestId('quality-select')).toBeNull();
+    expect(screen.queryByTestId('movers-select')).toBeNull();
     expect(screen.queryByTestId('reference-hint')).toBeNull();
+    expect(screen.queryByTestId('reference-badge')).toBeNull();
+    expect(screen.queryByTestId('choose-reference')).toBeNull();
+    expect(screen.getByTestId('photo-tile')).toHaveAttribute(
+      'data-reference',
+      'false',
+    );
+    expect(screen.getByTestId('photo-thumb')).toHaveAttribute('alt', 'Photo 1');
     expect(screen.getByTestId('pick-photos')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Remove photo 1' }),
+    ).toBeVisible();
   });
 
-  it('brings the burst controls and the hint back with a second photo', () => {
+  it('brings the burst settings, the reference and the hint back with a second photo', () => {
     renderPicker({ photos: picked(['a.jpg', 'b.jpg']), reference: 0 });
     expect(screen.getByTestId('combine')).toBeEnabled();
     expect(screen.getByTestId('quality-select')).toBeVisible();
+    expect(screen.getByTestId('movers-select')).toBeVisible();
     expect(screen.getByTestId('reference-hint')).toBeVisible();
+    expect(screen.getByTestId('reference-badge')).toBeVisible();
+    expect(screen.getAllByTestId('choose-reference')).toHaveLength(2);
+    expect(screen.queryByTestId('single-photo-card')).toBeNull();
   });
 });

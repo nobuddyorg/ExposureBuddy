@@ -24,7 +24,8 @@ same in every photo and something in it has to move.
 
 ## Deal with people and vehicles in a burst
 
-Under the size choice, **Moving things** decides what happens to people,
+Under the size choice, which appears once two or more photos are picked,
+**Moving things** decides what happens to people,
 vehicles and animals that pass between the shots. **Classic** (the default)
 needs no model: what moves stays as a faint ghost. **Blur** looks for them in
 every photo, follows each one from photo to photo and draws it as a streak along
@@ -39,8 +40,8 @@ Expect a minute or more for a dozen photos, longer on a phone.
 
 ## Turn the people in one photo into ghosts
 
-No burst? Pick exactly one photo and a second card appears: **Turn people
-into ghosts**. The app finds the people in the photo and turns them into
+No burst? Pick exactly one photo with the same **Choose photos** button and a
+card appears in place of the burst settings: **Turn people into ghosts**. The app finds the people in the photo and turns them into
 motion blur, a smear, liquid or smoke, while the rest of the scene stays
 sharp.
 
@@ -69,9 +70,13 @@ sharp.
 **Choose photos** opens your photo library or file chooser; on a desktop you
 can also drop files onto the dotted area. Thumbnails appear as the photos are
 read, with a count. **Add more** appends to the selection, **Clear** starts
-again. A file that is not an image is left out and named in a notice.
+again. A file that is not an image is left out and named in a notice. How
+many photos you pick decides what the app does: one photo goes to
+[the single-photo mode](#turn-the-people-in-one-photo-into-ghosts), two or
+more make a burst, and only then do the settings below and **Combine**
+appear.
 
-The **×** on a thumbnail leaves that photo out, for one that is blurred or
+The **×** under a thumbnail leaves that photo out, for one that is blurred or
 where someone walked right up to the camera. The photo marked **Reference**
 is the one the others are lined up on, so the result has its framing; it
 starts as the middle one of the burst. Tap another thumbnail to use that
@@ -93,8 +98,8 @@ the photos, and cropping to what every photo covers can take a little more
 off. If a device runs out of memory anyway, the error says so: choose a
 smaller size or fewer photos.
 
-**Combine** starts the pipeline. It is disabled, and says how many more
-photos it needs, until the burst is big enough.
+**Combine** starts the pipeline. It stays at the bottom of the screen while
+you scroll through a long burst.
 
 ## While it combines
 

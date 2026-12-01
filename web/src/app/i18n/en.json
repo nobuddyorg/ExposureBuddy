@@ -1,6 +1,6 @@
 {
   "app": {
-    "tagline": "Long exposures from a burst of phone photos",
+    "tagline": "Long exposures from a burst, or ghosts from one photo",
     "description": "Turn a burst of phone photos into one long exposure: the scene stays sharp, whatever moved fades into a ghost. Runs entirely in your browser."
   },
   "brand": {
@@ -16,9 +16,9 @@
     "help": "Help"
   },
   "picker": {
-    "title": "Pick your burst",
+    "title": "Pick a burst, or one photo",
     "title_selected": "Your photos",
-    "subtitle": "Photos of one scene, shot from one spot. The scene comes out sharp; whatever moved fades into a ghost.",
+    "subtitle": "Several photos of one scene, shot from one spot, become one long exposure: the scene stays sharp, whatever moved fades into a ghost. One photo turns the people in it into ghosts.",
     "choose": "Choose photos",
     "add_more": "Add more",
     "drop_hint": "or drop them here",
@@ -36,7 +36,6 @@
     "result_reading": "Working out the result size…",
     "combine_one": "Combine {count} photo",
     "combine": "Combine {count} photos",
-    "need_more": "Add at least {count} photos",
     "tips_title": "How to shoot a burst",
     "tip_1": "Hold the phone as still as you can and take 10 to 50 photos in a row. Burst mode is ideal.",
     "tip_2": "Keep the exposure the same: lock focus and exposure if your camera app lets you.",

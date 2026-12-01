@@ -1,6 +1,6 @@
 {
   "app": {
-    "tagline": "Langzeitbelichtung aus einer Serie Handyfotos",
+    "tagline": "Langzeitbelichtung aus einer Fotoserie oder Geister aus einem Foto",
     "description": "Macht aus einer Fotoserie vom Handy eine Langzeitbelichtung: Die Szene bleibt scharf, alles Bewegte verblasst zum Geist. Läuft komplett im Browser."
   },
   "brand": {
@@ -16,9 +16,9 @@
     "help": "Hilfe"
   },
   "picker": {
-    "title": "Fotoserie auswählen",
+    "title": "Fotoserie oder ein Foto auswählen",
     "title_selected": "Deine Fotos",
-    "subtitle": "Fotos einer Szene, von einer Stelle aus aufgenommen. Die Szene wird scharf, alles Bewegte verblasst zum Geist.",
+    "subtitle": "Mehrere Fotos einer Szene, von einer Stelle aus aufgenommen, werden zu einer Langzeitbelichtung: Die Szene bleibt scharf, alles Bewegte verblasst zum Geist. Aus einem Foto werden die Menschen darin zu Geistern.",
     "choose": "Fotos auswählen",
     "add_more": "Mehr hinzufügen",
     "drop_hint": "oder hier ablegen",
@@ -36,7 +36,6 @@
     "result_reading": "Ergebnisgröße wird ermittelt …",
     "combine_one": "{count} Foto kombinieren",
     "combine": "{count} Fotos kombinieren",
-    "need_more": "Mindestens {count} Fotos hinzufügen",
     "tips_title": "So gelingt die Serie",
     "tip_1": "Das Handy so ruhig wie möglich halten und 10 bis 50 Fotos hintereinander machen. Serienbild ist ideal.",
     "tip_2": "Die Belichtung gleich lassen: Fokus und Belichtung sperren, wenn die Kamera-App das kann.",

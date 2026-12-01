@@ -90,6 +90,33 @@ function mlCachedUrls(page: Page) {
 }
 
 test.describe('one photo, no burst', () => {
+  test('the landing names the mode, and one photo gets neither a reference nor the burst settings', async ({
+    on,
+    page,
+  }) => {
+    const app = on(page);
+    await app.picker.do.open();
+    await expect(app.picker.locators.headline).toContainText('one photo');
+    await expect(app.picker.locators.buttons.singlePhoto).toHaveCount(0);
+    await app.picker.do.addPhotos([fixturePath('single/person.png')]);
+    await expect(app.picker.locators.buttons.singlePhoto).toBeVisible();
+    await expect(app.picker.locators.referenceTile).toHaveCount(0);
+    await expect(app.picker.locators.referenceBadges).toHaveCount(0);
+    await expect(app.picker.locators.referenceHint).toHaveCount(0);
+    await expect(app.picker.locators.quality).toHaveCount(0);
+    await expect(app.picker.locators.movers).toHaveCount(0);
+
+    // A second photo makes it a burst: the reference and the settings come back, the single-photo card goes.
+    await app.picker.do.addPhotos([fixturePath('single/empty.png')]);
+    await expect(app.picker.locators.referenceBadges).toHaveCount(1);
+    await expect(app.picker.locators.referenceHint).toBeVisible();
+    await expect(app.picker.locators.quality).toBeVisible();
+    await expect(app.picker.locators.buttons.singlePhoto).toHaveCount(0);
+    await app.picker.do.removePhoto(1);
+    await expect(app.picker.locators.referenceBadges).toHaveCount(0);
+    await expect(app.picker.locators.buttons.singlePhoto).toBeVisible();
+  });
+
   test('a person becomes a ghost, the effect and its strength can be changed, and the original is one tap away', async ({
     on,
     page,
@@ -296,6 +323,9 @@ test.describe('one photo, in German', () => {
   test('the picker offers the mode in German', async ({ on, page }) => {
     const app = on(page);
     await openWith(app, 'single/person.png');
+    await expect(app.picker.locators.headline).toContainText(
+      'Geister aus einem Foto',
+    );
     await expect(app.picker.locators.buttons.singlePhoto).toHaveText(
       'Menschen in Geister verwandeln',
     );
