@@ -123,7 +123,8 @@
     "trails": "Light trails",
     "trails_help": "Keeps the brightest value every spot saw, as a long exposure of headlights at night does, instead of the average.",
     "compare": "Compare with one photo",
-    "compare_hint": "Press and hold the image to compare it with one photo",
+    "compare_short": "Compare",
+    "compare_hint": "Tap the image for full screen; press and hold it to compare it with one photo",
     "adjust": "Adjust the look",
     "info": "About {name}",
     "download": "Save image",
@@ -137,6 +138,16 @@
     "blurred_one": "{count} photo was blurred, so it was left out rather than soften the result.",
     "blurred": "{count} photos were blurred, so they were left out rather than soften the result.",
     "share_failed": "Sharing did not work, so the image was saved instead."
+  },
+  "viewer": {
+    "open": "View full screen",
+    "title": "The picture, full screen",
+    "zoom_in": "Zoom in",
+    "zoom_out": "Zoom out",
+    "fit": "Show the whole picture",
+    "percent": "{percent}%",
+    "close": "Close full screen",
+    "hint": "Pinch or scroll to zoom up to 100%, drag to move. Keys: + and − zoom, 0 shows it all, the arrows move, Esc closes."
   },
   "errors": {
     "title": "That did not work",

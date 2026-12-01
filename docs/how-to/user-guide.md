@@ -60,8 +60,8 @@ sharp.
   down); a smear trails behind the movement. The outline slider widens the
   cut-out around the people: use it when the detection left out an edge or
   a hand; the picture behind them is filled in again each time.
-- **Compare** works as for a burst: hold the picture or press the compare
-  button to see the original.
+- **Compare** and the full-screen view work as for a burst: hold the picture
+  or press the compare button to see the original, tap it to zoom in.
 - **If nobody is found** you get a message that says so, never the photo
   unchanged. Small, distant people are easy to miss; a photo where the
   people are larger and clearer works better.
@@ -185,6 +185,18 @@ many, and the result's size in pixels.
 **Compare with one photo** swaps the result for the reference photo; press it
 again to go back. Use it to check that the still scene is really sharp and to
 see what the ghosts came from.
+
+## Look closer
+
+Tap the picture, or its full-screen button in the top corner, to see it full
+screen. Pinch or scroll to zoom up to 100 % (one pixel of the picture per
+pixel of the page), drag to move around, and use **Compare** there too, to
+check that the still scene is really sharp before you save. With a keyboard,
+**+** and **−** zoom, **0** shows the whole picture, the arrow keys move and
+**Esc** (or the close button) goes back.
+
+On a phone the picture stays at the top of the screen while you scroll
+through **Adjust the look**, so you see what every slider does as you move it.
 
 ## Save or share
 

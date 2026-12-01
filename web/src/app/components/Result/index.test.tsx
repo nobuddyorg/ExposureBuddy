@@ -111,7 +111,9 @@ describe('Result: mounting', () => {
   it('puts the compare hint under the image', () => {
     renderResult();
     expect(screen.getByRole('figure')).toContainElement(
-      screen.getByText('Press and hold the image to compare it with one photo'),
+      screen.getByText(
+        'Tap the image for full screen; press and hold it to compare it with one photo',
+      ),
     );
   });
 

@@ -117,6 +117,7 @@ test.describe('the whole journey', () => {
     await expect(app.result.locators.skipped).toHaveCount(0);
     await expectSlidersBehindTheBarOnAPhone(page, app.result);
     await expectLayoutFor(page, app.result.locators);
+    await expectPictureInViewWhileAdjustingOnAPhone(page, app.result);
 
     await app.result.do.setSlider('ghost', 0);
     for (const mode of ['trimmed', 'clipped', 'mode'] as const) {
@@ -191,6 +192,36 @@ async function expectLayoutFor(
     expect(
       canvas.y + canvas.height,
       'image above the sliders',
+    ).toBeLessThanOrEqual(slider.y);
+  }
+}
+
+/** On a phone the picture stays pinned under the header while the controls scroll beneath it to the last slider. */
+async function expectPictureInViewWhileAdjustingOnAPhone(
+  page: Page,
+  result: {
+    locators: { canvas: Locator; sliders: { glow: Locator } };
+    do: {
+      scrollToEnd(): Promise<void>;
+      setSlider(slider: 'glow', fraction: number): Promise<void>;
+    };
+  },
+) {
+  if ((page.viewportSize()?.width ?? 0) >= DESKTOP_MIN_WIDTH) return;
+  await result.do.scrollToEnd();
+  const { canvas, sliders } = result.locators;
+  for (const fraction of [1, 0]) {
+    await result.do.setSlider('glow', fraction);
+    await expect(sliders.glow).toBeInViewport();
+    await expect(canvas, 'the whole picture on screen').toBeInViewport({
+      ratio: 1,
+    });
+    const picture = await canvas.boundingBox();
+    const slider = await sliders.glow.boundingBox();
+    if (!picture || !slider) throw new Error('no layout to measure');
+    expect(
+      picture.y + picture.height,
+      'the slider below the picture, not under it',
     ).toBeLessThanOrEqual(slider.y);
   }
 }

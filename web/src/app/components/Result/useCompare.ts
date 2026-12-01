@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RgbaImage } from '../../vision/types';
 
 // A touch that turns into a scroll cancels within this time, so a swipe over the image never flashes the photo.
-const HOLD_DELAY_MS = 150;
+export const HOLD_DELAY_MS = 150;
 
 export interface CompareController {
   /** The toggle is on or the image is being held. */

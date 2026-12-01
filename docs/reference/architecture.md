@@ -144,6 +144,18 @@ blur(moved − background) + glow × blur(max(moved − background, 0))`, where
    smoothing and the hole fill happen there), and the result screen opens on a
    drawn canvas, never an empty one.
 
+The result screen shows the picture in `ResultFigure`, shared by the burst and
+the single-photo result: pinned under the header while the controls scroll on
+a phone, beside them over the window's whole width on a desktop. A tap on it
+(a release before compare's 150 ms hold) or its full-screen button opens
+`Viewer`, which draws the same `RgbaImage` the screen holds on a second canvas
+(no new render; one more 4 bytes per working pixel while it is open) and places
+it with a CSS transform. The zoom and pan arithmetic is pure
+(`components/Result/Viewer/zoomView.ts`): the scale stays between fitting the
+stage and 100 %, one image pixel per CSS pixel, the point under the wheel or
+the pinch stays put, and the picture never leaves a gap at an edge it could
+cover.
+
 Export draws the composite at working resolution to a canvas and hands the
 JPEG to `navigator.share` when the browser can share files, else to a download
 link.
@@ -298,13 +310,14 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `combine`, `picker-notice` |
-| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `frame-status`, `cancel`                                                                                                                                         |
-| Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `download`, `share`, `start-over`           |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                   |
-| Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                    |
+| State          | Component                                                                 | Test ids                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                             | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `combine`, `picker-notice`      |
+| Combining      | `Progress`                                                                | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `frame-status`, `cancel`                                                                                                                                              |
+| Result         | `Result`                                                                  | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `start-over` |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                              | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                 |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult` | `single-photo-card`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                        |
+| Failed         | `PipelineError`                                                           | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                         |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

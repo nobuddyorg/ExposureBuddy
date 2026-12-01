@@ -45,6 +45,9 @@ moving things, which is what makes headlights into trails.
 Tap **Compare with one photo** to see the reference photo in the same frame,
 and again to return to the result.
 
+Tap the picture to see it full screen and zoom in: that is where you can tell
+whether the scene came out sharp.
+
 ## 5. Save it
 
 **Save image** writes a JPEG. On a phone, **Share** hands it to the share

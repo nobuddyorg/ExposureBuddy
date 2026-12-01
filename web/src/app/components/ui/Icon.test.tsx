@@ -4,7 +4,17 @@ import { describe, expect, it } from 'vitest';
 
 import { Icon, type IconName } from './Icon';
 
-const NAMES: IconName[] = ['close', 'sun', 'moon', 'monitor', 'help'];
+const NAMES: IconName[] = [
+  'close',
+  'sun',
+  'moon',
+  'monitor',
+  'help',
+  'expand',
+  'fit',
+  'zoomIn',
+  'zoomOut',
+];
 
 describe('Icon', () => {
   it.each(NAMES)(

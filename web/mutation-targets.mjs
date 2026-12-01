@@ -80,6 +80,7 @@ export const MUTATE_TARGETS = [
   'src/app/components/Result/sliderValues.ts',
   'src/app/components/Result/errorMessage.ts',
   'src/app/components/Result/canvasExport.ts',
+  'src/app/components/Result/Viewer/zoomView.ts',
   'src/app/useTheme.ts',
   'src/app/useServiceWorker.ts',
   'src/app/useWakeLock.ts',
