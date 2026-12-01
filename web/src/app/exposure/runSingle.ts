@@ -1,4 +1,7 @@
-import type { EffectParams } from '../vision/effects/effectParams';
+import {
+  DEFAULT_EFFECT_PARAMS,
+  type EffectParams,
+} from '../vision/effects/effectParams';
 import type { DetectionDetail } from '../vision/effects/tiles';
 import type {
   SingleStage,
@@ -8,8 +11,11 @@ import type { RgbaImage } from '../vision/types';
 import { PipelineError } from './failure';
 import { request, type WorkerFactory } from './workerPort';
 
+/** The worker's stages, then the first render, which this side asks for. */
+export type SingleProgressStage = SingleStage | 'render';
+
 export interface SingleProgress {
-  readonly stage: SingleStage;
+  readonly stage: SingleProgressStage;
   /** Bytes of the model while it downloads; else 0 of 1 as a step begins. A `total` of 0 means the size is unknown. */
   readonly done: number;
   readonly total: number;
@@ -32,6 +38,11 @@ export interface SingleInput {
 export interface SingleResult {
   readonly width: number;
   readonly height: number;
+  /** The effect at the params the result opens with, rendered before the run resolves, so the result screen never shows an empty canvas. */
+  readonly opening: {
+    readonly params: EffectParams;
+    readonly image: RgbaImage;
+  };
   render(params: EffectParams): Promise<RgbaImage>;
   /** The photo as it was, for comparing; named as the burst result names it, so the compare toggle serves both. */
   renderReference(): Promise<RgbaImage>;
@@ -75,9 +86,16 @@ export async function runSinglePhoto(
       },
     );
     if (!prepared.found) throw new PipelineError({ kind: 'no_people' });
+    onProgress({ stage: 'render', done: 0, total: 1 });
+    const opening = await request<Rendered>(
+      port,
+      { type: 'single-render', id: nextId(), params: DEFAULT_EFFECT_PARAMS },
+      { signal },
+    );
     return {
       width: prepared.width,
       height: prepared.height,
+      opening: { params: DEFAULT_EFFECT_PARAMS, image: opening.image },
       render: async (params) =>
         (
           await request<Rendered>(

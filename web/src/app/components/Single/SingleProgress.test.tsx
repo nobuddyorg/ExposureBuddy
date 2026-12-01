@@ -53,6 +53,17 @@ describe('SingleProgress', () => {
     expect(bar).toHaveAttribute('aria-valuetext', 'Finding people');
   });
 
+  it('names the first render as a step of its own, at the end of the bar', () => {
+    renderProgress({ stage: 'render', done: 0, total: 1 });
+    expect(screen.getByTestId('progress-stage')).toHaveTextContent(
+      'Rendering the picture',
+    );
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '95',
+    );
+  });
+
   it('lets the visitor cancel', async () => {
     const onCancel = renderProgress({ stage: 'decode', done: 0, total: 1 });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

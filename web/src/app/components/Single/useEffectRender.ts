@@ -3,17 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { SingleResult } from '../../exposure/runSingle';
-import {
-  DEFAULT_EFFECT_PARAMS,
-  type EffectParams,
-} from '../../vision/effects/effectParams';
+import type { EffectParams } from '../../vision/effects/effectParams';
 import type { RgbaImage } from '../../vision/types';
 import { errorMessage } from '../Result/errorMessage';
 
 export interface EffectRenderController {
   readonly params: EffectParams;
-  /** The latest render the worker produced; null until the first one arrives. */
-  readonly image: RgbaImage | null;
+  /** The latest render the worker produced; the result's opening picture until the params change. */
+  readonly image: RgbaImage;
   /** The message of a render that failed, empty while every render succeeded. */
   readonly error: string;
   setParams: (params: EffectParams) => void;
@@ -21,15 +18,15 @@ export interface EffectRenderController {
 
 const DEBOUNCE_MS = 80;
 
-/** Renders `result` for the current params in its worker: the first at once, later ones debounced, newest wins. */
+/** Opens on the result's own first picture, then renders `result` for every change of params in its worker: debounced, newest wins. */
 export function useEffectRender(result: SingleResult): EffectRenderController {
-  const [params, setParams] = useState(DEFAULT_EFFECT_PARAMS);
-  const [image, setImage] = useState<RgbaImage | null>(null);
+  const [params, setParams] = useState(result.opening.params);
+  const [image, setImage] = useState(result.opening.image);
   const [error, setError] = useState('');
   const sequence = useRef(0);
-  const renderedOnce = useRef(false);
 
   useEffect(() => {
+    if (params === result.opening.params) return;
     sequence.current += 1;
     const id = sequence.current;
     // Only the newest request may draw: a slow earlier render resolving late is dropped.
@@ -43,11 +40,6 @@ export function useEffectRender(result: SingleResult): EffectRenderController {
           if (isCurrent()) setError(errorMessage(cause));
         },
       );
-    if (!renderedOnce.current) {
-      renderedOnce.current = true;
-      void render();
-      return;
-    }
     const timer = setTimeout(() => void render(), DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [params, result]);

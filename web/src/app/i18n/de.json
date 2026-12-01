@@ -75,7 +75,7 @@
     "aligning": "Fotos ausrichten",
     "movers": "Personen und Fahrzeuge suchen",
     "stacking": "Stapeln",
-    "compositing": "Rendern",
+    "compositing": "Bild berechnen",
     "count": "{done} von {total}",
     "cancel": "Abbrechen",
     "frame_pending": "wartet",
@@ -90,7 +90,8 @@
     "model": "Erkennungsmodell wird geladen",
     "model_count": "{done} von {total} MB",
     "detect": "Menschen werden gesucht",
-    "prepare": "Effekt wird vorbereitet"
+    "prepare": "Effekt wird vorbereitet",
+    "render": "Bild wird berechnet"
   },
   "result": {
     "title": "Deine Langzeitbelichtung",

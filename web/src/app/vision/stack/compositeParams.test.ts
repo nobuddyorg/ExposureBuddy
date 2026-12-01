@@ -7,6 +7,7 @@ import {
   clampCompositeParams,
   defaultCompositeParams,
   MAX_GHOST_BLUR,
+  trailCompositeParams,
 } from './compositeParams';
 
 describe('clampCompositeParams', () => {
@@ -221,5 +222,26 @@ describe('defaultCompositeParams', () => {
         },
       ),
     );
+  });
+});
+
+describe('trailCompositeParams', () => {
+  it('shows the trails whole and smears nothing over them, keeping the background and the look', () => {
+    const defaults = defaultCompositeParams({ frameCount: 4, longEdge: 1600 });
+    expect(
+      trailCompositeParams({
+        ...defaults,
+        background: 'mode',
+        trails: true,
+        trail: 0.3,
+      }),
+    ).toEqual({
+      background: 'mode',
+      ghostStrength: 1,
+      ghostBlur: 0,
+      glow: 0,
+      trails: true,
+      trail: 1,
+    });
   });
 });

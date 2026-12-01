@@ -23,6 +23,8 @@ beforeEach(() => {
 
 afterEach(() => stubs.restore());
 
+const OPENING = rgbaImage(4, 3, 50);
+
 function renderSingle(overrides: Partial<Result> = {}) {
   const renderEffect = vi.fn<Result['render']>(async () =>
     rgbaImage(4, 3, 100),
@@ -33,6 +35,7 @@ function renderSingle(overrides: Partial<Result> = {}) {
   const result: Result = {
     width: 4,
     height: 3,
+    opening: { params: DEFAULT_EFFECT_PARAMS, image: OPENING },
     render: renderEffect,
     renderReference: renderOriginal,
     dispose: vi.fn(),
@@ -52,10 +55,13 @@ function renderSingle(overrides: Partial<Result> = {}) {
 }
 
 describe('SingleResult', () => {
-  it('renders the default effect and draws it at the photo size', async () => {
+  it('draws the default effect the run rendered in the same commit, at the photo size, without rendering again', () => {
     const { renderEffect } = renderSingle();
-    expect(renderEffect).toHaveBeenCalledExactlyOnceWith(DEFAULT_EFFECT_PARAMS);
-    await waitFor(() => expect(stubs.context.putImageData).toHaveBeenCalled());
+    expect(renderEffect).not.toHaveBeenCalled();
+    expect(stubs.context.putImageData).toHaveBeenCalledOnce();
+    const [[drawn]] = stubs.context.putImageData.mock.calls as [[ImageData]];
+    expect(drawn.data).toBe(OPENING.data);
+    expect(screen.getByTestId('download')).toBeEnabled();
     const canvas = screen.getByTestId('result-canvas');
     expect(canvas).toHaveAccessibleName(
       'Photo with the people turned into ghosts',
@@ -165,6 +171,9 @@ describe('SingleResult', () => {
       render: vi.fn(async () => {
         throw new Error('out of memory');
       }),
+    });
+    fireEvent.change(screen.getByTestId('strength-slider'), {
+      target: { value: '80' },
     });
     expect(await screen.findByRole('alert')).toHaveTextContent('out of memory');
   });

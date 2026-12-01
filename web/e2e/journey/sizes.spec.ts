@@ -19,8 +19,11 @@ test.describe('the output size', () => {
     await expect(app.picker.locators.resultSize).toHaveText(
       'Comes out up to 640 × 480 px',
     );
+    await app.result.do.watchCanvasArrival();
     await app.picker.do.combine();
     await expect(app.result()).toBeVisible({ timeout: PIPELINE_TIMEOUT });
+    // The result screen opens on a finished picture, never on an empty canvas that a slow first render fills later.
+    expect(await app.result.do.drawnOnArrival()).toBe(1);
     // The crop to what every photo covers can only take a little off the photos' own size.
     const stats = (await app.result.locators.stats.textContent()) ?? '';
     const [, width, height] = /(\d+)\s*×\s*(\d+)/.exec(stats) ?? [];

@@ -75,7 +75,7 @@
     "aligning": "Aligning photos",
     "movers": "Finding people and vehicles",
     "stacking": "Stacking",
-    "compositing": "Rendering",
+    "compositing": "Rendering the picture",
     "count": "{done} of {total}",
     "cancel": "Cancel",
     "frame_pending": "waiting",
@@ -90,7 +90,8 @@
     "model": "Loading the detection model",
     "model_count": "{done} of {total} MB",
     "detect": "Finding people",
-    "prepare": "Preparing the effect"
+    "prepare": "Preparing the effect",
+    "render": "Rendering the picture"
   },
   "result": {
     "title": "Your long exposure",

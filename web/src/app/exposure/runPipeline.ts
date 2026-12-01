@@ -5,6 +5,10 @@ import {
   type OutputQuality,
 } from '../vision/pipeline/budget';
 import { blurredFrames } from '../vision/pipeline/blurred';
+import {
+  defaultCompositeParams,
+  trailCompositeParams,
+} from '../vision/stack/compositeParams';
 import type { SmearSum } from '../vision/effects/smear';
 import type { TrailSettings } from '../vision/pipeline/trail';
 import type { WarpKernel } from '../vision/warp/warp';
@@ -78,6 +82,11 @@ export interface ExposureResult {
   readonly totalCount: number;
   /** The long exposure shows the movers as trails along their paths, so the trail slider belongs in the panel and the ghosts open at full. */
   readonly trailedMovers: boolean;
+  /** The picture at the params the result opens with, rendered before the run resolves, so the result screen never shows an empty canvas. */
+  readonly opening: {
+    readonly params: CompositeParams;
+    readonly image: RgbaImage;
+  };
   render(params: CompositeParams): Promise<RgbaImage>;
   renderReference(): Promise<RgbaImage>;
   dispose(): void;
@@ -447,6 +456,17 @@ export async function runPipeline(
         { transfer: transferablesOf(trail), signal },
       );
     emit('compositing', 0, 1);
+    const defaults = defaultCompositeParams({
+      frameCount: alignedCount,
+      longEdge: Math.max(summary.rect.width, summary.rect.height),
+    });
+    const openingParams = trail ? trailCompositeParams(defaults) : defaults;
+    // The slowest render of all: the first also smooths a noisy stack and fills the movers' holes.
+    const opening = await request<Rendered>(
+      stack,
+      { type: 'render', id: nextId(), params: openingParams },
+      { signal },
+    );
 
     return {
       width: summary.rect.width,
@@ -455,6 +475,7 @@ export async function runPipeline(
       alignedCount,
       totalCount: total,
       trailedMovers: trail !== undefined,
+      opening: { params: openingParams, image: opening.image },
       render: (params) =>
         request<Rendered>(stack, { type: 'render', id: nextId(), params }).then(
           (rendered) => rendered.image,

@@ -101,9 +101,12 @@ test.describe('one photo, no burst', () => {
     // A burst needs two photos; the single-photo mode is what one photo gets instead, and a second photo brings the burst back.
     await expect(app.picker.locators.buttons.combine).toHaveCount(0);
 
+    await app.result.do.watchCanvasArrival();
     if (!(await findsThePerson(app, page, 'thorough'))) return;
     await expect(app.result.locators.canvas).toBeVisible();
     await expect(app.result.locators.stats).toHaveText('640 × 480 px');
+    // The effect is drawn the moment the result screen opens, never an empty canvas first.
+    expect(await app.result.do.drawnOnArrival()).toBe(1);
 
     const motion = await app.result.do.canvasDigest();
     await app.result.do.selectEffect('smoke');

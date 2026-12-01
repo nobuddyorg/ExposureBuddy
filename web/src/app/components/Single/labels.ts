@@ -1,12 +1,17 @@
 import type { useI18n } from '../../i18n/useI18n';
-import type { SingleProgress } from '../../exposure/runSingle';
+import type {
+  SingleProgress,
+  SingleProgressStage,
+} from '../../exposure/runSingle';
 import type { EffectName } from '../../vision/effects/effectParams';
-import type { SingleStage } from '../../vision/pipeline/singleProtocol';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
 /** The stage as a sentence; one literal per case, so the i18n parity test sees every key. */
-export function singleStageLabel(t: Translate, stage: SingleStage): string {
+export function singleStageLabel(
+  t: Translate,
+  stage: SingleProgressStage,
+): string {
   switch (stage) {
     case 'decode':
       return t('progress.decode');
@@ -16,6 +21,8 @@ export function singleStageLabel(t: Translate, stage: SingleStage): string {
       return t('progress.detect');
     case 'prepare':
       return t('progress.prepare');
+    case 'render':
+      return t('progress.render');
   }
 }
 
@@ -49,11 +56,12 @@ export function effectLabels(
 }
 
 // Where each stage sits on the one bar: the model download is the long wait, so it gets the widest share.
-const SPANS: Record<SingleStage, readonly [number, number]> = {
+const SPANS: Record<SingleProgressStage, readonly [number, number]> = {
   decode: [0, 5],
   model: [5, 70],
   detect: [70, 90],
-  prepare: [90, 100],
+  prepare: [90, 95],
+  render: [95, 100],
 };
 
 /** The bar's fill, 0–100, across all stages; a stage whose size is unknown counts as just begun. */

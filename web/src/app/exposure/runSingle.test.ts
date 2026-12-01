@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_EFFECT_PARAMS } from '../vision/effects/effectParams';
 import type { SingleWorkerResponse } from '../vision/pipeline/singleProtocol';
 import {
   createFakeFactory,
@@ -13,7 +14,9 @@ const unused: FakeHandler = () => {
   throw new Error('not a burst worker');
 };
 
-function setup(found: boolean, renderNeverAnswers = false) {
+/** A single-photo worker; effect renders after the first `answeredRenders` never answer. */
+function setup(found: boolean, answeredRenders = Infinity) {
+  let renders = 0;
   const handler: FakeHandler = (message, post) => {
     const { id } = message;
     switch (message.type) {
@@ -36,7 +39,8 @@ function setup(found: boolean, renderNeverAnswers = false) {
           transfer: [],
         };
       case 'single-render':
-        if (renderNeverAnswers) return new Promise<never>(() => {});
+        renders += 1;
+        if (renders > answeredRenders) return new Promise<never>(() => {});
         return {
           response: {
             type: 'single-rendered',
@@ -83,13 +87,22 @@ describe('runSinglePhoto', () => {
       longEdge: 1600,
       assetBase: 'https://example.test/ml',
     });
-    expect(progress).toEqual([{ stage: 'model', done: 3, total: 9 }]);
+    expect(progress).toEqual([
+      { stage: 'model', done: 3, total: 9 },
+      { stage: 'render', done: 0, total: 1 },
+    ]);
   });
 
   it('resolves with the photo size and renders effects and the original through the worker', async () => {
     const { workers, run } = setup(true);
     const result = await run();
     expect([result.width, result.height]).toEqual([8, 6]);
+    expect(result.opening.params).toBe(DEFAULT_EFFECT_PARAMS);
+    expect(result.opening.image.data[0]).toBe(7);
+    expect(workers.singles[0].sent[1]).toMatchObject({
+      type: 'single-render',
+      params: DEFAULT_EFFECT_PARAMS,
+    });
     const params = {
       effect: 'smoke',
       strength: 0.3,
@@ -101,11 +114,10 @@ describe('runSinglePhoto', () => {
     expect(workers.singles[0].sent.map((m) => m.type)).toEqual([
       'single-prepare',
       'single-render',
+      'single-render',
       'single-render-original',
     ]);
-    expect(workers.singles[0].sent[1]).toMatchObject({ params });
-    const ids = workers.singles[0].sent.map((m) => m.id);
-    expect(new Set(ids).size).toBe(3);
+    expect(workers.singles[0].sent[2]).toMatchObject({ params });
   });
 
   it('keeps the worker alive until disposed, then ends it', async () => {
@@ -142,12 +154,12 @@ describe('runSinglePhoto', () => {
     expect(workers.singles[0].terminated).toBe(true);
   });
 
-  it('numbers its requests 1, 2, 3 in the order they are sent', async () => {
+  it('numbers its requests 1, 2, 3, 4 in the order they are sent', async () => {
     const { workers, run } = setup(true);
     const result = await run();
     await result.render({ effect: 'motion', strength: 0.5, angle: 0, grow: 0 });
     await result.renderReference();
-    expect(workers.singles[0].sent.map((m) => m.id)).toEqual([1, 2, 3]);
+    expect(workers.singles[0].sent.map((m) => m.id)).toEqual([1, 2, 3, 4]);
   });
 
   it('ends the worker of a finished result when the signal aborts afterwards', async () => {
@@ -176,8 +188,20 @@ describe('runSinglePhoto', () => {
     expect(workers.singles[0].terminations).toBe(1);
   });
 
+  it('ends the worker and rejects as cancelled when the signal aborts during the first render', async () => {
+    const { workers, progress, run } = setup(true, 0);
+    const controller = new AbortController();
+    const pending = run(controller.signal);
+    await expect.poll(() => progress.at(-1)?.stage).toBe('render');
+    controller.abort();
+    expect(
+      toPipelineFailure(await pending.catch((cause: unknown) => cause)),
+    ).toEqual({ kind: 'cancelled' });
+    expect(workers.singles[0].terminated).toBe(true);
+  });
+
   it('rejects a render that is waiting when the signal aborts', async () => {
-    const { run } = setup(true, true);
+    const { run } = setup(true, 1);
     const controller = new AbortController();
     const result = await run(controller.signal);
     const pending = result.render({
