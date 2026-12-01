@@ -192,10 +192,10 @@ export function CombineControls({
         data-testid="combine"
         disabled={unsupported}
         onClick={() => onCombine(quality, { mode, detail, standing })}
-        // Sticky in the picker's column, so it stays on screen while a long grid scrolls past.
+        // Sticky in the picker's column, above what scrolls past it: WebKit otherwise may paint a native select over it.
         className={buttonClasses({
           className:
-            'card-lift sticky bottom-[max(1rem,env(safe-area-inset-bottom))] w-full',
+            'card-lift sticky z-10 bottom-[max(1rem,env(safe-area-inset-bottom))] w-full',
         })}
       >
         {tCount('picker.combine', count)}
