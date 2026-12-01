@@ -196,19 +196,19 @@ async function expectLayoutFor(
   }
 }
 
-/** On a phone the picture stays pinned under the header while the controls scroll beneath it to the last slider. */
+/** On a phone the picture stays pinned under the header while the controls scroll up beneath it to the last slider. */
 async function expectPictureInViewWhileAdjustingOnAPhone(
   page: Page,
   result: {
     locators: { canvas: Locator; sliders: { glow: Locator } };
     do: {
-      scrollToEnd(): Promise<void>;
+      scrollUpTo(slider: 'glow'): Promise<void>;
       setSlider(slider: 'glow', fraction: number): Promise<void>;
     };
   },
 ) {
   if ((page.viewportSize()?.width ?? 0) >= DESKTOP_MIN_WIDTH) return;
-  await result.do.scrollToEnd();
+  await result.do.scrollUpTo('glow');
   const { canvas, sliders } = result.locators;
   for (const fraction of [1, 0]) {
     await result.do.setSlider('glow', fraction);

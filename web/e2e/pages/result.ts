@@ -22,7 +22,7 @@ interface Result {
     openControls(): Promise<void>;
     openFullScreen(): Promise<void>;
     openFullScreenByKeyboard(): Promise<void>;
-    scrollToEnd(): Promise<void>;
+    scrollUpTo(slider: Slider): Promise<void>;
     releaseCompare(): Promise<void>;
     selectEffect(effect: Effect): Promise<void>;
     selectBackground(mode: Background): Promise<void>;
@@ -227,9 +227,10 @@ export function initResult(page: Page): Result {
       await page.keyboard.press('Enter');
     },
     // To the foot of the page, as a thumb would scroll to the last control.
-    scrollToEnd: async () => {
-      await page.evaluate(() =>
-        window.scrollTo(0, document.documentElement.scrollHeight),
+    // As a thumb scrolls the page up until the slider shows at the screen's bottom edge.
+    scrollUpTo: async (slider: Slider) => {
+      await locators.sliders[slider].evaluate((element) =>
+        element.scrollIntoView({ block: 'end' }),
       );
     },
     holdCompare: async () => {
