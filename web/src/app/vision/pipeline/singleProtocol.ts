@@ -11,6 +11,9 @@ export const DETECTION_UNSUPPORTED_MESSAGE =
 /** The steps a single photo goes through before it can be rendered, in order. */
 export type SingleStage = 'decode' | 'model' | 'detect' | 'prepare';
 
+/** The two passes over a burst's photos when its movers are looked for. */
+export type MoversPhase = 'search' | 'trail';
+
 export type SingleWorkerRequest =
   | {
       readonly type: 'single-prepare';
@@ -69,7 +72,9 @@ export type SingleWorkerResponse =
   | {
       readonly type: 'movers-progress';
       readonly id: number;
-      /** Photos of the burst searched so far, of `total`. */
+      /** `search`: photos searched for movers; then, with trails asked for, `trail`: photos whose movers are smeared. */
+      readonly phase: MoversPhase;
+      /** Photos done so far in this phase, of `total`. */
       readonly done: number;
       readonly total: number;
     }

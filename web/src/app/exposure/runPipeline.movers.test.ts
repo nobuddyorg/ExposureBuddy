@@ -94,6 +94,7 @@ const single: FakeHandler = (request, post) => {
     post({
       type: 'movers-progress',
       id,
+      phase: 'search',
       done: index,
       total: items.length,
     } as WorkerMessage),
@@ -259,6 +260,32 @@ describe('runPipeline with movers', () => {
         transfer: [],
       };
     };
+
+    it('reports the photos smeared as a trails stage of its own, after the movers stage', async () => {
+      const smearing: FakeHandler = (request, post) => {
+        const served = withTrail(request, post);
+        post({
+          type: 'movers-progress',
+          id: request.id,
+          phase: 'trail',
+          done: 1,
+          total: 2,
+        } as WorkerMessage);
+        return served;
+      };
+      const { progress, result } = start({ movers: MOVERS }, smearing);
+      await result;
+      const steps = progress
+        .filter((update) => ['movers', 'trails'].includes(update.stage))
+        .map((update) => `${update.stage}:${update.done}/${update.total}`);
+      expect(steps).toEqual([
+        'movers:0/3',
+        'movers:0/3',
+        'movers:1/3',
+        'movers:2/3',
+        'trails:1/2',
+      ]);
+    });
 
     it('passes the trail settings to the single-photo worker', async () => {
       const { workers, result } = start({ movers: MOVERS }, withTrail);

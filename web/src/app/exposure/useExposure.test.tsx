@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_BUDGET_BYTES } from '../vision/pipeline/budget';
-import type { WorkerMessage } from '../vision/pipeline/protocol';
+import type { Served, WorkerMessage } from '../vision/pipeline/protocol';
 import type { DeviceProfile } from './deviceProfile';
 import {
   createFakeFactory,
@@ -87,6 +87,19 @@ const stackHandler: FakeHandler = (request) => {
     return { response: { type: 'stacked', id }, transfer: [] };
   return { response: { type: 'added', id }, transfer: [] };
 };
+
+/** The align handler, except that a photo whose text is `verdict` is never answered, so the run stays on that step. */
+function hangingOn(verdict: string): FakeHandler {
+  const align = alignHandler();
+  return async (request, post): Promise<Served<WorkerMessage>> => {
+    if (
+      request.type === 'align' &&
+      (await (request.file as Blob).text()) === verdict
+    )
+      return new Promise<never>(() => {});
+    return (await align(request, post)) as Served<WorkerMessage>;
+  };
+}
 
 const file = (verdict: string) =>
   new File([verdict], `${verdict}.jpg`, { type: 'image/jpeg' });
@@ -285,6 +298,51 @@ describe('useExposure', () => {
     expect(result.current.state).toMatchObject({
       failure: { kind: 'too_few_aligned', count: 1 },
     });
+  });
+
+  it('estimates what the step still needs from its pace so far, once a few photos are done', async () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const hanging = hangingOn('hang');
+    // Each photo takes a second to align; the sixth never comes back, so the run stays on the aligning step.
+    const align: FakeHandler = (request, post) => {
+      if (request.type === 'align') clock += 1000;
+      return hanging(request, post);
+    };
+    const factory = createFakeFactory(align, stackHandler);
+    const { result } = renderHook(() => useExposure(factory, device(1)));
+    const names = ['ok', 'ok', 'ok', 'ok', 'ok', 'hang', 'ok'];
+    act(() => result.current.start(burst(names.map(file)), 'low'));
+    await vi.waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        progress: { stage: 'aligning', done: 5 },
+      }),
+    );
+    // Four photos in four seconds since the step began; two are left.
+    expect(result.current.state).toMatchObject({
+      status: 'running',
+      progress: { done: 5, total: 7 },
+      millisecondsLeft: 2000,
+    });
+    vi.restoreAllMocks();
+  });
+
+  it('has no estimate before a few photos of the step are done', async () => {
+    const factory = createFakeFactory(hangingOn('hang'), stackHandler);
+    const { result } = renderHook(() => useExposure(factory, device(1)));
+    act(() =>
+      result.current.start(
+        burst(['ok', 'ok', 'ok', 'hang', 'ok'].map(file)),
+        'low',
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(result.current.state).toMatchObject({
+        progress: { stage: 'aligning', done: 3 },
+      }),
+    );
+    // Two photos aligned since the step began: too few to trust a pace.
+    expect(result.current.state).toHaveProperty('millisecondsLeft', undefined);
   });
 
   it('names the photo that could not be decoded', async () => {

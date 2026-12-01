@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,11 +12,14 @@ beforeEach(() => {
   localStorage.setItem('lang', 'en');
 });
 
-function renderProgress(progress: Progress) {
+function renderProgress(
+  progress: Progress,
+  extra: { photo?: File; millisecondsLeft?: number } = {},
+) {
   const onCancel = vi.fn();
   render(
     <I18nProvider>
-      <SingleProgress progress={progress} onCancel={onCancel} />
+      <SingleProgress progress={progress} onCancel={onCancel} {...extra} />
     </I18nProvider>,
   );
   return onCancel;
@@ -46,11 +49,55 @@ describe('SingleProgress', () => {
     );
   });
 
-  it('has no count outside the download', () => {
-    renderProgress({ stage: 'detect', done: 0, total: 1 });
+  it('counts the sections searched while people are found', () => {
+    renderProgress({ stage: 'detect', done: 40, total: 90 });
+    expect(screen.getByTestId('progress-count')).toHaveTextContent(
+      '40 of 90 sections',
+    );
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuetext',
+      'Finding people: 40 of 90 sections',
+    );
+  });
+
+  it('has no count for a step of one item', () => {
+    renderProgress({ stage: 'decode', done: 0, total: 1 });
     const bar = screen.getByRole('progressbar');
-    expect(bar).toHaveAttribute('aria-valuenow', '70');
-    expect(bar).toHaveAttribute('aria-valuetext', 'Finding people');
+    expect(bar).toHaveAttribute('aria-valuenow', '0');
+    expect(bar).toHaveAttribute('aria-valuetext', 'Reading the photo');
+    expect(screen.queryByTestId('progress-count')).toBeNull();
+  });
+
+  it('says how long the step still needs once that is known, and nothing before', () => {
+    renderProgress({ stage: 'detect', done: 40, total: 90 });
+    expect(screen.queryByTestId('progress-time-left')).toBeNull();
+    cleanup();
+    renderProgress(
+      { stage: 'detect', done: 40, total: 90 },
+      { millisecondsLeft: 38_000 },
+    );
+    expect(screen.getByTestId('progress-time-left')).toHaveTextContent(
+      'About 40 s left for this step',
+    );
+  });
+
+  it('shows the photo, and nothing in its place before one is given', async () => {
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:photo',
+      revokeObjectURL: () => {},
+    });
+    renderProgress(
+      { stage: 'decode', done: 0, total: 1 },
+      { photo: new File(['x'], 'one.jpg') },
+    );
+    expect(
+      await screen.findByRole('img', { name: 'The photo being worked on' }),
+    ).toHaveAttribute('src', 'blob:photo');
+    cleanup();
+    vi.unstubAllGlobals();
+    renderProgress({ stage: 'decode', done: 0, total: 1 });
+    expect(screen.queryByTestId('progress-photo')).toBeNull();
   });
 
   it('names the first render as a step of its own, at the end of the bar', () => {

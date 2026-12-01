@@ -148,9 +148,9 @@ describe('createSingleService, movers', () => {
     const { service, progress } = setup(decoded, found);
     await service(movers());
     expect(progress).toEqual([
-      { type: 'movers-progress', id: 4, done: 0, total: 2 },
-      { type: 'movers-progress', id: 4, done: 1, total: 2 },
-      { type: 'movers-progress', id: 4, done: 2, total: 2 },
+      { type: 'movers-progress', id: 4, phase: 'search', done: 0, total: 2 },
+      { type: 'movers-progress', id: 4, phase: 'search', done: 1, total: 2 },
+      { type: 'movers-progress', id: 4, phase: 'search', done: 2, total: 2 },
     ]);
   });
 
@@ -184,19 +184,20 @@ describe('createSingleService, movers', () => {
       expect(exact.map((call) => call.file)).toEqual([FIRST, SECOND]);
     });
 
-    it('counts the smeared frames in the progress, after the searched ones', async () => {
+    it('counts the smeared frames as a phase of their own, after the searched ones', async () => {
       const { service, progress } = setup(decoded, found);
       await service(movers({ working, trail }));
       expect(
         progress.map((m) =>
-          m.type === 'movers-progress' ? [m.done, m.total] : [],
+          m.type === 'movers-progress' ? [m.phase, m.done, m.total] : [],
         ),
       ).toEqual([
-        [0, 4],
-        [1, 4],
-        [2, 4],
-        [3, 4],
-        [4, 4],
+        ['search', 0, 2],
+        ['search', 1, 2],
+        ['search', 2, 2],
+        ['trail', 0, 2],
+        ['trail', 1, 2],
+        ['trail', 2, 2],
       ]);
     });
 

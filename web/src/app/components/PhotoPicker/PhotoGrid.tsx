@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { MIN_PHOTOS, type PickedPhoto } from '../../exposure/pickedPhotos';
 import { useI18n } from '../../i18n/useI18n';
 import { Icon } from '../ui/Icon';
-import { useObjectUrl } from './useObjectUrl';
+import { useObjectUrl } from '../ui/useObjectUrl';
 
 interface PhotoGridProps {
   photos: readonly PickedPhoto[];

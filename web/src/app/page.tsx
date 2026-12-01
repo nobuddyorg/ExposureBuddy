@@ -109,11 +109,18 @@ export default function Home() {
         />
       )}
       {state.status === 'running' && (
-        <Progress progress={state.progress} onCancel={backToPicker} />
+        <Progress
+          progress={state.progress}
+          photo={referencePhoto?.file}
+          millisecondsLeft={state.millisecondsLeft}
+          onCancel={backToPicker}
+        />
       )}
       {single.state.status === 'running' && (
         <SingleProgress
           progress={single.state.progress}
+          photo={referencePhoto?.file}
+          millisecondsLeft={single.state.millisecondsLeft}
           onCancel={backToPicker}
         />
       )}

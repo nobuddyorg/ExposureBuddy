@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +21,10 @@ const FRAMES: FrameReport[] = [
   { index: 4, status: 'pending', matches: 0, inliers: 0 },
 ];
 
-function renderProgress(overrides: Partial<PipelineProgress> = {}) {
+function renderProgress(
+  overrides: Partial<PipelineProgress> = {},
+  extra: { photo?: File; millisecondsLeft?: number } = {},
+) {
   const progress: PipelineProgress = {
     stage: 'aligning',
     done: 2,
@@ -32,7 +35,7 @@ function renderProgress(overrides: Partial<PipelineProgress> = {}) {
   const onCancel = vi.fn();
   render(
     <I18nProvider>
-      <Progress progress={progress} onCancel={onCancel} />
+      <Progress progress={progress} onCancel={onCancel} {...extra} />
     </I18nProvider>,
   );
   return { onCancel };
@@ -47,7 +50,9 @@ describe('Progress', () => {
     expect(screen.getByTestId('progress-stage')).toHaveTextContent(
       'Aligning photos',
     );
-    expect(screen.getByText('2 of 4')).toBeVisible();
+    expect(screen.getByTestId('progress-count')).toHaveTextContent(
+      '2 of 4 photos',
+    );
     expect(screen.getByTestId('progress')).toBeVisible();
   });
 
@@ -74,7 +79,7 @@ describe('Progress', () => {
     expect(bar).toHaveAttribute('aria-valuemin', '0');
     expect(bar).toHaveAttribute('aria-valuenow', '37');
     expect(bar).toHaveAttribute('aria-valuemax', '100');
-    expect(bar).toHaveAttribute('aria-valuetext', '37 of 100');
+    expect(bar).toHaveAttribute('aria-valuetext', 'Stacking: 37 %');
     expect(bar.firstElementChild).toHaveStyle({ width: '37%' });
   });
 
@@ -109,6 +114,41 @@ describe('Progress', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
+  it('has no count for a step of one item', () => {
+    renderProgress({ stage: 'compositing', done: 0, total: 1 });
+    expect(screen.queryByTestId('progress-count')).toBeNull();
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuetext',
+      'Rendering the picture',
+    );
+  });
+
+  it('says how long the step still needs once that is known, and nothing before', () => {
+    renderProgress();
+    expect(screen.queryByTestId('progress-time-left')).toBeNull();
+    cleanup();
+    renderProgress({}, { millisecondsLeft: 125_000 });
+    expect(screen.getByTestId('progress-time-left')).toHaveTextContent(
+      'About 2 min left for this step',
+    );
+  });
+
+  it('shows the reference photo, and nothing in its place before one is given', async () => {
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:reference',
+      revokeObjectURL: () => {},
+    });
+    renderProgress({}, { photo: new File(['x'], 'reference.jpg') });
+    expect(
+      await screen.findByRole('img', { name: 'The photo being worked on' }),
+    ).toHaveAttribute('src', 'blob:reference');
+    cleanup();
+    vi.unstubAllGlobals();
+    renderProgress();
+    expect(screen.queryByTestId('progress-photo')).toBeNull();
+  });
+
   it('cancels from its button', async () => {
     const user = userEvent.setup();
     const { onCancel } = renderProgress();
@@ -123,6 +163,8 @@ describe('Progress', () => {
     expect(screen.getByTestId('progress-stage')).toHaveTextContent(
       'Fotos ausrichten',
     );
-    expect(screen.getByText('2 von 4')).toBeVisible();
+    expect(screen.getByTestId('progress-count')).toHaveTextContent(
+      '2 von 4 Fotos',
+    );
   });
 });

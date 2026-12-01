@@ -32,7 +32,7 @@ import { PipelineError, toPipelineFailure } from './failure';
 import { request, type WorkerFactory, type WorkerPort } from './workerPort';
 
 export type PipelineStage =
-  'reference' | 'aligning' | 'movers' | 'stacking' | 'compositing';
+  'reference' | 'aligning' | 'movers' | 'trails' | 'stacking' | 'compositing';
 
 export interface PipelineProgress {
   readonly stage: PipelineStage;
@@ -323,11 +323,11 @@ export async function runPipeline(
         {
           signal,
           onProgress: (message) => {
-            const { done, total } = message as Extract<
+            const { phase, done, total } = message as Extract<
               SingleWorkerResponse,
               { type: 'movers-progress' }
             >;
-            emit('movers', done, total);
+            emit(phase === 'search' ? 'movers' : 'trails', done, total);
           },
         },
       );
@@ -385,12 +385,13 @@ export async function runPipeline(
     const order = frames
       .map((frame) => frame.index)
       .filter((index) => index !== reference);
-    let done = 0;
-    emit('aligning', done, order.length);
+    // The reference counts as the first photo in place, so the count reads in the photos the user picked.
+    let done = 1;
+    emit('aligning', done, total);
     await onPool(aligners, order, async (port, index) => {
       frames[index] = await alignOne(port, index, working);
       done += 1;
-      emit('aligning', done, order.length);
+      emit('aligning', done, total);
     });
 
     if (options.learned)

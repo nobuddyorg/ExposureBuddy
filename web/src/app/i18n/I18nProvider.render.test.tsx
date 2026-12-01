@@ -252,8 +252,8 @@ describe('I18nProvider', () => {
 
     expect(result.current.tCount('picker.count', 1000)).toBe('1,000 photos');
     expect(
-      result.current.t('progress.count', { done: 1000, total: 2000 }),
-    ).toBe('1,000 of 2,000');
+      result.current.t('progress.count_photos', { done: 1000, total: 2000 }),
+    ).toBe('1,000 of 2,000 photos');
 
     await act(async () => {
       result.current.setLanguage('de');

@@ -19,11 +19,17 @@ import {
   type ExposureResult,
   type PipelineProgress,
 } from './runPipeline';
+import { followPace, millisecondsLeft, type StepPace } from './timeLeft';
 import type { WorkerFactory } from './workerPort';
 
 type ExposureState =
   | { readonly status: 'idle' }
-  | { readonly status: 'running'; readonly progress: PipelineProgress }
+  | {
+      readonly status: 'running';
+      readonly progress: PipelineProgress;
+      /** What the current step still needs at its pace so far, once a few of its items are done. */
+      readonly millisecondsLeft?: number;
+    }
   | { readonly status: 'ready'; readonly result: ExposureResult }
   | ({ readonly status: 'failed' } & FailedRun);
 
@@ -79,6 +85,7 @@ export function useExposure(
       const run: Run = { controller: new AbortController(), result: null };
       activeRun.current = run;
       let lastProgress = INITIAL_PROGRESS;
+      let pace: StepPace | undefined;
       setState({ status: 'running', progress: INITIAL_PROGRESS });
       runPipeline({
         files,
@@ -100,7 +107,17 @@ export function useExposure(
         // Progress only reaches a live run: abandoning one terminates its workers first.
         onProgress: (progress) => {
           lastProgress = progress;
-          setState({ status: 'running', progress });
+          pace = followPace(pace, {
+            step: progress.stage,
+            done: progress.done,
+            total: progress.total,
+            at: performance.now(),
+          });
+          setState({
+            status: 'running',
+            progress,
+            millisecondsLeft: millisecondsLeft(pace),
+          });
         },
       }).then(
         // Only an active run can resolve: abandoning one aborts it, and an aborted run rejects.

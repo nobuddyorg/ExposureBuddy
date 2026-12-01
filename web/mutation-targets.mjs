@@ -71,6 +71,7 @@ export const MUTATE_TARGETS = [
   'src/app/exposure/useReferenceSize.ts',
   'src/app/exposure/exifDate.ts',
   'src/app/exposure/useShotDate.ts',
+  'src/app/exposure/timeLeft.ts',
   'src/app/components/Progress/labels.ts',
   'src/app/components/Single/labels.ts',
   'src/app/components/PipelineError/failureMessage.ts',

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FrameReport } from '../../vision/types';
-import { frameDetail, frameLabel, percentDone, stageLabel } from './labels';
+import type { PipelineProgress } from '../../exposure/runPipeline';
+import {
+  frameDetail,
+  frameLabel,
+  percentDone,
+  progressCount,
+  stageLabel,
+  timeLeftLabel,
+} from './labels';
 
 // Echoes the key with its values, so each case asserts which literal it picked.
 const t = (key: string, values: Record<string, string | number> = {}) =>
@@ -16,6 +24,7 @@ describe('stageLabel', () => {
     ['reference', 'progress.reference'],
     ['aligning', 'progress.aligning'],
     ['movers', 'progress.movers'],
+    ['trails', 'progress.trails'],
     ['stacking', 'progress.stacking'],
     ['compositing', 'progress.compositing'],
   ] as const)('names the %s stage', (stage, key) => {
@@ -75,4 +84,64 @@ describe('percentDone', () => {
     expect(percentDone(7, 5)).toBe(100);
     expect(percentDone(-1, 5)).toBe(0);
   });
+});
+
+describe('progressCount', () => {
+  const at = (
+    stage: PipelineProgress['stage'],
+    done: number,
+    total: number,
+  ): PipelineProgress => ({ stage, done, total, frames: [] });
+
+  it.each(['aligning', 'movers', 'trails'] as const)(
+    'counts photos while %s',
+    (stage) => {
+      expect(progressCount(t, at(stage, 3, 12))).toBe(
+        'progress.count_photos{"done":3,"total":12}',
+      );
+    },
+  );
+
+  it('gives the share stacked as a percentage', () => {
+    expect(progressCount(t, at('stacking', 1, 3))).toBe(
+      'progress.count_percent{"percent":33}',
+    );
+  });
+
+  it.each(['reference', 'compositing'] as const)(
+    'has no count for the %s step, which is one item',
+    (stage) => {
+      expect(progressCount(t, at(stage, 0, 1))).toBe('');
+    },
+  );
+});
+
+describe('timeLeftLabel', () => {
+  it.each([
+    [0, 5],
+    [1, 5],
+    [5000, 5],
+    [5001, 10],
+    [12_000, 15],
+    [54_999, 55],
+    [55_000, 55],
+  ])('rounds %i ms up to %i s, in steps of five', (milliseconds, seconds) => {
+    expect(timeLeftLabel(t, milliseconds)).toBe(
+      `progress.time_left_seconds{"seconds":${seconds}}`,
+    );
+  });
+
+  it.each([
+    [55_001, 1],
+    [89_999, 1],
+    [90_000, 2],
+    [600_000, 10],
+  ])(
+    'speaks of whole minutes from a minute on: %i ms is %i min',
+    (milliseconds, minutes) => {
+      expect(timeLeftLabel(t, milliseconds)).toBe(
+        `progress.time_left_minutes{"minutes":${minutes}}`,
+      );
+    },
+  );
 });

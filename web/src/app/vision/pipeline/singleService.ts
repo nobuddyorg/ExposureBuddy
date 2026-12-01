@@ -24,6 +24,7 @@ import { trackAreas } from './trackAreas';
 import type { Served } from './protocol';
 import { transferablesOf, unexpectedRequest } from './protocol';
 import type {
+  MoversPhase,
   SingleStage,
   SingleWorkerRequest,
   SingleWorkerResponse,
@@ -156,7 +157,7 @@ export function createSingleService(
       readonly moving: readonly GrayImage[];
       readonly standing: readonly GrayImage[];
     },
-    onFrame: (done: number) => void,
+    onFrame: (done: number, total: number) => void,
   ) => {
     const { trail, items, working } = request;
     if (!trail) return undefined;
@@ -164,6 +165,7 @@ export function createSingleService(
       items.map((_, index) => index),
       MAX_TRAIL_FRAMES,
     );
+    onFrame(0, chosen.length);
     const tracked = trackAreas(chosen.map((index) => found.moving[index]));
     const sum = emptySmearSum(working);
     for (const [done, index] of chosen.entries()) {
@@ -177,7 +179,7 @@ export function createSingleService(
         },
         trail,
       );
-      onFrame(done + 1);
+      onFrame(done + 1, chosen.length);
     }
     return { sum, frames: chosen.length };
   };
@@ -190,12 +192,9 @@ export function createSingleService(
       ALIGNMENT_LONG_EDGE,
       Math.max(working.width, working.height),
     );
-    const trailCount = request.trail
-      ? Math.min(items.length, MAX_TRAIL_FRAMES)
-      : 0;
-    const total = items.length + trailCount;
-    const frame = (done: number) =>
-      postProgress({ type: 'movers-progress', id, done, total });
+    const progress = (phase: MoversPhase, done: number, total: number) =>
+      postProgress({ type: 'movers-progress', id, phase, done, total });
+    const frame = (done: number) => progress('search', done, items.length);
     frame(0);
     const images: RgbaImage[] = [];
     for (const item of items)
@@ -236,7 +235,7 @@ export function createSingleService(
     const trail = await smearedTrails(
       request,
       { moving: masks, standing },
-      (done) => frame(items.length + done),
+      (done, total) => progress('trail', done, total),
     );
     return served(
       { type: 'movers-masked', id, masks, ...(trail && { trail }) },
