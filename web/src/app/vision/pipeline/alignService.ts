@@ -6,9 +6,9 @@ import type {
   Served,
 } from './protocol';
 import { transferablesOf, unexpectedRequest } from './protocol';
-import { warpRgba } from '../warp/warp';
-import type { FeatureSet, RgbaImage, Size } from '../types';
-import type { AlignOutcome } from './alignment';
+import { warpPlaced } from '../warp/warp';
+import type { RgbaImage, Size } from '../types';
+import type { AlignOutcome, AlignReference } from './alignment';
 import {
   alignLearned,
   analyseLearnedReference,
@@ -31,7 +31,7 @@ export function createAlignService(
   isUnreadable: (error: unknown) => boolean,
   learned: LearnedSteps,
 ): AlignService {
-  let reference: FeatureSet | null = null;
+  let reference: AlignReference | null = null;
   let learnedReference: {
     detect: DetectLearned;
     reference: LearnedReference;
@@ -53,7 +53,7 @@ export function createAlignService(
       throw error;
     }
     const { image, source, alignWorkers, stripRows, passes } = decoded;
-    const { features, sharpness } = analyseReference(image);
+    const { features, sharpness, squares } = analyseReference(image);
     return {
       response: {
         type: 'reference-decoded',
@@ -65,6 +65,7 @@ export function createAlignService(
         passes,
         features,
         sharpness,
+        squares,
       },
       transfer: transferablesOf({ image }),
     };
@@ -105,9 +106,11 @@ export function createAlignService(
         id: request.id,
         frame: outcome.frame,
         homography: outcome.homography,
+        mesh: outcome.mesh,
         matches,
         inliers,
         sharpness: outcome.sharpness,
+        agreement: outcome.agreement,
         kernel: outcome.kernel,
       },
       transfer: transferablesOf(outcome.frame),
@@ -118,8 +121,8 @@ export function createAlignService(
     request: Extract<AlignWorkerRequest, { type: 'align' }>,
   ): Promise<Served<AlignWorkerResponse>> => {
     if (!reference) throw new Error('set-reference must come before align.');
-    const features = reference;
-    return alignWith(request, (image) => alignToReference(image, features));
+    const aligned = reference;
+    return alignWith(request, (image) => alignToReference(image, aligned));
   };
 
   const learnReference = async (
@@ -174,11 +177,11 @@ export function createAlignService(
       }
       throw error;
     }
-    const frame = warpRgba(
+    const { homography, mesh, kernel } = request;
+    const frame = warpPlaced(
       image,
-      request.homography,
+      { homography, mesh, kernel },
       { ...request.target, rows: request.rows },
-      request.kernel,
     );
     return {
       response: { type: 'warped-rows', id: request.id, frame },
@@ -191,7 +194,7 @@ export function createAlignService(
       case 'decode-reference':
         return decodeReference(request);
       case 'set-reference':
-        reference = request.features;
+        reference = { features: request.features, squares: request.squares };
         return Promise.resolve({
           response: { type: 'reference-set', id: request.id },
           transfer: [],

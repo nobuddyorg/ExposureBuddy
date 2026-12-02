@@ -330,6 +330,61 @@ The runner drives the app's own code path: `scripts/segment-people.mjs` picks ea
 
 What it says: DeepLab finds every near person and, with `thorough`, most of the mid ones, but almost nobody far: 4 and 18 of 102, and none of the eleven people in the courtyard at either detail (both runs end on "No people were found"). `thorough` buys its mid-distance recall with the fountain statue: 19 % of it marked with `fast`, 65 % with `thorough`, where 3 to 5 % of the market square's shadows are marked either way. The figurines on the stall are marked at 5 to 7 %. These are the numbers a replacement has to beat, per bucket, on the same set.
 
+## Why the alignment is refined by a mesh, and a frame that stays off is skipped
+
+The burst benchmark showed the global homography leaving about a pixel at full size and up to 4 px in the lower right corner (above), which a single homography cannot follow: the lens bends the corners, the hand moves the camera as well as turning it, and the stalls in front of the cathedral shift against the building. Two refinements were measured on the cathedral burst at Original (2252 × 4000, 13 photos), with the same alignment residual (32 px squares, median per patch, all frames):
+
+| Alignment                                                         | Centre | Upper left | Upper right | Lower left | Lower right |
+| ----------------------------------------------------------------- | ------ | ---------- | ----------- | ---------- | ----------- |
+| Homography from the 960 px features, scaled up (before)           | 0.91   | 1.18       | 0.65        | 0.88       | 1.87        |
+| 1. Homography refitted at the working size to the squares' shifts | 0.83   | 1.11       | 0.72        | 0.72       | 1.79        |
+| 2. Mesh of 16 × 12 tiles, a tile 1 px off its neighbours dropped  | 0.19   | 0.19       | 0.16        | 0.15       | 1.22        |
+| 2. Mesh of 32 × 24 tiles, 2 px                                    | 0.12   | 0.11       | 0.11        | 0.10       | 0.26        |
+| 2. Mesh of 48 × 36 tiles, 2 px (shipped)                          | 0.09   | 0.09       | 0.09        | 0.08       | 0.13        |
+
+**Candidate 1, refining the homography at the working size, is declined:** fitted by least squares to the sub-pixel shifts of the same squares (the best any Gauss–Newton refinement of one homography can reach on them), it moves the residual by less than 0.2 px in any patch and makes the upper right worse. The error is not in the fit; it is that one homography cannot describe the frame.
+
+**Candidate 2, the residual mesh, ships.** The reference's decode picks, in every tile, its most textured 48 px square (texture in two directions, a spread of 4 levels or more), and sends their pixels to every align worker with the features (`vision/warp/meshSquares.ts`). After the homography, the align worker finds each square in the frame at the working size, as the homography lays it over the reference: the best normalised cross-correlation within ±8 px (at least 0.9, else a mover or a frame that is lost), then Lucas–Kanade steps to a fraction of a pixel, the gain taken up so exposure does not count (`squareShift.ts`). A tile that strays more than 2 px from its neighbours' median is dropped, the tiles with no square (sky, haze, a crowd) take their neighbours' mean, and the warp reads every pixel through the mesh, bilinear between tile centres, before the homography (`residualMesh.ts`, `mesh.ts`, `warpPlaced`). Finer tiles kept winning, because the misfit changes within a 190 px tile where the stalls stand in front of the spire: at 16 × 12 tiles a 1 px outlier rule dropped exactly those tiles. The grid stops at 48 × 36 and tiles never get narrower than 64 px, so a small working size gets a coarser mesh. A frame that matches its reference exactly gets a flat mesh (shifts are kept to 1/256 px), and a flat mesh warps bit for bit as the homography alone, so the golden digests in `vision/golden.test.ts` hold unchanged: they pin the warp of a given homography, which this does not alter. The mesh travels with the homography in the frame's placement, so a strip warped again (`warp-rows`) and a later run that takes the alignment over (`KeptAlignment`) warp exactly as the first pass did. The movers' masks and the trail samples still follow the homography alone: they are blurred or grown by more than the mesh moves anything.
+
+**A frame that stays off is skipped.** Frame 06 found 122 of the reference's 363 squares at 16 × 12 tiles and 250 of 803 at 48 × 36 (0.31), every other frame 0.52 to 0.58; even with the mesh it stays 5–6 px off in two patches, because its squares there match nowhere within the search. The share of squares a frame finds is its **agreement**; a frame below 0.7 of the burst's lower median (the rule the blur check uses) is dropped from the stack worker and reported as skipped, before the blur check judges the frames that are left. The reference is not counted: it would agree perfectly with itself.
+
+Measured 2026-12-01 with the app's pipeline (`npm run benchmark:bursts`), Node 22 on the 4-core cloud machine while another job shared it, so the seconds are upper bounds:
+
+| Size                | Stacked | Residual, median · 90th pct per patch | Sharpness kept (median) | Ground residue, median / trimmed / clipped | Aligning |
+| ------------------- | ------- | ------------------------------------- | ----------------------- | ------------------------------------------ | -------- |
+| Original, before    | 13      | 0.65–1.87 · 1.26–4.17 px              | 46–57 %                 | 25.9 / 17.5 / 16.7                         | 32.1 s   |
+| Original, with mesh | 12      | 0.08–0.13 · 0.18–0.26 px              | 58–71 %                 | 24.1 / 18.0 / 15.3                         | 48.0 s   |
+| Standard, before    | 13      | 0.51–0.61 · 0.69–1.14 px              | 37–49 %                 | within 0.7 of Original                     | 12.1 s   |
+| Standard, with mesh | 12      | 0.10–0.22 · 0.21–0.45 px              | 48–57 %                 | 23.7 / 17.8 / 15.2                         | 15.3 s   |
+
+The stack now keeps 58–71 % of the reference's detail at full size where it kept 46–57 %, the corners gaining as much as the centre (lower right 46 → 58 %, centre 57 → 71 %). The result also grew from 2127 × 3733 to 2146 × 3820, since frame 06 no longer narrows the crop. The cost, timed on one frame at 2252 × 4000 under the same load: measuring the mesh 1.2 s (879 squares), the meshed warp 1.7 s against 1.6 s for the homography alone; the reference's squares 0.1 s once. That is about 1.3 s more per frame at full size and 0.3 s at Standard, in a step that took 2.7 and 1.0 s a frame. Memory does not change: the align worker's grey copy at the working size was already counted in its 8 bytes per working pixel, and the squares are about 2 MB. On the synthetic stacking benchmark (320 × 240, 10 frames) the median gains 0.18 dB by day and 0.16 dB indoors and is unchanged at night, where the noise leaves few squares to match.
+
+## Why the stack stays 8-bit and gamma-encoded
+
+Every layer of the stack is 8-bit sRGB: the frames, the gain table, the backgrounds, the mean and the brightest value. Two changes were measured against that: keeping the mean (with the gain and the smoothing) in floating point until the composite rounds once, and averaging in linear light. Both were run on the cathedral burst at Standard (900 × 1600 working, a 858 × 1526 crop, 12 frames stacked) by capturing the frames the stack worker receives and rendering the opening look three ways; today's path, rebuilt the same way, matches the app's opening render in all but 64 of 3.9 million values, by 1 level. The sky patch is the 200 × 200 px top-left corner of the crop, a smooth blue gradient; the ground is the benchmark's ground region.
+
+| Opening look, Standard             | Sky: levels per channel (R / G / B), largest step | Ground residue, luma / colour | Composite |
+| ---------------------------------- | ------------------------------------------------- | ----------------------------- | --------- |
+| Today: 8-bit, gamma                | 15 / 17 / 16, 1                                   | 17.6 / 2.78                   | 1.4 s     |
+| 1. Float mean, one rounding        | 16 / 17 / 16, 1                                   | 17.6 / 2.76                   | 1.2 s     |
+| 1. Float mean, dithered            | 16 / 19 / 17, 1                                   | 17.6 / 2.76                   | –         |
+| 2. Linear light, float mean        | 15 / 17 / 16, 1                                   | 14.9 / 2.37                   | 2.2 s     |
+| Reference frame, people included   | 18 / 19 / 17, 1                                   | –                             | –         |
+
+On the synthetic burst (`vision/stackingQuality.test.ts`, 320 × 240, 10 frames), the mean against the noise-free scene, and over the path of the 250-level square that crosses it (each of its pixels covered in one frame of ten, over a scene that averages 127.7 there):
+
+| Light    | Mean PSNR, today | Float mean | Linear light | Linear, off the mover's path | Path level, today | Linear |
+| -------- | ---------------- | ---------- | ------------ | ---------------------------- | ----------------- | ------ |
+| Daylight | 33.95 dB         | 33.95 dB   | 29.95 dB     | 41.0 → 39.6 dB               | 138.9             | 145.4  |
+| Dim      | 32.76 dB         | 32.76 dB   | 29.51 dB     | 36.3 → 35.8 dB               | 138.7             | 145.2  |
+| Dark     | 29.64 dB         | 29.64 dB   | 27.54 dB     | 30.8 → 30.1 dB               | 138.2             | 145.3  |
+
+**Candidate 1, more than 8 bits, is declined: there is no banding to remove.** The mean is already one rounding of an integer sum, so it earns nothing from more bits until something is done to it; the synthetic PSNR is identical to the hundredth. In the real sky every level between the darkest and the brightest occurs (largest step 1) with or without the extra bits, because a phone's sensor noise and the 12 frames' small misalignments dither the gradient before anything rounds it; the guided filter smooths only as far as that noise. Dithering adds two levels of spread and nothing else. The cost would have been 3 bytes per working pixel for each 16-bit layer (6 for the mean and the brightest, rendering 37 → 43 bytes), which shrinks the working size of a burst whose render is the peak by up to 7 % of the long edge on a small device. The brightest value needs neither more bits nor linear light: a maximum does not depend on a monotonic encoding.
+
+**Candidate 2, linear light, is declined as a quality change; it is a different look.** Averaging in linear light does what the physics says: the mover's path comes out 6.5 levels brighter (17.7 above the scene instead of 11.2), and dark passers-by over light paving fade more, so the ground residue falls from 17.6 to 14.9. The gain estimated in linear light is larger too (1.22 against 1.14 in red for the first frame), since a ratio of gamma means understates a ratio of light. But the synthetic burst scores it 2.1–4.0 dB lower, and 0.5–1.4 dB lower even off the mover's path, where the scene, its warp and its noise are defined in gamma values; the composite took 0.8 s more in a float implementation, and a linear mean needs 16 bits (8-bit linear light keeps three levels for the darkest tenth of the sRGB scale), so the budget would pay at least 3 bytes per pixel. Fainter ghosts are what the ghost slider already gives, and a brighter light trail is what the trails mode (the per-pixel maximum) is for. Which look is wanted is a question for the design, not one a benchmark answers in favour of linear light, so the stack stays gamma-encoded.
+
+Measured 2026-12-01 with the app's pipeline in Node 22 on the 4-core cloud machine while another job shared it, so the seconds are upper bounds; the experiment captured the stack worker's input inside the burst benchmark and is not part of the repository.
+
 ## npm audit: what's overridden and what's accepted risk
 
 `web/package.json`'s `overrides` pin transitive dependencies that `npm audit` flagged and that have a same-major patched version:
@@ -402,9 +457,9 @@ when it is aligned and travels with the transform, so a strip warped again later
 is sampled the same way. Cost, 3 MP in Node: about 0.7 s for either kernel. The
 golden digests of the stack, gain and composite stages keep their recorded
 inputs through a bilinear reference warp that lives in the test support; the
-production warp has a pin of its own. Not done: a local (mesh) refinement of the
-alignment, since the residual after the homography was under one pixel at the
-alignment size in every block measured.
+production warp has a pin of its own. The residual the homography leaves is
+warped away by a mesh since #68
+([above](#why-the-alignment-is-refined-by-a-mesh-and-a-frame-that-stays-off-is-skipped)).
 
 ## Why the long exposure is smoothed only as far as the burst's own noise says
 

@@ -17,7 +17,10 @@ import type {
   RgbaImage,
   Size,
 } from '../types';
-import { kernelForNoise, warpRgba, type WarpKernel } from '../warp/warp';
+import type { DisplacementMesh } from '../warp/mesh';
+import { chooseSquares, type ReferenceSquares } from '../warp/meshSquares';
+import { measureMesh } from '../warp/residualMesh';
+import { kernelForNoise, warpPlaced, type WarpKernel } from '../warp/warp';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 
 /** Fewer inliers than this, or a smaller share of the matches, and the frame is skipped rather than guessed at. */
@@ -40,6 +43,10 @@ export type AlignOutcome =
       readonly frame: AlignedFrame;
       /** Frame → reference at the working size. */
       readonly homography: Homography;
+      /** What the homography left, measured at the working size and warped away with it. */
+      readonly mesh: DisplacementMesh;
+      /** The share of the reference's squares found again in the frame (residualMesh.ts): a frame far below its burst is not aligned. */
+      readonly agreement: number;
       readonly matches: number;
       readonly inliers: number;
       /** How crisp the frame is at the alignment size (image/sharpness.ts). */
@@ -58,20 +65,26 @@ export interface ReferenceAnalysis {
   readonly features: FeatureSet;
   /** How crisp the reference is at that size, to judge the other frames against. */
   readonly sharpness: number;
+  /** The reference's squares at the working size, which every frame's leftover shift is measured on. */
+  readonly squares: ReferenceSquares;
 }
+
+/** What a frame is aligned to: the reference's features and its squares. */
+export type AlignReference = Pick<ReferenceAnalysis, 'features' | 'squares'>;
 
 /** ORB features of `gray`, found on a copy smoothed as far as its noise calls for: noise makes corners that no other frame has. */
 function describeSmoothed(gray: GrayImage): FeatureSet {
   return detectAndDescribe(boxBlurGray(gray, denoiseRadius(noiseLevel(gray))));
 }
 
-/** The reference's features and sharpness, from one grayscale copy at the alignment size. */
+/** The reference's features and sharpness from a grayscale copy at the alignment size, its squares from one at the working size. */
 export function analyseReference(image: RgbaImage): ReferenceAnalysis {
-  const alignmentSize = fitWithin(image, ALIGNMENT_LONG_EDGE);
-  const gray = resizeGray(rgbaToGray(image), alignmentSize);
+  const workingGray = rgbaToGray(image);
+  const gray = resizeGray(workingGray, fitWithin(image, ALIGNMENT_LONG_EDGE));
   return {
     features: describeSmoothed(gray),
     sharpness: sharpness(gray),
+    squares: chooseSquares(workingGray),
   };
 }
 
@@ -96,37 +109,50 @@ function skipped(matches: number, inliers: number): AlignOutcome {
 /** Warps `image` (same working size as the reference) into the reference frame, or reports why it could not. */
 export function alignToReference(
   image: RgbaImage,
-  reference: FeatureSet,
+  reference: AlignReference,
   options: Partial<AlignOptions> = {},
 ): AlignOutcome {
   const { estimate } = { ...DEFAULT_ALIGN_OPTIONS, ...options };
-  const gray = resizeGray(rgbaToGray(image), reference);
+  const workingGray = rgbaToGray(image);
+  const gray = resizeGray(workingGray, reference.features);
   const features = describeSmoothed(gray);
-  const matches = matchDescriptors(features, reference);
+  const matches = matchDescriptors(features, reference.features);
   // Even a perfect fit could not be trusted on too few matches, so none is attempted.
   if (!explainsEnough(matches.length, matches.length)) {
     return skipped(matches.length, 0);
   }
 
   return alignFromPairs(
-    { image, gray, size: reference, estimate },
+    {
+      image,
+      workingGray,
+      gray,
+      size: reference.features,
+      estimate,
+      squares: reference.squares,
+    },
     {
       source: matches.map((match) => features.keypoints[match.queryIndex]),
-      target: matches.map((match) => reference.keypoints[match.trainIndex]),
+      target: matches.map(
+        (match) => reference.features.keypoints[match.trainIndex],
+      ),
     },
   );
 }
 
 /**
- * Fits a homography to `pairs` (frame point, reference point, at the alignment size `size`) and warps `image` with it; skipped when
- * the fit explains too few of the pairs or is not a sane camera move.
+ * Fits a homography to `pairs` (frame point, reference point, at the alignment size `size`), measures what it left against the
+ * reference's squares and warps `image` with both; skipped when the fit explains too few of the pairs or is not a sane camera move.
  */
 export function alignFromPairs(
   frame: {
     readonly image: RgbaImage;
+    /** The frame's grey copy at the working size, and at the alignment size. */
+    readonly workingGray: GrayImage;
     readonly gray: GrayImage;
     readonly size: Size;
     readonly estimate: HomographyEstimator;
+    readonly squares: ReferenceSquares;
   },
   pairs: {
     readonly source: readonly Point[];
@@ -147,10 +173,17 @@ export function alignFromPairs(
 
   const kernel = kernelForNoise(noiseLevel(gray));
   const toWorking = scaleHomography(fit.homography, image.width / size.width);
+  const { mesh, agreement } = measureMesh(
+    frame.workingGray,
+    toWorking,
+    frame.squares,
+  );
   return {
     kind: 'aligned',
-    frame: warpRgba(image, toWorking, image, kernel),
+    frame: warpPlaced(image, { homography: toWorking, mesh, kernel }, image),
     homography: toWorking,
+    mesh,
+    agreement,
     matches: source.length,
     inliers: fit.inlierCount,
     sharpness: sharpness(gray),

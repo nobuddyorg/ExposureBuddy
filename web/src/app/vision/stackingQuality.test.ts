@@ -181,7 +181,7 @@ function measure(light: Light): Measurement {
       aligned.push({ image: bandedFromRgba(frame), spans: fullSpans(SIZE) });
       return;
     }
-    const outcome = alignToReference(frame, reference.features);
+    const outcome = alignToReference(frame, reference);
     if (outcome.kind !== 'aligned') return;
     aligned.push(outcome.frame);
     const inverse = invertHomography(shake(index));
