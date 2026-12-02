@@ -36,7 +36,8 @@ web/src/app/
     features/      FAST corners, intensity-centroid orientation, rBRIEF descriptors, ORB front door
     matching/      Hamming distance, ratio + cross-check matching
     geometry/      homography algebra, normalised DLT, RANSAC
-    warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
+    warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
+                   mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
     effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
     pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
@@ -110,13 +111,25 @@ the items left times the time per item since the step was first seen, shown as
       with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
       homography with a 3 px inlier threshold, least-squares refinement on the
       inliers, and a sanity check on the model (scale, skew and perspective
-      bounds). The homography is scaled to working coordinates and the frame is
+      bounds). The homography is scaled to working coordinates. What it leaves
+      is then measured at the working size (`vision/warp/residualMesh.ts`): the
+      reference's decode picks, in every tile of a grid of at most 48 × 36 tiles
+      (none narrower than 64 px), its most textured 48 px square, and the align
+      worker finds each square in the frame as the homography lays it over the
+      reference, within ±8 px by normalised cross-correlation (0.9 or better)
+      and to a fraction of a pixel by Lucas–Kanade steps. A tile that strays
+      more than 2 px from its neighbours' median is dropped, the empty tiles
+      (sky, movers) take their neighbours' mean, and the mesh of shifts is
+      warped away with the homography: the frame is
       inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
       an RGB image in bands of 64 rows and, per row, the one run of columns the
       source covers (a warped rectangle is convex, so a row never covers two
       runs). A per-channel gain estimated over the
       overlap flattens auto-exposure flicker between frames. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
-      few inliers is **skipped**, not guessed at. Every aligned frame, and the
+      few inliers is **skipped**, not guessed at, and so is one that finds less
+      than 0.7 of the burst's lower median share of the reference's squares
+      (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
+      the stack worker like a blurred frame and reported as skipped. Every aligned frame, and the
       reference, also reports its **sharpness** at the alignment size
       (`vision/image/sharpness.ts`: the variance of the 4-neighbour Laplacian
       over the variance of the pixels, so exposure does not count). Once all
@@ -140,7 +153,7 @@ the items left times the time per item since the step was first seen, shown as
    keeps only its first strip on arrival, after its exposure gain is taken
    from the whole frame; the crop still follows from every frame's row runs.
    For every later strip each aligned frame is decoded and warped again,
-   only those rows, with the homography its alignment returned, gets the
+   only those rows, with the homography and the mesh its alignment returned, gets the
    same gain, and is stacked before the next strip is fetched. The result is
    the same, bit for bit, as one pass (`runPipeline.strips.test.ts` runs the
    real services both ways); the price is one more decode of every photo
@@ -263,7 +276,7 @@ run worked out about the photos stays in `useExposure` for the session as a
 and refreshed through `onKeep`:
 
 - the **alignment**: every photo's verdict (aligned, skipped, blurred,
-  unreadable) and, per stacked frame, its homography and warp kernel. It holds
+  unreadable) and, per stacked frame, its homography, mesh and warp kernel. It holds
   while the files (the same `File` objects, in the same order), the reference
   and the inputs of the working size (`WorkingSizing`: frame count, budget,
   output size, pool) are the same. A run that takes it over decodes the
@@ -300,9 +313,9 @@ coordinator (`exposure/runPipeline.ts`) takes a `WorkerFactory`, so its unit
 tests drive it with in-process fakes that call those same handlers.
 
 The reference frame is decoded first (its dimensions and the frame count fix
-the working size, the align workers and the strips), its features are
-computed once, and both go out: the features to every align worker, the frame
-itself to the stack worker. Every other frame is decoded, aligned and warped
+the working size, the align workers and the strips), its features and its
+squares are computed once, and both go out: the features and the squares (about
+2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
 inside one align worker and then forwarded, still as a transferable, to the
 stack worker (`add-frame`), which applies the exposure gain against the
 reference and keeps its first strip. `drop-frame` forgets a frame again

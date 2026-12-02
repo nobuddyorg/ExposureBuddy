@@ -15,8 +15,9 @@ import {
 import { toRgba } from './images.test-support';
 
 const image = toRgba(texturedScene(200, 150, 3));
-const { features: reference, sharpness: referenceSharpness } =
-  analyseReference(image);
+const analysis = analyseReference(image);
+const reference = analysis;
+const referenceSharpness = analysis.sharpness;
 
 function fit(inlierCount: number, scale = 1): RansacResult {
   const homography = identityHomography();
@@ -100,6 +101,14 @@ describe('alignToReference with an injected fit', () => {
     expect(outcome.sharpness).toBe(referenceSharpness);
     // A clean synthetic frame has next to no noise, so it is resampled with the sharp kernel.
     expect(outcome.kernel).toBe(SHARP_KERNEL);
+    // Every square of the reference is found where it was: nothing left over, so nothing is moved.
+    expect(outcome.agreement).toBe(1);
+    expect(outcome.mesh).toMatchObject({
+      columns: reference.squares.columns,
+      rows: reference.squares.rows,
+    });
+    expect(outcome.mesh.dx.every((value) => value === 0)).toBe(true);
+    expect(outcome.mesh.dy.every((value) => value === 0)).toBe(true);
     expect(Array.from(outcome.frame.spans.start)).toEqual(
       Array(image.height).fill(0),
     );

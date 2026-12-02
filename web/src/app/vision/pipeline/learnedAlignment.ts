@@ -4,6 +4,7 @@ import { ransacHomography } from '../geometry/ransac';
 import { rgbaToGray } from '../image/gray';
 import { fitWithin, resizeGray } from '../image/resize';
 import type { GrayImage, RgbaImage, Size } from '../types';
+import { chooseSquares, type ReferenceSquares } from '../warp/meshSquares';
 import {
   alignFromPairs,
   explainsEnough,
@@ -15,24 +16,24 @@ import { ALIGNMENT_LONG_EDGE } from './budget';
 /** Finds the learned keypoints of a grayscale image (the XFeat network over it, with its weights already read). */
 export type DetectLearned = (image: GrayImage) => XFeatKeypoints;
 
-/** The reference's learned keypoints at the alignment size, found once for every frame that needs them. */
+/** The reference's learned keypoints at the alignment size, found once for every frame that needs them, and its squares at the working size. */
 export interface LearnedReference {
   readonly size: Size;
   readonly keypoints: XFeatKeypoints;
+  readonly squares: ReferenceSquares;
 }
 
-const grayAtAlignmentSize = (image: RgbaImage, size: Size): GrayImage =>
-  resizeGray(rgbaToGray(image), size);
-
-/** The learned keypoints of the reference at the size the alignment works at. */
+/** The learned keypoints of the reference at the size the alignment works at, and the squares its leftover shift is measured on. */
 export function analyseLearnedReference(
   image: RgbaImage,
   detect: DetectLearned,
 ): LearnedReference {
   const size = fitWithin(image, ALIGNMENT_LONG_EDGE);
+  const workingGray = rgbaToGray(image);
   return {
     size: { width: size.width, height: size.height },
-    keypoints: detect(grayAtAlignmentSize(image, size)),
+    keypoints: detect(resizeGray(workingGray, size)),
+    squares: chooseSquares(workingGray),
   };
 }
 
@@ -47,7 +48,8 @@ export function alignLearned(
   estimate: HomographyEstimator = (source, target) =>
     ransacHomography(source, target),
 ): AlignOutcome {
-  const gray = grayAtAlignmentSize(image, reference.size);
+  const workingGray = rgbaToGray(image);
+  const gray = resizeGray(workingGray, reference.size);
   const found = detect(gray);
   const pairs = mutualMatches(
     found.descriptors,
@@ -56,7 +58,14 @@ export function alignLearned(
   if (!explainsEnough(pairs.length, pairs.length))
     return { kind: 'skipped', matches: pairs.length, inliers: 0 };
   return alignFromPairs(
-    { image, gray, size: reference.size, estimate },
+    {
+      image,
+      workingGray,
+      gray,
+      size: reference.size,
+      estimate,
+      squares: reference.squares,
+    },
     {
       source: pairs.map(([own]) => found.points[own]),
       target: pairs.map(([, theirs]) => reference.keypoints.points[theirs]),

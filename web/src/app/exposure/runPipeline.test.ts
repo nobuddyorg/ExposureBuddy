@@ -30,6 +30,15 @@ const HOMOGRAPHY = Float64Array.from([1, 0, 0.5, 0, 1, 0, 0, 0, 1]);
 // Sharpness of a crisp frame and of one blurred well below the burst's median.
 const CRISP = 0.4;
 const SOFT = 0.1;
+const MESH = {
+  columns: 1,
+  rows: 1,
+  dx: Float32Array.of(0.5),
+  dy: Float32Array.of(0),
+};
+// The share of the reference's squares a frame finds again: `astray` finds far fewer than the rest of the burst.
+const AGREEING = 0.6;
+const ASTRAY = 0.3;
 const FEATURES = {
   width: 8,
   height: 6,
@@ -37,7 +46,7 @@ const FEATURES = {
   descriptors: new Uint32Array(0),
 };
 
-/** An align worker that reads the file's text as its verdict: 'skip', 'bad', 'crash', 'blur' for aligned but soft, or anything else for aligned. */
+/** An align worker that reads the file's text as its verdict: 'skip', 'bad', 'crash', 'blur' for aligned but soft, 'astray' for aligned but off, or anything else for aligned. */
 function alignHandler(): FakeHandler {
   return async (request) => {
     const { id } = request;
@@ -89,9 +98,11 @@ function alignHandler(): FakeHandler {
         id,
         frame: { image, coverage: new Uint8Array(48).fill(1) },
         homography: HOMOGRAPHY,
+        mesh: MESH,
         matches: 120,
         inliers: 90,
         sharpness: verdict === 'blur' ? SOFT : CRISP,
+        agreement: verdict === 'astray' ? ASTRAY : AGREEING,
         kernel: verdict === 'noisy' ? SOFT_KERNEL : SHARP_KERNEL,
       },
       transfer: [image.data.buffer],
@@ -512,6 +523,60 @@ describe('runPipeline', () => {
     expect(warped).toHaveLength(3);
     for (const message of warped)
       expect(await (message.file as Blob).text()).toBe('ok');
+  });
+
+  it('skips a frame that lines up far worse than the burst, drops it before the crop and reports it', async () => {
+    const factory = createFakeFactory(stripAlignHandler(3), stackHandler());
+    const { result } = run(['ok', 'astray', 'ok', 'blur', 'ok'], {
+      workers: factory,
+    });
+    const exposure = await result;
+    expect(exposure.frames.map((frame) => frame.status)).toEqual([
+      'aligned',
+      'skipped',
+      'reference',
+      'blurred',
+      'aligned',
+    ]);
+    expect(exposure.frames[1]).toMatchObject({ matches: 120, inliers: 90 });
+    const sent = factory.stacks[0].sent;
+    const drops = sent.filter((message) => message.type === 'drop-frame');
+    expect(drops.map((message) => message.index)).toEqual([1, 3]);
+    expect(
+      sent.findLastIndex((message) => message.type === 'drop-frame'),
+    ).toBeLessThan(sent.findIndex((message) => message.type === 'crop'));
+    const warped = factory.aligners
+      .flatMap((port) => port.sent)
+      .filter((message) => message.type === 'warp-rows');
+    for (const message of warped)
+      expect(await (message.file as Blob).text()).toBe('ok');
+  });
+
+  it('judges the blur among the frames that are aligned, not the one that went astray', async () => {
+    // Counted in, the astray frame's crisp 0.4 would lift the lower median to 0.4 and blur both soft frames; left out, it is 0.1.
+    const { result } = run(['blur', 'astray', 'ok', 'blur', 'ok'], {
+      workers: createFakeFactory(alignHandler(), stackHandler()),
+    });
+    const exposure = await result;
+    expect(exposure.frames.map((frame) => frame.status)).toEqual([
+      'aligned',
+      'skipped',
+      'reference',
+      'aligned',
+      'aligned',
+    ]);
+  });
+
+  it('warps a strip with the mesh the frame was first aligned with', async () => {
+    const { factory, result } = run(['ok', 'ok', 'ok'], {
+      workers: createFakeFactory(stripAlignHandler(3), stackHandler()),
+    });
+    await result;
+    const warped = factory.aligners
+      .flatMap((port) => port.sent)
+      .filter((message) => message.type === 'warp-rows');
+    expect(warped).not.toHaveLength(0);
+    for (const message of warped) expect(message.mesh).toBe(MESH);
   });
 
   it('warps a strip with the kernel the frame was first aligned with', async () => {

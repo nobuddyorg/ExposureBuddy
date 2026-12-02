@@ -299,7 +299,12 @@ export async function runPipeline(
       ...aligners.map((port) =>
         request(
           port,
-          { type: 'set-reference', id: nextId(), features: decoded.features },
+          {
+            type: 'set-reference',
+            id: nextId(),
+            features: decoded.features,
+            squares: decoded.squares,
+          },
           { signal },
         ),
       ),

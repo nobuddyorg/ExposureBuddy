@@ -1,5 +1,7 @@
 import { invertHomography } from '../geometry/homography';
 import { createBandedRows, rowOf } from '../image/banded';
+import { indices } from '../indices';
+import { flatMesh, isFlat, meshRow, type DisplacementMesh } from './mesh';
 import type {
   AlignedFrame,
   Homography,
@@ -116,6 +118,65 @@ export interface WarpTarget extends Size {
   readonly rows?: RowRange;
 }
 
+/** How a frame is laid onto the reference: the homography (frame → reference, working size), the mesh of what it left, and the kernel. */
+export interface Placement {
+  readonly homography: Homography;
+  readonly mesh: DisplacementMesh;
+  readonly kernel: WarpKernel;
+}
+
+/** Fills the source coordinates of every column of row `y`; NaN where the point lies behind the camera. */
+type RowLocator = (
+  y: number,
+  sourceXs: Float64Array,
+  sourceYs: Float64Array,
+) => void;
+
+// The homography alone: homogeneous coordinates of (0, y), advanced by one column per step.
+function homographyRows(inverse: Homography): RowLocator {
+  const [stepX, , , stepY, , , stepW] = inverse;
+  return (y, sourceXs, sourceYs) => {
+    let homogeneousX = inverse[1] * y + inverse[2];
+    let homogeneousY = inverse[4] * y + inverse[5];
+    let homogeneousW = inverse[7] * y + inverse[8];
+    for (const x of indices(sourceXs.length)) {
+      // w ≤ 0 is behind the camera; w = 0 yields NaN by itself.
+      const ahead = homogeneousW > 0;
+      sourceXs[x] = ahead ? homogeneousX / homogeneousW : NaN;
+      sourceYs[x] = homogeneousY / homogeneousW;
+      homogeneousX += stepX;
+      homogeneousY += stepY;
+      homogeneousW += stepW;
+    }
+  };
+}
+
+// Each reference pixel moved by the mesh first, then through the homography.
+function meshedRows(
+  inverse: Homography,
+  mesh: DisplacementMesh,
+  size: Size,
+): RowLocator {
+  const shifts = {
+    dx: new Float32Array(size.width),
+    dy: new Float32Array(size.width),
+  };
+  return (y, sourceXs, sourceYs) => {
+    meshRow(mesh, { size, y }, shifts);
+    for (const x of indices(sourceXs.length)) {
+      const pointX = x + shifts.dx[x];
+      const pointY = y + shifts.dy[x];
+      const w = inverse[6] * pointX + inverse[7] * pointY + inverse[8];
+      sourceXs[x] =
+        w > 0
+          ? (inverse[0] * pointX + inverse[1] * pointY + inverse[2]) / w
+          : NaN;
+      sourceYs[x] =
+        (inverse[3] * pointX + inverse[4] * pointY + inverse[5]) / w;
+    }
+  };
+}
+
 /**
  * Returns `source` inverse-warped (bicubic: bilinear softens every resampled frame, to a third of its detail on a photo) through `homography` (source → target) into a `target`-sized RGB frame and the columns each row covers;
  * throws when the homography is singular.
@@ -126,6 +187,16 @@ export function warpRgba(
   target: WarpTarget,
   kernel: WarpKernel = SHARP_KERNEL,
 ): AlignedFrame {
+  return warpPlaced(source, { homography, mesh: flatMesh(), kernel }, target);
+}
+
+/** `warpRgba` with the mesh's leftover shifts on top of the homography; a flat mesh warps exactly as the homography alone. */
+export function warpPlaced(
+  source: RgbaImage,
+  placement: Placement,
+  target: WarpTarget,
+): AlignedFrame {
+  const { homography, mesh, kernel } = placement;
   const inverse = invertHomography(homography);
   if (inverse === null) {
     throw new Error('warpRgba: the homography is singular');
@@ -136,7 +207,6 @@ export function warpRgba(
   const end = new Int32Array(height);
   const sourceXs = new Float64Array(width);
   const sourceYs = new Float64Array(width);
-  const sourceWidth = source.width;
   const sampler: Sampler = {
     source,
     kernel,
@@ -145,31 +215,22 @@ export function warpRgba(
     columnOffsets: new Int32Array(TAPS),
     rowOffsets: new Int32Array(TAPS),
   };
-  const maxX = sourceWidth - 1;
+  const maxX = source.width - 1;
   const maxY = source.height - 1;
-  const [stepX, , , stepY, , , stepW] = inverse;
+  const locate = isFlat(mesh)
+    ? homographyRows(inverse)
+    : meshedRows(inverse, mesh, target);
   for (let y = rows.start; y < rows.end; y += 1) {
-    // Homogeneous source coordinates of (0, y), advanced by one column per step.
-    let homogeneousX = inverse[1] * y + inverse[2];
-    let homogeneousY = inverse[4] * y + inverse[5];
-    let homogeneousW = inverse[7] * y + inverse[8];
+    locate(y, sourceXs, sourceYs);
     let first = width;
     let last = -1;
-    for (let x = 0; x < width; x += 1) {
-      const sourceX = homogeneousX / homogeneousW;
-      const sourceY = homogeneousY / homogeneousW;
-      // w ≤ 0 is behind the camera; w = 0 yields NaN, which also fails the range checks.
+    for (const x of indices(width)) {
+      // NaN, behind the camera, fails every range check.
       const covered =
-        homogeneousW > 0 &&
-        sourceX >= 0 &&
-        sourceX <= maxX &&
-        sourceY >= 0 &&
-        sourceY <= maxY;
-      homogeneousX += stepX;
-      homogeneousY += stepY;
-      homogeneousW += stepW;
-      sourceXs[x] = sourceX;
-      sourceYs[x] = sourceY;
+        sourceXs[x] >= 0 &&
+        sourceXs[x] <= maxX &&
+        sourceYs[x] >= 0 &&
+        sourceYs[x] <= maxY;
       if (!covered) continue;
       first = Math.min(first, x);
       last = x;

@@ -1,13 +1,10 @@
 import type { DetectionDetail } from '../vision/effects/tiles';
 import type { WorkingSizing } from '../vision/pipeline/protocol';
-import type { WarpKernel } from '../vision/warp/warp';
-import type { FrameReport, GrayImage, Homography } from '../vision/types';
+import type { Placement } from '../vision/warp/warp';
+import type { FrameReport, GrayImage } from '../vision/types';
 
-/** How one aligned frame was put onto the reference: a placement warps it again without matching it again. */
-export interface Placement {
-  readonly homography: Homography;
-  readonly kernel: WarpKernel;
-}
+/** How one aligned frame was put onto the reference, mesh included: a placement warps it again without matching it again. */
+export type { Placement };
 
 /** What aligning a burst found, valid while the photos, the reference and the working geometry stay as they were. */
 export interface KeptAlignment {
