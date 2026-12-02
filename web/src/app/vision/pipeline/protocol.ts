@@ -188,7 +188,15 @@ export type StackWorkerRequest =
       readonly id: number;
       readonly params: CompositeParams;
     }
-  | { readonly type: 'render-reference'; readonly id: number };
+  | { readonly type: 'render-reference'; readonly id: number }
+  /** Fills the unseen area from its surroundings and hands it over (`unseen`), so another fill can replace it; before the first render. */
+  | { readonly type: 'take-unseen'; readonly id: number }
+  | {
+      readonly type: 'adopt-fill';
+      readonly id: number;
+      /** The background `take-unseen` handed over, its unseen area filled another way: it replaces the median. */
+      readonly image: RgbaImage;
+    };
 
 export interface StackSummary {
   readonly width: number;
@@ -216,6 +224,14 @@ export type StackWorkerResponse =
       readonly type: 'rendered';
       readonly id: number;
       readonly image: RgbaImage;
+    }
+  | {
+      readonly type: 'unseen';
+      readonly id: number;
+      /** The median background, crop-sized, its unseen area filled from its surroundings. */
+      readonly image: RgbaImage;
+      /** Where no frame showed the scene: 255 there. */
+      readonly holes: GrayImage;
     }
   | WorkerFailure;
 

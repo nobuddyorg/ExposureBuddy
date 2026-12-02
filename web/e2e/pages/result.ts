@@ -40,6 +40,7 @@ interface Result {
     changeSettings(): Promise<void>;
     newPhotos(): Promise<void>;
     toggleCompare(): Promise<void>;
+    toggleInvented(): Promise<void>;
     toggleTrails(): Promise<void>;
     watchCanvasArrival(): Promise<void>;
   };
@@ -58,7 +59,10 @@ interface Result {
     background: Locator;
     canvas: Locator;
     effect: Locator;
+    fillError: Locator;
     grow: Locator;
+    invented: Locator;
+    inventedOverlay: Locator;
     skipped: Locator;
     blurred: Locator;
     status: Locator;
@@ -67,6 +71,7 @@ interface Result {
     strength: Locator;
     strengthHelp: Locator;
     trails: Locator;
+    unseen: Locator;
   };
 }
 
@@ -112,6 +117,9 @@ export function initResult(page: Page): Result {
     },
     canvas: page.getByTestId('result-canvas'),
     effect: page.getByTestId('effect-select'),
+    fillError: page.getByTestId('result-fill-error'),
+    invented: page.getByTestId('invented-toggle'),
+    inventedOverlay: page.getByTestId('invented-overlay'),
     skipped: page.getByTestId('result-skipped'),
     blurred: page.getByTestId('result-blurred'),
     status: page.getByTestId('export-status'),
@@ -127,6 +135,7 @@ export function initResult(page: Page): Result {
     strength: page.getByTestId('strength-slider'),
     strengthHelp: page.getByTestId('strength-slider-help'),
     trails: page.getByTestId('trails-toggle'),
+    unseen: page.getByTestId('result-unseen'),
   };
   // A large picture shows a preview first; the canvas is busy until the full-size picture of the change is drawn.
   const waitForFullSize = () =>
@@ -325,6 +334,9 @@ export function initResult(page: Page): Result {
     },
     toggleCompare: async () => {
       await locators.buttons.compare.click();
+    },
+    toggleInvented: async () => {
+      await locators.invented.click();
     },
     // Returns once the canvas shows the other look.
     toggleTrails: async () => {

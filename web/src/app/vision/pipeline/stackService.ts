@@ -58,6 +58,16 @@ export function createStackService(
           transferablesOf({ image }),
         );
       }
+      case 'take-unseen': {
+        const unseen = session.takeUnseen();
+        return served(
+          { type: 'unseen', id, ...unseen },
+          transferablesOf(unseen),
+        );
+      }
+      case 'adopt-fill':
+        session.adoptFill(request.image);
+        return served({ type: 'added', id });
       case 'render-reference': {
         const image = session.renderReference();
         return served(

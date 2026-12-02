@@ -18,7 +18,7 @@ OpenCV.js would have given ORB, `findHomography` and `warpPerspective` for free,
 
 Plain TypeScript over typed arrays keeps the whole pipeline in one language, debuggable in the browser and in Node, and, decisively, **testable the way the rest of the project is tested**: every kernel runs under Vitest on a synthetic image with a known answer, carries property tests where a property is easy to state, and sits on the mutation-testing list, none of which is possible for code inside a WASM blob. The cost is speed. Measured on a laptop, a twelve-frame burst at a working long edge of 1600 px aligns and stacks in a few seconds with the worker pool; a fifty-frame burst on a phone is tens of seconds. That is acceptable for an MVP, and the hard rule that `vision/` is pure keeps the door open: a kernel can be swapped for a WASM or GPU implementation behind the same function signature and the same tests when a measurement says it is worth it.
 
-**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; the `.wasm` is 28.7 MB, its `.mjs` loader beside it) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-2`) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
+**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; the `.wasm` is 28.7 MB, its `.mjs` loader beside it) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers; the inpainting model (`lama-inpaint.q8.onnx`, 55.8 MB, [below](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) only when someone opts in to the learned fill. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-3` since the inpainting model, #71) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
 
 Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and the 28.7 MB binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Wasm runs on one thread: GitHub Pages cannot send the headers threads need. A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/instances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. A mask under 0.2 % of the photo is reported as "nobody found" rather than rendered from what is probably noise. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
 
@@ -696,19 +696,98 @@ What the numbers say:
   single-photo service, which in the app live in their own worker (counted at
   256 MiB, `FINDER_BYTES`); the stack worker's arithmetic is unchanged.
 
-## Why what no photo showed is not filled by a learned model, yet
+## Why what no photo showed can be invented by a learned model, as an opt-in
 
 Where somebody stands in every frame, `Remove` fills the ground behind them from
 the colours around it (`effects/inpaint.ts`), which leaves a smooth patch on
 paving and facades. #71 asked whether a learned inpainting model, run on ONNX
 Runtime Web like the people model, fills those areas measurably better, as an
-opt-in whose invented areas the result names. It does not yet clear the bar the
-issue set: on the crowd-sized holes that make up the unseen area of a real burst
-its pixel error is the surround fill's, its weights have no licence statement of
-their own, and it takes about 20 s per pass on Wasm. Declined for now, with the
-numbers; the owner decisions that would unblock it are listed at the end.
+opt-in whose invented areas the result names. Measured first (below), it did not
+clear the bar on its own: on the crowd-sized holes that make up the unseen area
+of a real burst its pixel error is the surround fill's, its weights have no
+licence statement of their own, and it takes about 20 s per pass on Wasm. The
+owner then decided the three open questions, and the app ships it as a switch:
 
-**The candidates and their licences**, from the primary sources:
+- **The licence:** big-lama's weights are accepted as Apache-2.0 on the strength
+  of the repository that publishes them. They were trained on Places, whose
+  terms allow its images only for non-commercial research and education; the
+  app is free and open source.
+- **The gain:** a quarter less error and real texture on single people, at a tie
+  on crowds, justifies the model as an opt-in the user chooses, because it
+  invents content. The surround fill stays the default.
+- **The cost:** 55.8 MB more, downloaded only when the user first opts in, and
+  one to two and a half minutes per result on a desktop on Wasm, with WebGPU
+  used where the device has it.
+
+### The inpainting model: big-lama, 8-bit, and where it comes from
+
+- **What it is:** big-lama (Samsung AI, WACV 2022) as Carve's ONNX port
+  (`Carve/LaMa-ONNX`, `lama_fp32.onnx`), trained on Places. Inputs `image`
+  [1, 3, 512, 512], RGB from 0 to 1, and `mask` [1, 1, 512, 512], 1 on the hole;
+  output `output` [1, 3, 512, 512], RGB from 0 to 255, already the input outside
+  the hole. What lies under the mask is not read.
+- **Licences:** the code is Apache-2.0 (`advimman/lama`); the weights are
+  Apache-2.0 by the repository that publishes them (the owner's decision above);
+  Carve's port is Apache-2.0; `onnxruntime-web` is MIT.
+- **The file:** `web/public/ml/lama-inpaint.q8.onnx`, 55,806,662 bytes, SHA-256
+  `f729ac0d7f91ce04f05efc36f687966bb12c68469cb3ba37191edf66433228ce`, committed
+  whole under the same `check-added-large-files` exclude as the people model.
+- **The runtime:** the same `onnxruntime-web` 1.31.1 build and binary as the
+  people model, in a worker of its own (`fill.worker.ts`), so the 28.7 MB binary
+  is fetched once for both and the burst workers carry neither.
+- **How it was made:** `python -I scripts/quantize-lama-inpaint.py
+  lama_fp32.onnx public/ml`, which checks the port's SHA-256 and writes the same
+  bytes on every run ([below](#the-candidates-and-their-licences) for what it
+  quantizes and why).
+
+### How the app runs it, and why a switch before combining
+
+**Where it is offered.** The picker shows a switch, _Invent what no photo
+showed_, under the movers choice only while it is `Remove`; it is off by
+default and its help line names the download and the time. It is a setting of
+the run rather than a button on the result, because the fill then belongs to
+the run that needs it: the progress screen, its time left, Cancel, the wake
+lock and the warning before leaving cover it without a second long job on the
+result screen; the model is fetched only when the user opted in and the stack
+found an area no photo showed (a burst without one never downloads it); and
+_Change settings_ keeps the alignment and the movers, so turning the fill on or
+off afterwards costs a stack and the fill, not a new search.
+
+**What the run does.** After the stack, the stack worker fills the unseen area
+from its surroundings as before and, when the learned fill was asked for, hands
+that background and the hole mask over (`take-unseen`). A fill worker opens the
+model, the progress screen showing the bytes, then works through 512² crops of
+the area one after another, at about the Standard scale (a crop covers 512 px
+of a picture up to 1600 px on its long edge and proportionally more above), so
+each crop sees what the one before invented (`vision/effects/fillTiles.ts`,
+cells three quarters of a crop wide, crops without a hole skipped). Each crop's
+input is the background averaged onto the model's grid, with a sample masked
+where any pixel under it is still unfilled (`fillInput.ts`); the output is
+stretched back and blended only into the hole, feathered over three pixels from
+its edge so the seam does not show (`fillBlend.ts`, orchestrated by
+`pipeline/fillService.ts`). The stack worker takes the result as its background
+(`adopt-fill`), and every later render, slider and effect uses it.
+
+**What the result says.** The result names the invented share (_a learned model
+invented that part_) and offers a switch, _Show what was invented_, that tints
+the area in the accent colour with an outline over the picture. If the model
+cannot be fetched or run, the surround fill stays, the run still ends in a
+picture, and the result says why in an alert; only Cancel ends the run.
+
+**Measured in the app.** The e2e fixture (`burst-crowd`, four 480 × 360 frames
+at Low, 471 × 344 after the crop, 2.9 % unseen, one pass), headless Chromium
+without WebGPU on four shared cores: 15.5 s to fetch the model from the local
+server and open it, then 21.0 s for the pass and the render, about 50 s from
+_Combine_ to the result. The cathedral at Standard (858 × 1526, 8.7 % unseen)
+through `createFillService` in Node, on the same Wasm build and one thread:
+six passes, 147 s with the 14.7 s the session took to open. WebGPU and a phone
+are still unmeasured.
+
+### What was measured before the decision
+
+#### The candidates and their licences
+
+From the primary sources:
 
 - **MI-GAN** (Picsart AI Research, ICCV 2023), the 512 Places2 model: code MIT
   (the repository's `LICENSE`) and weights MIT (its `LICENSE-WEIGHTS`). The ONNX
@@ -824,19 +903,6 @@ What the numbers say:
   pass on a desktop's core, so one to two and a half minutes for this burst, at
   either size. A phone was not measured, and neither was WebGPU, which would
   change this most.
-
-**What would unblock it**, each the owner's call: accepting big-lama's weights
-as Apache-2.0 on the strength of the repository that publishes them, with
-Places as their training data; accepting texture and a quarter less error on
-single people, at an equal error on crowds, as the gain that justifies a fill
-that invents content; and accepting 55.8 MB more to download and one to two and
-a half minutes per result on a desktop on Wasm, or a measurement on WebGPU and
-on a phone first. With those, the 8-bit file is reproduced by
-`python -I scripts/quantize-lama-inpaint.py lama_fp32.onnx public/ml` from
-Carve's port, and the opt-in would run on a crop per tile of the unseen area at
-about the Standard scale, one after another so each sees the fill before it,
-behind `exposure/ml/` and a worker of its own, with the crop and the blend as
-kernels in `vision/effects/` and the invented share on the result screen.
 
 ## Why frames are resampled bicubically, sharp or soft by their noise
 

@@ -75,6 +75,7 @@ function realWorkers(): WorkerFactory {
     createAlignWorker: port,
     createStackWorker: port,
     createSingleWorker: port,
+    createFillWorker: port,
   };
 }
 

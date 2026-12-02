@@ -25,12 +25,17 @@ import type {
   SingleWorkerRequest,
   SingleWorkerResponse,
 } from '../../vision/pipeline/singleProtocol';
+import type {
+  FillRequest,
+  FillWorkerResponse,
+} from '../../vision/pipeline/fillProtocol';
+import { createFillService } from '../../vision/pipeline/fillService';
 import { createSingleService } from '../../vision/pipeline/singleService';
 import { createStackService } from '../../vision/pipeline/stackService';
 import { createStackSession } from '../../vision/pipeline/stackSession';
 import type { RgbaImage, Size } from '../../vision/types';
 import { createInstanceSegmenter } from '../ml/instanceSegmenter';
-import { openOnnxModel } from '../ml/onnxModel';
+import { openInpaintModel, openOnnxModel } from '../ml/onnxModel';
 import type { WorkerFactory, WorkerPort } from '../workerPort';
 
 // The burst benchmark's workers: the app's own services, run in this process on photos Chromium decoded beforehand.
@@ -226,5 +231,11 @@ export function inProcessWorkers(options: {
         }));
         return { ...served, response: { ...response, shadows } };
       }),
+    createFillWorker: () =>
+      inProcessPort((request, post) =>
+        createFillService(openInpaintModel, (message: FillWorkerResponse) =>
+          post(message),
+        )(request as unknown as FillRequest),
+      ),
   };
 }

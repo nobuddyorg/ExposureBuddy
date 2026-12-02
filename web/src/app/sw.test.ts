@@ -141,7 +141,11 @@ describe('isStaleCache', () => {
   });
 
   it('keeps the model cache across builds', () => {
-    expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(false);
+    expect(isStaleCache('exposurebuddy-ml-3', 'exposurebuddy-new')).toBe(false);
+  });
+
+  it('deletes the model cache from before the inpainting model: ml-2 held the people model alone', () => {
+    expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(true);
   });
 
   it("deletes the model cache of an earlier version of the model: ml-1 held MediaPipe's 17 MB", () => {

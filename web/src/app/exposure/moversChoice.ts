@@ -30,16 +30,24 @@ export const STANDING_BLUR: Readonly<Record<StandingPeople, number>> = {
   strong: 0.04,
 };
 
-/** The picker's choice: what to do, how hard the movers are searched for, and what becomes of those who stand about. */
+/** With Remove, what fills the ground no photo showed: its surroundings, or a learned model that invents it (the user's opt-in). */
+export type UnseenFillChoice = 'surround' | 'learned';
+
+/** The picker's choice: what to do, how hard the movers are searched for, what becomes of those who stand about, and what fills the unseen ground. */
 export interface MoversChoice {
   readonly mode: MoversMode;
   readonly detail: DetectionDetail;
   readonly standing: StandingPeople;
+  readonly fill: UnseenFillChoice;
 }
 
 /** What a burst is started with when it looks for movers: to remove them, or to blur them. */
 export type BurstMovers =
-  | { readonly look: 'remove'; readonly detail: DetectionDetail }
+  | {
+      readonly look: 'remove';
+      readonly detail: DetectionDetail;
+      readonly fill: UnseenFillChoice;
+    }
   | {
       readonly look: 'blur';
       readonly detail: DetectionDetail;
@@ -51,7 +59,7 @@ export type BurstMovers =
 export function moversOf(choice: MoversChoice): BurstMovers | undefined {
   const { mode, detail } = choice;
   if (mode === 'classic') return undefined;
-  if (mode === 'remove') return { look: mode, detail };
+  if (mode === 'remove') return { look: mode, detail, fill: choice.fill };
   return { look: mode, detail, standingBlur: STANDING_BLUR[choice.standing] };
 }
 
@@ -61,7 +69,12 @@ export interface BurstSettings {
 }
 
 export const DEFAULT_BURST_SETTINGS: BurstSettings = {
-  movers: { mode: 'classic', detail: 'fast', standing: 'keep' },
+  movers: {
+    mode: 'classic',
+    detail: 'fast',
+    standing: 'keep',
+    fill: 'surround',
+  },
 };
 
 /** How hard the single-photo mode looks for people until another detail is chosen. */

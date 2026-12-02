@@ -49,6 +49,10 @@ export interface StackSession {
   stackRows: (rows: RowRange, onProgress?: (fraction: number) => void) => void;
   /** Pixels of the rows stacked so far that every frame's mask hides, filled from their surroundings at the first render; 0 without masks. */
   unseenPixels: () => number;
+  /** Fills the unseen pixels from their surroundings now and hands over the background and where they are; once, before the first render. */
+  takeUnseen: () => UnseenArea;
+  /** Puts `image`, the background with its unseen pixels filled another way, in the median's place; after `takeUnseen`. */
+  adoptFill: (image: RgbaImage) => void;
   /** Brings `rows` of frame `index` in again, warped anew, with the exposure gain its first strip got. */
   addRows: (index: number, frame: AlignedFrame, rows: RowRange) => void;
   /** The composite for `params`, crop-sized; only after the rows are stacked. */
@@ -56,6 +60,12 @@ export interface StackSession {
   /** The reference frame, cropped like the composite; only after `crop()`. */
   renderReference: () => RgbaImage;
   dispose: () => void;
+}
+
+/** The median background, crop-sized, with what no frame showed filled from its surroundings, and where that is (255). */
+interface UnseenArea {
+  readonly image: RgbaImage;
+  readonly holes: GrayImage;
 }
 
 interface Kept {
@@ -109,23 +119,26 @@ export function createStackSession(): StackSession {
     ...[...frames.values()].map((kept) => kept.frame),
   ];
 
-  // Where no frame showed the scene the median is a smear of movers; the colours around the hole replace it, once.
-  const fillHoles = (): void => {
-    const current = requireCropped();
-    if (!current.holes) return;
-    const filled = fillHole(
-      toRgba(current.result.backgrounds.median),
-      current.holes,
-    );
+  const replaceMedian = (current: Cropped, median: RgbaImage): void => {
     const { backgrounds } = current.result;
     cropped = {
       ...current,
       holes: null,
       result: {
         ...current.result,
-        backgrounds: { ...backgrounds, median: bandedFromRgba(filled) },
+        backgrounds: { ...backgrounds, median: bandedFromRgba(median) },
       },
     };
+  };
+
+  // Where no frame showed the scene the median is a smear of movers; the colours around the hole replace it, once.
+  const fillHoles = (): UnseenArea | null => {
+    const current = requireCropped();
+    const { holes } = current;
+    if (!holes) return null;
+    const image = fillHole(toRgba(current.result.backgrounds.median), holes);
+    replaceMedian(current, image);
+    return { image, holes };
   };
 
   // Noise the stack left in the background and the long exposure is smoothed once, at the first render; a clean burst is left as stacked.
@@ -251,6 +264,20 @@ export function createStackSession(): StackSession {
     },
     unseenPixels() {
       return unseen;
+    },
+    takeUnseen() {
+      const area = fillHoles();
+      if (!area) throw new Error('There is no unseen area left to take.');
+      return area;
+    },
+    adoptFill(image) {
+      const current = requireCropped();
+      if (current.holes)
+        throw new Error('The unseen area must be taken before a fill.');
+      const { width, height } = current.rect;
+      if (image.width !== width || image.height !== height)
+        throw new Error('A fill must have the size of the crop.');
+      replaceMedian(current, image);
     },
     addRows(index, frame, rows) {
       const kept = frames.get(index);

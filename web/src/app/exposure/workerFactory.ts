@@ -18,4 +18,10 @@ export const browserWorkerFactory: WorkerFactory = {
         type: 'module',
       }),
     ),
+  createFillWorker: () =>
+    portFromWorker(
+      new Worker(new URL('../workers/fill.worker.ts', import.meta.url), {
+        type: 'module',
+      }),
+    ),
 };

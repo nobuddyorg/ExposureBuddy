@@ -1,5 +1,6 @@
 import * as ort from 'onnxruntime-web/webgpu';
 
+import type { OpenInpaintModel } from '../../vision/pipeline/fillService';
 import { combineProgress, fetchBytes } from './fetchBytes';
 import type { OpenModel } from './instanceSegmenter';
 
@@ -7,6 +8,8 @@ import type { OpenModel } from './instanceSegmenter';
 
 /** RF-DETR-Seg Small (Apache-2.0, 54 MB): 384² input, 100 queries, 91 COCO class slots, masks at 96². */
 const MODEL_FILE = 'rfdetr-seg-small.q8.onnx';
+/** big-lama, 8-bit weights (Apache-2.0, 55.8 MB): `image` 0–1 and `mask` 1 on the hole at 512², `output` 0–255. */
+const INPAINT_FILE = 'lama-inpaint.q8.onnx';
 /** The runtime binary of ORT's WebGPU build; its `.mjs` loader beside it is imported from the same folder. */
 const RUNTIME_FILE = 'ort-wasm-simd-threaded.asyncify.wasm';
 
@@ -40,18 +43,28 @@ function inputResolution(session: ort.InferenceSession): number {
   return Number(input.shape[2]);
 }
 
-/** The model and, the first time, the runtime, fetched side by side from the app's own folder with one progress, then opened. */
-export const openOnnxModel: OpenModel = async (assetBase, onProgress) => {
+/** `file` and, the first time, the runtime, fetched side by side from the app's own folder with one progress, then opened. */
+async function openSession(
+  assetBase: string,
+  file: string,
+  onProgress: (loaded: number, total: number) => void,
+): Promise<ort.InferenceSession> {
   const base = assetBase.replace(/\/$/, '');
   const progressOf = combineProgress(onProgress);
   const [model] = await Promise.all([
-    fetchBytes(`${base}/${MODEL_FILE}`, progressOf(0)),
+    fetchBytes(`${base}/${file}`, progressOf(0)),
     prepareRuntime(base, progressOf(1)),
   ]);
   const session = await ort.InferenceSession.create(model, SESSION_OPTIONS);
   // The runtime has started: its binary is no longer needed in memory.
   runtimeStarted = true;
   ort.env.wasm.wasmBinary = undefined;
+  return session;
+}
+
+/** The people model, opened. */
+export const openOnnxModel: OpenModel = async (assetBase, onProgress) => {
+  const session = await openSession(assetBase, MODEL_FILE, onProgress);
   const resolution = inputResolution(session);
   return {
     resolution,
@@ -71,6 +84,34 @@ export const openOnnxModel: OpenModel = async (assetBase, onProgress) => {
         return { labels, masks, maskSide };
       } finally {
         tensor.dispose();
+      }
+    },
+    release: () => session.release(),
+  };
+};
+
+/** The inpainting model, opened. */
+export const openInpaintModel: OpenInpaintModel = async (
+  assetBase,
+  onProgress,
+) => {
+  const session = await openSession(assetBase, INPAINT_FILE, onProgress);
+  const side = inputResolution(session);
+  return {
+    side,
+    run: async (image, mask) => {
+      const feeds = {
+        image: new ort.Tensor('float32', image, [1, 3, side, side]),
+        mask: new ort.Tensor('float32', mask, [1, 1, side, side]),
+      };
+      try {
+        const { output } = await session.run(feeds);
+        const filled = (await output.getData()) as Float32Array;
+        output.dispose();
+        return filled;
+      } finally {
+        feeds.image.dispose();
+        feeds.mask.dispose();
       }
     },
     release: () => session.release(),

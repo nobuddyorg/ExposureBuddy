@@ -30,6 +30,7 @@ export function fakeResult(
     totalCount: 6,
     trailedMovers: false,
     unseenShare: 0,
+    fill: { kind: 'surround' },
     opening: trailed
       ? { ...FAKE_OPENING, params: trailCompositeParams(FAKE_OPENING.params) }
       : FAKE_OPENING,
