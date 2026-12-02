@@ -18,11 +18,7 @@ import {
 import type { DetectionDetail } from '../effects/detectionDetail';
 import type { GrayImage, RgbaImage } from '../types';
 import type { SingleStage, SingleWorkerResponse } from './singleProtocol';
-import {
-  createSingleService,
-  MIN_PERSON_COVERAGE,
-  type SingleSteps,
-} from './singleService';
+import { createSingleService, type SingleSteps } from './singleService';
 
 const PERSON = { x: 20, y: 10, width: 10, height: 20 };
 const photo = withRect(solidImage(60, 40, [90, 90, 90]), PERSON, [250, 0, 0]);
@@ -154,44 +150,30 @@ describe('createSingleService', () => {
     ).rejects.toThrow('No photo with people has been prepared.');
   });
 
-  it('takes a speck of mask for noise, not for a person', async () => {
+  it('takes the smallest person the segmenter keeps for a person, with no floor on how much of the photo they cover', async () => {
+    // One pixel of 2400: the segmenter has weighed each instance by its own score already.
     const speck = rectMask(60, 40, { x: 0, y: 0, width: 1, height: 1 });
-    expect(MIN_PERSON_COVERAGE).toBeGreaterThan(1 / (60 * 40));
     const { service } = setup(speck);
-    expect((await service(PREPARE)).response).toMatchObject({ found: false });
-  });
-
-  it('takes a mask of exactly the minimum coverage for a person', async () => {
-    // 60 × 40 = 2400 pixels; 0.2 % of them is 4.8, so 5 pixels are just over and 4 just under.
-    const over = setup(rectMask(60, 40, { x: 10, y: 10, width: 5, height: 1 }));
-    expect((await over.service(PREPARE)).response).toMatchObject({
+    expect((await service(PREPARE)).response).toMatchObject({
       found: true,
-    });
-    const under = setup(
-      rectMask(60, 40, { x: 10, y: 10, width: 4, height: 1 }),
-    );
-    expect((await under.service(PREPARE)).response).toMatchObject({
-      found: false,
+      people: foundIn(speck),
     });
   });
 
-  it('takes a mask of exactly the minimum share of the photo for a person', async () => {
-    // 100 × 50 = 5000 pixels, and 0.2 % of them is exactly 10.
-    const small = solidImage(100, 50, [90, 90, 90]);
-    const run = (width: number) =>
-      createSingleService(
-        {
-          decode: async () => small,
-          segmentPeople: async () =>
-            foundIn(rectMask(100, 50, { x: 0, y: 0, width, height: 1 })),
-          decodeAt: async () => small,
-          segmentMovers: async () => [],
-        },
-        () => {},
-      )(PREPARE);
-    expect(MIN_PERSON_COVERAGE * 5000).toBeCloseTo(10, 9);
-    expect((await run(10)).response).toMatchObject({ found: true });
-    expect((await run(9)).response).toMatchObject({ found: false });
+  it('finds nobody when the segmenter keeps no instance at all', async () => {
+    const service = createSingleService(
+      {
+        decode: async () => photo,
+        segmentPeople: async () => ({ width: 60, height: 40, instances: [] }),
+        decodeAt: async () => photo,
+        segmentMovers: async () => [],
+      },
+      () => {},
+    );
+    expect((await service(PREPARE)).response).toMatchObject({
+      found: false,
+      people: { width: 60, height: 40, instances: [] },
+    });
   });
 
   it('forgets an earlier photo when a new one finds nobody', async () => {

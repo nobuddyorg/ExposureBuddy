@@ -34,12 +34,18 @@ export type OpenModel = (
 ) => Promise<SegmentationModel>;
 
 /** RF-DETR-Seg keeps COCO's category ids as its class slots: 1 is a person. */
-const PEOPLE: InstanceChoice = { classes: [1], minimumProbability: 0.3 };
+const PEOPLE: InstanceChoice = {
+  classes: [1],
+  minimumProbability: 0.3,
+  // The model is less sure of what it sees small: under 512 of its 384² input pixels, a person counts from 0.25.
+  small: { share: 512 / 384 ** 2, minimumProbability: 0.25 },
+};
 /** What can leave the scene between two shots: people, vehicles (bicycle to boat, no truck) and animals; a parked car stays. */
 const MOVERS: InstanceChoice = {
   classes: [1, 2, 3, 4, 5, 6, 7, 9, 16, 17, 18, 19, 20, 21],
-  // Lower than for people: the burst's motion confirms or drops the unsure ones (movingInstances.ts).
+  // Lower than for people, at any size: the burst's motion confirms or drops the unsure ones (movingInstances.ts).
   minimumProbability: SEARCH_FLOOR,
+  small: { share: 0, minimumProbability: SEARCH_FLOOR },
 };
 
 type OnProgress = Parameters<SingleSteps['segmentPeople']>[1]['onProgress'];
