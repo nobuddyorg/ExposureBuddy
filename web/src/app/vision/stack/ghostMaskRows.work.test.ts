@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { boxBlurInPlace } from './boxBlur';
-import { GHOSTS_EVERYWHERE, maskRows, presetMask } from './ghostMask';
+import { GHOSTS_EVERYWHERE, presetMask } from './ghostMask';
+import { maskRows } from './ghostMaskRows';
 
 vi.mock('./boxBlur', async (importOriginal) => {
   const original = await importOriginal<typeof import('./boxBlur')>();

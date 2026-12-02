@@ -1,6 +1,6 @@
 import type { AlignService } from './alignService';
 import type { Served, WorkerRequest, WorkerResponse } from './protocol';
-import { unexpectedRequest } from './protocol';
+import { unexpectedRequest } from './unexpectedRequest';
 import type { StackService } from './stackService';
 
 export type ExposureService = (

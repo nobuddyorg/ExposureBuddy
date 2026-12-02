@@ -1,4 +1,4 @@
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 import type { WorkingSizing } from '../vision/pipeline/protocol';
 import type { Placement } from '../vision/warp/warp';
 import type { FrameReport, GrayImage } from '../vision/types';

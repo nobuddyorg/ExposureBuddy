@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { DETECTION_DETAILS, detectionRegions, planTiles } from './tiles';
+import { detectionRegions, planTiles } from './tiles';
+import { DETECTION_DETAILS } from './detectionDetail';
 
 const startsOf = (
   tiles: readonly { x: number; y: number }[],

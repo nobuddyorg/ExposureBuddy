@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  NO_OVERLAP_MESSAGE,
-  transferablesOf,
-  unexpectedRequest,
-} from './protocol';
+import { NO_OVERLAP_MESSAGE, transferablesOf } from './protocol';
 
 describe('transferablesOf', () => {
   it('collects every typed array buffer in nested objects and arrays', () => {
@@ -56,20 +52,6 @@ describe('transferablesOf', () => {
       nested: { nothing: null, image },
     };
     expect(transferablesOf(message)).toEqual([image.data.buffer]);
-  });
-});
-
-describe('unexpectedRequest', () => {
-  it('names the handler and the type it got', () => {
-    expect(unexpectedRequest('align service', { type: 'bogus' }).message).toBe(
-      'The align service got a request it does not know: bogus.',
-    );
-  });
-
-  it('copes with a request that is not even an object', () => {
-    expect(unexpectedRequest('worker', null).message).toBe(
-      'The worker got a request it does not know: undefined.',
-    );
   });
 });
 

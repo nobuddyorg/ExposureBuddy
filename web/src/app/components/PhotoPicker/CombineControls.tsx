@@ -26,7 +26,7 @@ import {
   type OutputQuality,
 } from '../../vision/pipeline/budget';
 import { defaultBurstQuality } from '../../vision/pipeline/outputSize';
-import type { DetectionDetail } from '../../vision/effects/tiles';
+import type { DetectionDetail } from '../../vision/effects/detectionDetail';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
 import { fieldClasses, labelClasses } from '../ui/fieldClasses';

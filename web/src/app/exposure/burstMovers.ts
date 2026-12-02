@@ -1,4 +1,4 @@
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
   MoversSearch,
@@ -6,9 +6,16 @@ import type {
   SingleWorkerResponse,
 } from '../vision/pipeline/singleProtocol';
 import type { TrailSettings } from '../vision/pipeline/trail';
-import { maskUnion } from '../vision/effects/mask';
+import { maskUnion } from '../vision/effects/maskUnion';
 import type { GrayImage, Homography, Size } from '../vision/types';
-import type { FoundMovers } from './keptWork';
+import {
+  fitsKept,
+  moversBytes,
+  type FoundMovers,
+  type KeptAlignment,
+  type KeptMovers,
+  type KeptWork,
+} from './keptWork';
 import { request, type WorkerFactory, type WorkerPort } from './workerPort';
 
 /** How the movers of a burst are looked for and drawn. */
@@ -26,7 +33,7 @@ export interface MoversOptions {
 }
 
 /** What the movers step needs from the run it is part of. */
-export interface MoversStep {
+interface MoversStep {
   readonly workers: WorkerFactory;
   readonly stack: WorkerPort;
   readonly signal?: AbortSignal;
@@ -39,13 +46,13 @@ export interface MoversStep {
 }
 
 /** One photo that goes into the stack, with the transform that puts it onto the reference (the identity for the reference itself). */
-export interface StackedPhoto {
+interface StackedPhoto {
   readonly key: number | 'reference';
   readonly file: Blob;
   readonly homography: Homography;
 }
 
-export interface MoversOutcome {
+interface MoversOutcome {
   /** One mask of each kind per photo, in the order of the photos. */
   readonly found: FoundMovers;
   readonly trail?: MoversTrail;
@@ -142,7 +149,7 @@ interface MoversRun {
 }
 
 /** Finds the movers in every photo, or takes the masks an earlier search found, draws the trails, and gives the stack worker every mask. */
-export async function settleMovers(
+async function settleMovers(
   step: MoversStep,
   run: MoversRun,
 ): Promise<MoversOutcome> {
@@ -250,4 +257,51 @@ function trailAgain(
     );
     return { found, trail: answer.trail };
   });
+}
+
+/** The reference's own transform; a function so every item gets an array of its own. */
+const IDENTITY = (): Homography => Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1);
+
+/** What finding a burst's movers needs from the run beyond the movers step: its photos, its budget, and what an earlier run found. */
+export interface BurstMoversRun extends MoversStep {
+  readonly files: readonly Blob[];
+  readonly reference: number;
+  readonly budgetBytes: number;
+  /** The movers an earlier run found, when they still hold for this one. */
+  readonly kept?: KeptMovers;
+  /** Gets the movers this run found, with the alignment they belong to, while they fit. */
+  readonly onKeep?: (work: KeptWork) => void;
+}
+
+/** Finds the movers in every stacked photo, or takes over those an earlier run found, and keeps what is new while it fits. */
+export async function findBurstMovers(
+  run: BurstMoversRun,
+  burst: {
+    readonly options: MoversOptions;
+    readonly working: Size;
+    readonly alignment: KeptAlignment;
+  },
+): Promise<MoversTrail | undefined> {
+  const { files, reference, kept } = run;
+  const { options, working, alignment } = burst;
+  const photos: StackedPhoto[] = [
+    { key: 'reference', file: files[reference], homography: IDENTITY() },
+    ...[...alignment.placements].map(([key, { homography }]) => ({
+      key,
+      file: files[key],
+      homography,
+    })),
+  ];
+  const settled = await settleMovers(run, {
+    photos,
+    working,
+    options,
+    ...(kept && { found: kept }),
+  });
+  if (!kept && fitsKept(moversBytes(settled.found), run.budgetBytes))
+    run.onKeep?.({
+      alignment,
+      movers: { ...settled.found, detail: options.detail },
+    });
+  return settled.trail;
 }

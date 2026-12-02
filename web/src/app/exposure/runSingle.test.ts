@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SINGLE_PARAMS } from '../vision/effects/effectParams';
-import type { FoundInstances } from '../vision/effects/instances';
+import type { FoundInstances } from '../vision/effects/instanceMask';
 import { NO_EDIT } from '../vision/effects/peopleEdit';
 import type { SingleWorkerResponse } from '../vision/pipeline/singleProtocol';
 import {

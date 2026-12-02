@@ -1,7 +1,7 @@
 import type { SingleParams } from '../effects/effectParams';
-import type { FoundInstances } from '../effects/instances';
+import type { FoundInstances } from '../effects/instanceMask';
 import type { SmearSum } from '../effects/smear';
-import type { DetectionDetail } from '../effects/tiles';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import type { TrailSettings } from './trail';
 

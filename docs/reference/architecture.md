@@ -23,7 +23,7 @@ web/src/app/
   useLeaveWarning.ts   asks to confirm leaving while a run or an unsaved result would be lost
   components/      React only: AppShell (chrome around every page), Header, Help,
                    PhotoPicker, Progress, Result (with Paint/, the ghost brush), PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
-  exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
+  exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment, burstMovers and burstStack (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    useInferenceBackend (WebGPU or Wasm, for how many workers search a burst's movers),
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
@@ -33,23 +33,27 @@ web/src/app/
                    with the app's services in one Node process (inProcessWorkers); people reads the labels and scores the masks the
                    app found; the measures' tables
   vision/          pure TypeScript over typed arrays -- no React, no Next, no DOM (enforced)
-    image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness, the round brush (brush.ts)
+    image/         gray conversion, resize (and fitWithin, a size fitted within a long edge), box blur, integral image, RGB images in
+                   row bands, sharpness, the round brush (brush.ts)
     features/      FAST corners, intensity-centroid orientation, rBRIEF descriptors, ORB front door
     matching/      Hamming distance, ratio + cross-check matching
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
-    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur; the background
+    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
+                   paints; ghostMaskRows: feathered and stretched over the rows at a render), in-place blur; the background
                    that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
-    effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
-                   (instances: one per instance with its score, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
-                   the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
-                   displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances) and the shadows they cast (moverShadows), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    effects/       the single-photo mode's kernels: how hard to look (detectionDetail), the detection's regions (tiles), input tensor
+                   (detectionInput) and instance masks (instanceMask: one instance cut to its bounds, and whether a pixel is on it;
+                   instances: found with their scores, merged across passes, in reading order; over shared bilinear taps), the user's
+                   corrections to them (peopleEdit) and the mask they give (editedMask), person mask, grown (dilateMask) and added up
+                   (maskUnion), premultiplied layers, hole fill, line blur, noise, displacement, render
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances) and the shadows they cast (moverShadows), worker message protocol (and unexpectedRequest, a handler's error for a message it does not know), pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
+    containsPoint.ts   whether a point lies on a rectangle, its left and top edges included
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
   exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
@@ -72,6 +76,11 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
 - The worker entry point imports only `vision/` and the three browser-bound
   glue files it needs: `exposure/decode.ts`, `exposure/workerScope.ts` and
   `exposure/workerServe.ts`. No React, no UI, no coordinator.
+- `components/` takes values from `vision/` only from the modules that hold
+  what the main thread runs and nothing a worker alone runs (the list is in
+  `.dependency-cruiser.mjs`); a type import goes anywhere. The bundler ships a
+  module whole, so one value from a kernel module would bring every kernel in
+  it to the page.
 - `i18n/` imports nothing from `vision/` or `components/`.
 - The single-photo worker may also import `exposure/ml/`; `onnxruntime-web` is imported in `exposure/ml/onnxModel.ts` and nowhere else.
 - `e2e/` and `scripts/` never import `src/app/`; `src/app/` never imports them.
@@ -219,7 +228,7 @@ when the finger lifts the new mask goes out with the other params in the next
 travels whole with every render (copied, not moved, since the screen keeps it
 for Undo), so the stack worker holds it only while it renders and a render can
 never pair the look of one change with the mask of another. The worker feathers
-it (`featherMask`: three passes of a one-cell box blur, clamped to 0–1) and
+it (`featherMask`, `vision/stack/ghostMaskRows.ts`: three passes of a one-cell box blur, clamped to 0–1) and
 `composite` stretches it bilinearly between cell centres over each row
 (`maskRows`); a mask of one value everywhere skips both and fills the rows. Between equal cells the weight is that cell's exactly, so where
 the mask is 1 the output is the unmasked composite to the bit and where it is 0
@@ -348,7 +357,7 @@ weights are served from) makes an align worker read `ml/xfeat-core.bin`, decode
 the reference at the working size and keep its XFeat keypoints; `align-learned`
 then answers like `align` for one frame, with `aligned` (kernel included),
 `skipped` or `unreadable`. The coordinator (`retryWithLearning` in
-`runPipeline.ts`) sends them, to the first align worker only, for every frame the
+`burstAlignment.ts`) sends them, to the first align worker only, for every frame the
 corner-based pass skipped, before the blurred frames are dropped. The worker
 script calls `allowOnlyOwnOrigin` because it now fetches. The network is
 `vision/features/xfeat/` (`net.ts` the forward pass, `keypoints.ts` the
@@ -513,7 +522,7 @@ The corrections are a `PeopleEdit` (`vision/effects/peopleEdit.ts`): the indices
 left out and the painted grid. They are part of the render params
 (`SingleParams.people`), so they travel with every `single-render`, as the ghost
 mask does, and never pair with the look of another change. A worker whose stage
-was built for another edit (`sameEdit`) rebuilds its mask: the instances left in,
+was built for another edit (`sameEdit`, `vision/effects/editedMask.ts`) rebuilds its mask: the instances left in,
 added up at the detection size, the painted cells stretched over them by their
 nearest cell (`editedMask`), then stretched bilinearly onto its own size, as the
 first mask was; every scene it kept is dropped and the one asked for is built.

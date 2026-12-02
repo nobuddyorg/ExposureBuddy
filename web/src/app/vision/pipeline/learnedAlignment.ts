@@ -2,7 +2,8 @@ import { mutualMatches } from '../features/xfeat/keypoints';
 import type { XFeatKeypoints } from '../features/xfeat/keypoints';
 import { ransacHomography } from '../geometry/ransac';
 import { rgbaToGray } from '../image/gray';
-import { fitWithin, resizeGray } from '../image/resize';
+import { resizeGray } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import type { GrayImage, RgbaImage, Size } from '../types';
 import { chooseSquares, type ReferenceSquares } from '../warp/meshSquares';
 import {

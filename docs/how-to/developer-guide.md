@@ -114,8 +114,16 @@ map to, so its "lines" would be a few dozen minified ones. CI's
 `page.coverage` sees the page, not its workers, yet the bundler ships a module
 whole: a component that imports one function of a `vision/` module brings
 every kernel in it into the page bundle, where the report counts them as
-never run. Import what the page needs from a module the workers' kernels do
-not share, or expect the functions figure to drop.
+never run. So what the main thread runs from `vision/` lives in small modules
+that hold nothing a worker alone runs (`effects/peopleEdit.ts` beside
+`effects/editedMask.ts`, `effects/instanceMask.ts` beside
+`effects/instances.ts`, `stack/ghostMask.ts` beside `stack/ghostMaskRows.ts`,
+`image/fitWithin.ts` beside `image/resize.ts`, among others), and the kernels
+import from them. dependency-cruiser's `components-take-no-worker-kernels`
+lists the modules a component may take a value from (a type import goes
+anywhere); the coordinator in `exposure/` runs on the page too, so the same
+holds for what it imports. A new value the page needs goes into such a module,
+or the functions figure drops.
 
 ```bash
 E2E_COVERAGE_SOURCEMAPS=true npm run build

@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { fitWithin } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import {
   DEFAULT_BUDGET_BYTES,
   MAX_WORKING_PIXELS,

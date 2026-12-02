@@ -6,8 +6,9 @@ import {
   solidImage,
   withRect,
 } from '../effects/effects.test-support';
-import type { FoundInstances } from '../effects/instances';
-import { dilateMask, resizeMask } from '../effects/mask';
+import type { FoundInstances } from '../effects/instanceMask';
+import { resizeMask } from '../effects/mask';
+import { dilateMask } from '../effects/dilateMask';
 import {
   NO_EDIT,
   PAINTED_IN,

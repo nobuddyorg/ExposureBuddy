@@ -6,8 +6,8 @@ import {
   solidImage,
   withRect,
 } from '../effects/effects.test-support';
-import type { DetectionDetail } from '../effects/tiles';
-import type { FoundInstances } from '../effects/instances';
+import type { DetectionDetail } from '../effects/detectionDetail';
+import type { FoundInstances } from '../effects/instanceMask';
 import type { Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import type {

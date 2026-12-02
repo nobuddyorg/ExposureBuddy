@@ -1,12 +1,6 @@
 import { indices } from '../indices';
 import type { Rect, Size } from '../types';
-
-/** How hard the people are looked for: `thorough` also reads the photo in tiles at the model's own size, to find people far away. */
-export type DetectionDetail = 'fast' | 'thorough';
-export const DETECTION_DETAILS: readonly DetectionDetail[] = [
-  'fast',
-  'thorough',
-];
+import type { DetectionDetail } from './detectionDetail';
 
 /** Neighbouring tiles share this share of their side, so a person cut by one tile's edge is whole in the next. */
 const TILE_OVERLAP = 0.25;

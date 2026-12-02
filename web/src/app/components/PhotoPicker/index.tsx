@@ -11,7 +11,7 @@ import {
 import type { SizePreference } from '../../exposure/sizePreference';
 import type { ReferenceSize } from '../../exposure/useReferenceSize';
 import { useI18n } from '../../i18n/useI18n';
-import type { DetectionDetail } from '../../vision/effects/tiles';
+import type { DetectionDetail } from '../../vision/effects/detectionDetail';
 import type { BurstSettings, MoversChoice } from '../../exposure/moversChoice';
 import type { OutputQuality } from '../../vision/pipeline/budget';
 import { buttonClasses } from '../ui/buttonClasses';

@@ -1,7 +1,7 @@
 import { identityHomography, scaleHomography } from '../geometry/homography';
-import { dilateMask } from '../effects/mask';
-import type { FoundInstances } from '../effects/instances';
-import type { DetectionDetail } from '../effects/tiles';
+import { dilateMask } from '../effects/dilateMask';
+import type { FoundInstances } from '../effects/instanceMask';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import { emptySmearSum } from '../effects/smear';
 import { toRgba } from '../image/banded';
 import { warpRgba } from '../warp/warp';

@@ -4,7 +4,8 @@ import { ransacHomography } from '../geometry/ransac';
 import { boxBlurGray } from '../image/blur';
 import { rgbaToGray } from '../image/gray';
 import { denoiseRadius, noiseLevel } from '../image/noiseLevel';
-import { fitWithin, resizeGray } from '../image/resize';
+import { resizeGray } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import { sharpness } from '../image/sharpness';
 import { matchDescriptors } from '../matching/hamming';
 import type {

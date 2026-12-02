@@ -8,20 +8,6 @@ interface PixelSource {
   readonly data: PixelBuffer;
 }
 
-/** Returns the largest size with `size`'s aspect whose long edge is at most `maxLongEdge`; never upscales, so `scale` ≤ 1. */
-export function fitWithin(
-  size: Size,
-  maxLongEdge: number,
-): Size & { scale: number } {
-  const longEdge = Math.max(size.width, size.height);
-  const scale = Math.min(1, maxLongEdge / longEdge);
-  return {
-    width: Math.max(1, Math.round(size.width * scale)),
-    height: Math.max(1, Math.round(size.height * scale)),
-    scale,
-  };
-}
-
 /** Returns `image` resampled to `target`: area-averaged when no edge grows (an exact copy at equal size), bilinear otherwise. */
 export function resizeRgba(image: RgbaImage, target: Size): RgbaImage {
   const data = new Uint8ClampedArray(target.width * target.height * 4);

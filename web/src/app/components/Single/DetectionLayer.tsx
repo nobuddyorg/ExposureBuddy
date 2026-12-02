@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 
-import type { FoundInstances } from '../../vision/effects/instances';
+import type { FoundInstances } from '../../vision/effects/instanceMask';
 import { instancesAt } from '../../vision/effects/peopleEdit';
 import { toCell } from '../Result/Paint/brushModel';
 import { detectionPixels } from './peopleOverlay';

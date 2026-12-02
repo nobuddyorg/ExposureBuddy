@@ -1,4 +1,4 @@
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 
 /** What happens to what moves between the shots: the classic ghosts, left out of the picture with its shadows, or its movement drawn as a blur along its path. */
 export type MoversMode = 'classic' | 'remove' | 'blur';

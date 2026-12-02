@@ -14,49 +14,6 @@ export function maskCoverage(mask: GrayImage): number {
   return inside / mask.data.length;
 }
 
-/** Both masks at once, of one size: 255 where either is 128 or more, else 0. */
-export function maskUnion(first: GrayImage, second: GrayImage): GrayImage {
-  return {
-    width: first.width,
-    height: first.height,
-    data: first.data.map((value, pixel) =>
-      value >= HALF || second.data[pixel] >= HALF ? 255 : 0,
-    ),
-  };
-}
-
-/** Grows every set area by `radius` pixels (a square structuring element), as two separable maximum passes. */
-export function dilateMask(mask: GrayImage, radius: number): GrayImage {
-  const { width, height } = mask;
-  const alongRows = new Uint8Array(mask.data.length);
-  for (const y of indices(height)) {
-    for (const x of indices(width)) {
-      let largest = 0;
-      for (
-        let k = Math.max(0, x - radius);
-        k <= Math.min(width - 1, x + radius);
-        k += 1
-      )
-        largest = Math.max(largest, mask.data[y * width + k]);
-      alongRows[y * width + x] = largest;
-    }
-  }
-  const grown = new Uint8Array(mask.data.length);
-  for (const x of indices(width)) {
-    for (const y of indices(height)) {
-      let largest = 0;
-      for (
-        let k = Math.max(0, y - radius);
-        k <= Math.min(height - 1, y + radius);
-        k += 1
-      )
-        largest = Math.max(largest, alongRows[k * width + x]);
-      grown[y * width + x] = largest;
-    }
-  }
-  return { width, height, data: grown };
-}
-
 /** `mask` stretched to `size` with bilinear interpolation, so a coarse mask gets soft edges at the size it is used at. */
 export function resizeMask(mask: GrayImage, size: Size): GrayImage {
   const data = new Uint8Array(size.width * size.height);

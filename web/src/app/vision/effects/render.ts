@@ -1,4 +1,5 @@
-import { dilateMask, featherMask, growRect, maskBounds } from './mask';
+import { featherMask, growRect, maskBounds } from './mask';
+import { dilateMask } from './dilateMask';
 import { blurAlongLine } from './lineBlur';
 import { displaceLayer } from './displace';
 import { composeOver, liftLayer, mixByMask, type Layer } from './layer';

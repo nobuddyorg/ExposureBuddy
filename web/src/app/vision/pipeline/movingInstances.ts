@@ -1,4 +1,4 @@
-import type { FoundInstances } from '../effects/instances';
+import type { FoundInstances } from '../effects/instanceMask';
 import { placedPixels } from '../effects/warpMask';
 import type { GrayImage, Homography } from '../types';
 import { MIN_JUDGED_AREA, STATIC_LEVEL } from './staticMovers';

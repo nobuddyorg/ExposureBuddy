@@ -1,8 +1,8 @@
 import type {
   FoundInstances,
   InstanceMask,
-} from '../../vision/effects/instances';
-import { dilateMask } from '../../vision/effects/mask';
+} from '../../vision/effects/instanceMask';
+import { dilateMask } from '../../vision/effects/dilateMask';
 import { PAINTED_IN, PAINTED_OUT } from '../../vision/effects/peopleEdit';
 import { indices } from '../../vision/indices';
 import type { GrayImage } from '../../vision/types';

@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { xfeatDetector } from '../../vision/features/xfeat/detect';
 import { parseXFeatWeights } from '../../vision/features/xfeat/net';
-import { fitWithin, resizeRgba } from '../../vision/image/resize';
+import { resizeRgba } from '../../vision/image/resize';
+import { fitWithin } from '../../vision/image/fitWithin';
 import { createAlignService } from '../../vision/pipeline/alignService';
 import {
   chooseWorkingSize,

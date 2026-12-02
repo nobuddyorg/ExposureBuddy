@@ -3,7 +3,8 @@ import type {
   StackWorkerRequest,
   StackWorkerResponse,
 } from './protocol';
-import { transferablesOf, unexpectedRequest } from './protocol';
+import { transferablesOf } from './protocol';
+import { unexpectedRequest } from './unexpectedRequest';
 import type { StackSession } from './stackSession';
 
 export type StackService = (

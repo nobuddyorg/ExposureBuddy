@@ -2,8 +2,8 @@ import {
   DEFAULT_SINGLE_PARAMS,
   type SingleParams,
 } from '../vision/effects/effectParams';
-import type { FoundInstances } from '../vision/effects/instances';
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { FoundInstances } from '../vision/effects/instanceMask';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 import { wantsPreview } from '../vision/pipeline/preview';
 import { transferablesOf } from '../vision/pipeline/protocol';
 import type {

@@ -1,17 +1,13 @@
 import {
   DEFAULT_BUDGET_BYTES,
   qualityLongEdge,
-  stripRanges,
   type OutputQuality,
 } from '../vision/pipeline/budget';
 import {
   defaultCompositeParams,
   openingCompositeParams,
 } from '../vision/stack/compositeParams';
-import type { MoversTrail } from '../vision/pipeline/singleProtocol';
 import type {
-  AlignWorkerResponse,
-  StackProgress,
   StackWorkerResponse,
   WorkingSizing,
 } from '../vision/pipeline/protocol';
@@ -19,32 +15,22 @@ import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
   CompositeParams,
   FrameReport,
-  Homography,
   RgbaImage,
-  RowRange,
   Size,
 } from '../vision/types';
 import {
   alignBurst,
-  onPool,
+  decodeReference,
   placeKept,
-  warpAgain,
   type AlignmentRun,
 } from './burstAlignment';
-import {
-  settleMovers,
-  type MoversOptions,
-  type StackedPhoto,
-} from './burstMovers';
+import { findBurstMovers, type MoversOptions } from './burstMovers';
+import { stackBurst } from './burstStack';
 import { PipelineError, toPipelineFailure } from './failure';
 import {
-  fitsKept,
-  moversBytes,
   reusableFor,
   reusedSteps,
-  type KeptAlignment,
   type KeptWork,
-  type Placement,
   type ReusedStep,
 } from './keptWork';
 import { request, type WorkerFactory, type WorkerPort } from './workerPort';
@@ -118,16 +104,7 @@ export interface ExposureResult {
   dispose(): void;
 }
 
-type ReferenceDecoded = Extract<
-  AlignWorkerResponse,
-  { type: 'reference-decoded' }
->;
-type Cropped = Extract<StackWorkerResponse, { type: 'cropped' }>;
-type Stacked = Extract<StackWorkerResponse, { type: 'stacked' }>;
 type Rendered = Extract<StackWorkerResponse, { type: 'rendered' }>;
-
-/** The reference's own transform; a function so every item gets an array of its own. */
-const IDENTITY = (): Homography => Float64Array.of(1, 0, 0, 0, 1, 0, 0, 0, 1);
 
 function pendingReport(index: number): FrameReport {
   return { index, status: 'pending', matches: 0, inliers: 0 };
@@ -186,28 +163,6 @@ export async function runPipeline(
   };
   signal?.addEventListener('abort', terminateAll);
 
-  const decodeReference = async (index: number): Promise<ReferenceDecoded> => {
-    const response = await request<AlignWorkerResponse>(
-      aligners[0],
-      {
-        type: 'decode-reference',
-        id: nextId(),
-        file: files[index],
-        sizing,
-      },
-      { signal },
-    );
-    if (response.type === 'unreadable') {
-      throw new PipelineError({ kind: 'decode_failed', name: names[index] });
-    }
-    if (response.type !== 'reference-decoded') {
-      throw new Error(
-        `Unexpected ${response.type} while decoding the reference.`,
-      );
-    }
-    return response;
-  };
-
   const alignment: AlignmentRun = {
     files,
     names,
@@ -220,61 +175,9 @@ export async function runPipeline(
     emit,
   };
 
-  // A strip after the first: every stacked frame is decoded and warped again, only those rows, and handed to the stack worker.
-  const warpStrip = (
-    placements: ReadonlyMap<number, Placement>,
-    target: Size,
-    rows: RowRange,
-    onDone: () => void,
-  ) =>
-    onPool(aligners, [...placements], async (port, [index, placement]) => {
-      const frame = await warpAgain(alignment, port, {
-        index,
-        placement,
-        target,
-        rows,
-      });
-      await request(
-        stack,
-        { type: 'add-rows', id: nextId(), index, frame, rows },
-        { transfer: transferablesOf(frame), signal },
-      );
-      onDone();
-    });
-
-  // Finds the movers in every stacked photo, or takes over those an earlier run found, and keeps what is new while it fits.
-  const moversOf = async (
-    movers: MoversOptions,
-    { working, alignment }: { working: Size; alignment: KeptAlignment },
-  ): Promise<MoversTrail | undefined> => {
-    const photos: StackedPhoto[] = [
-      { key: 'reference', file: files[reference], homography: IDENTITY() },
-      ...[...alignment.placements].map(([key, { homography }]) => ({
-        key,
-        file: files[key],
-        homography,
-      })),
-    ];
-    const settled = await settleMovers(
-      { workers, stack, signal, nextId, emit },
-      {
-        photos,
-        working,
-        options: movers,
-        ...(reusable.movers && { found: reusable.movers }),
-      },
-    );
-    if (!reusable.movers && fitsKept(moversBytes(settled.found), budgetBytes))
-      input.onKeep?.({
-        alignment,
-        movers: { ...settled.found, detail: movers.detail },
-      });
-    return settled.trail;
-  };
-
   try {
     emit('reference', 0, 1);
-    const decoded = await decodeReference(reference);
+    const decoded = await decodeReference(alignment, sizing);
     const working: Size = {
       width: decoded.image.width,
       height: decoded.image.height,
@@ -333,41 +236,26 @@ export async function runPipeline(
 
     const trail =
       options.movers &&
-      (await moversOf(options.movers, { working, alignment: kept }));
-
-    const summary = await request<Cropped>(
-      stack,
-      { type: 'crop', id: nextId() },
-      { signal },
-    );
-    const strips = stripRanges(summary.rect, decoded.stripRows);
-    // Progress in units: stacking each strip is one, and so is warping one frame again for each strip after the first.
-    const units = strips.length * (1 + placements.size) - placements.size;
-    let unitsDone = 0;
-    let unseen = 0;
-    const emitStacking = (fraction = 0) =>
-      emit('stacking', Math.round(((unitsDone + fraction) / units) * 100), 100);
-    emitStacking();
-    for (const [position, rows] of strips.entries()) {
-      if (position > 0)
-        await warpStrip(placements, working, rows, () => {
-          unitsDone += 1;
-          emitStacking();
-        });
-      // Every row the last strip needs is in the stack worker now; freeing the pool before stacking lowers the peak.
-      if (position === strips.length - 1) terminateAligners();
-      const stacked = await request<Stacked>(
-        stack,
-        { type: 'stack-rows', id: nextId(), rows },
+      (await findBurstMovers(
         {
+          workers,
+          stack,
           signal,
-          onProgress: (message) =>
-            emitStacking((message as StackProgress).fraction),
+          nextId,
+          emit,
+          files,
+          reference,
+          budgetBytes,
+          kept: reusable.movers,
+          onKeep: input.onKeep,
         },
-      );
-      unitsDone += 1;
-      unseen = stacked.unseen;
-    }
+        { options: options.movers, working, alignment: kept },
+      ));
+
+    const { rect, unseen } = await stackBurst(
+      { alignment, terminateAligners, emit },
+      { placements, working, stripRows: decoded.stripRows },
+    );
     // After the last strip, when the plain mean is stacked: the render draws the trails over it.
     if (trail)
       await request(
@@ -378,7 +266,7 @@ export async function runPipeline(
     emit('compositing', 0, 1);
     const defaults = defaultCompositeParams({
       frameCount: alignedCount,
-      longEdge: Math.max(summary.rect.width, summary.rect.height),
+      longEdge: Math.max(rect.width, rect.height),
     });
     const openingParams = openingCompositeParams(defaults, {
       removed: options.movers !== undefined,
@@ -392,13 +280,13 @@ export async function runPipeline(
     );
 
     return {
-      width: summary.rect.width,
-      height: summary.rect.height,
+      width: rect.width,
+      height: rect.height,
       frames,
       alignedCount,
       totalCount: total,
       trailedMovers: trail !== undefined,
-      unseenShare: unseen / (summary.rect.width * summary.rect.height),
+      unseenShare: unseen / (rect.width * rect.height),
       opening: { params: openingParams, image: opening.image },
       render: (params) =>
         request<Rendered>(stack, { type: 'render', id: nextId(), params }).then(

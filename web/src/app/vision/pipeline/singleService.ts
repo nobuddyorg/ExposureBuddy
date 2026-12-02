@@ -1,10 +1,12 @@
-import { unionMask, type FoundInstances } from '../effects/instances';
+import { unionMask } from '../effects/instances';
+import type { FoundInstances } from '../effects/instanceMask';
 import { maskCoverage } from '../effects/mask';
-import type { DetectionDetail } from '../effects/tiles';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import type { RgbaImage } from '../types';
 import { PREVIEW_SCENES } from './preview';
 import type { Served } from './protocol';
-import { transferablesOf, unexpectedRequest } from './protocol';
+import { transferablesOf } from './protocol';
+import { unexpectedRequest } from './unexpectedRequest';
 import { createMoversService, type MoversSteps } from './singleMovers';
 import type {
   SingleStage,
