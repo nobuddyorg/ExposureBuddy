@@ -115,3 +115,33 @@ export function rgba(width: number, height: number, fill = 0) {
     data: new Uint8ClampedArray(width * height * 4).fill(fill),
   };
 }
+
+/** A single-photo worker's answer to `movers-search`: per file a tiny photo and a one-pixel mask holding its name's first letter. */
+export function fakeSearch(
+  request: WorkerMessage & Record<string, unknown>,
+  post: (message: WorkerMessage) => void,
+): Served<WorkerMessage> {
+  const files = request.files as readonly { name?: string }[];
+  files.forEach((_, index) =>
+    post({
+      type: 'movers-progress',
+      id: request.id,
+      phase: 'search',
+      done: index + 1,
+      total: files.length,
+    } as WorkerMessage),
+  );
+  return {
+    response: {
+      type: 'movers-searched',
+      id: request.id,
+      images: files.map(() => rgba(2, 2)),
+      found: files.map((file) => ({
+        width: 1,
+        height: 1,
+        data: Uint8Array.of(file.name?.charCodeAt(0) ?? 0),
+      })),
+    } as WorkerMessage,
+    transfer: [],
+  };
+}

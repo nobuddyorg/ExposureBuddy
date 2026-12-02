@@ -9,9 +9,11 @@ import {
   transferablesOf,
   type WorkerMessage,
 } from '../vision/pipeline/protocol';
+import type { MoversSearch } from '../vision/pipeline/singleProtocol';
 import { PipelineError } from './failure';
 import {
   createFakeFactory,
+  fakeSearch,
   rgba,
   type FakeHandler,
 } from './fakeWorkers.test-support';
@@ -29,6 +31,7 @@ const TRAIL = { standingBlur: 0.02 };
 const MOVERS = {
   assetBase: 'https://example.test/ml',
   detail: 'fast',
+  finders: 1,
   trail: TRAIL,
 } as const;
 
@@ -86,19 +89,10 @@ const stack: FakeHandler = (request) => {
   return { response: { type: 'added', id }, transfer: [] };
 };
 
-/** A single-photo worker that finds a mask per item and reports every photo as it goes. */
+/** A single-photo worker that searches every photo it is given and answers a mask per item. */
 const single: FakeHandler = (request, post) => {
-  const { id } = request;
+  if (request.type === 'movers-search') return fakeSearch(request, post);
   const items = request.items as unknown[];
-  items.forEach((_, index) =>
-    post({
-      type: 'movers-progress',
-      id,
-      phase: 'search',
-      done: index,
-      total: items.length,
-    } as WorkerMessage),
-  );
   const mask = () => ({
     width: 2,
     height: 2,
@@ -107,7 +101,7 @@ const single: FakeHandler = (request, post) => {
   return {
     response: {
       type: 'movers-masked',
-      id,
+      id: request.id,
       masks: items.map(mask),
       standing: items.map(mask),
     } as WorkerMessage,
@@ -137,18 +131,20 @@ function start(
 }
 
 describe('runPipeline with movers', () => {
-  it('asks the single-photo worker once, for the reference and every aligned frame with its transform', async () => {
+  it('searches the reference and every aligned frame, then asks the same worker for their masks with every transform', async () => {
     const { workers, result } = start({ movers: MOVERS });
     await result;
     expect(workers.singles).toHaveLength(1);
-    const [asked] = workers.singles[0].sent;
-    expect(asked).toMatchObject({
-      type: 'movers-masks',
+    const [search, masks] = workers.singles[0].sent;
+    expect(search).toMatchObject({
+      type: 'movers-search',
+      files: [files[1], files[0], files[2]],
       working: WORKING,
       assetBase: MOVERS.assetBase,
       detail: 'fast',
     });
-    const items = asked.items as { file: Blob; homography: Float64Array }[];
+    expect(masks).toMatchObject({ type: 'movers-masks', working: WORKING });
+    const items = masks.items as { file: Blob; homography: Float64Array }[];
     expect(items.map((item) => item.file)).toEqual([
       files[1],
       files[0],
@@ -156,6 +152,18 @@ describe('runPipeline with movers', () => {
     ]);
     expect([...items[0].homography]).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
     expect([...items[1].homography]).toEqual([...HOMOGRAPHY]);
+  });
+
+  it('hands the worker what its search found, moved rather than copied', async () => {
+    const { workers, result } = start({ movers: MOVERS });
+    await result;
+    const [, masks] = workers.singles[0].sent;
+    const { searched } = masks as unknown as { searched: MoversSearch };
+    expect(searched.found.map((mask) => mask.data[0])).toEqual(
+      [...'bac'].map((letter) => letter.charCodeAt(0)),
+    );
+    expect(searched.images).toHaveLength(3);
+    expect(workers.singles[0].transfers[1]).toEqual(transferablesOf(searched));
   });
 
   it('gives every mask to the stack worker under its frame, before the crop', async () => {
@@ -188,9 +196,9 @@ describe('runPipeline with movers', () => {
     const stages = progress.filter((update) => update.stage === 'movers');
     expect(stages.map((update) => [update.done, update.total])).toEqual([
       [0, 3],
-      [0, 3],
       [1, 3],
       [2, 3],
+      [3, 3],
     ]);
   });
 
@@ -273,6 +281,84 @@ describe('runPipeline with movers', () => {
     );
   });
 
+  describe('with two workers searching', () => {
+    const TWO = { ...MOVERS, finders: 2 };
+
+    it('searches a run of neighbouring photos on each of them at once', async () => {
+      const { workers, result } = start({ movers: TWO });
+      await result;
+      expect(workers.singles).toHaveLength(2);
+      expect(workers.singles[0].sent[0].files).toEqual([files[1], files[0]]);
+      expect(workers.singles[1].sent[0].files).toEqual([files[2]]);
+      expect(workers.singles[1].sent).toHaveLength(1);
+    });
+
+    it('asks the first alone for the masks, with every search in the order of the photos', async () => {
+      const { workers, result } = start({ movers: TWO });
+      await result;
+      const [, masks] = workers.singles[0].sent;
+      const { searched } = masks as unknown as { searched: MoversSearch };
+      expect(searched.found.map((mask) => mask.data[0])).toEqual(
+        [...'bac'].map((letter) => letter.charCodeAt(0)),
+      );
+      expect(searched.images).toHaveLength(3);
+    });
+
+    it('counts the photos searched on all of them together', async () => {
+      const { progress, result } = start({ movers: TWO });
+      await result;
+      const stages = progress.filter((update) => update.stage === 'movers');
+      expect(stages.map((update) => [update.done, update.total])).toEqual([
+        [0, 3],
+        [1, 3],
+        [2, 3],
+        [3, 3],
+      ]);
+    });
+
+    it('lets the second go once its share is searched, before the masks are drawn', async () => {
+      let helperGoneFirst = false;
+      const watching: FakeHandler = (request, post) => {
+        if (request.type === 'movers-masks')
+          helperGoneFirst = workers.singles[1].terminated;
+        return single(request, post);
+      };
+      const workers = createFakeFactory(align, stack, watching);
+      await runPipeline({
+        files,
+        reference: 1,
+        names: files.map((each) => each.name),
+        options: { quality: 'low', poolSize: 1, movers: TWO },
+        onProgress: () => {},
+        workers,
+      });
+      expect(helperGoneFirst).toBe(true);
+      expect(workers.singles[0].terminated).toBe(true);
+    });
+
+    it('lets both go when the run is cancelled while they search', async () => {
+      const controller = new AbortController();
+      const stalled: FakeHandler = () => new Promise<void>(() => {});
+      const workers = createFakeFactory(align, stack, stalled);
+      const result = runPipeline({
+        files,
+        reference: 1,
+        names: files.map((each) => each.name),
+        options: { quality: 'low', poolSize: 1, movers: TWO },
+        onProgress: () => {},
+        workers,
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(workers.singles).toHaveLength(2));
+      controller.abort();
+      await expect(result).rejects.toBeInstanceOf(PipelineError);
+      expect(workers.singles.map((port) => port.terminated)).toEqual([
+        true,
+        true,
+      ]);
+    });
+  });
+
   describe('with the trails', () => {
     const trailSum = emptySmearSum({ width: 8, height: 6 });
     const withTrail: FakeHandler = (request, post) => {
@@ -280,6 +366,7 @@ describe('runPipeline with movers', () => {
         response: WorkerMessage;
         transfer: ArrayBuffer[];
       };
+      if (request.type === 'movers-search') return served;
       return {
         response: {
           ...served.response,
@@ -292,6 +379,7 @@ describe('runPipeline with movers', () => {
     it('reports the photos smeared as a trails stage of its own, after the movers stage', async () => {
       const smearing: FakeHandler = (request, post) => {
         const served = withTrail(request, post);
+        if (request.type === 'movers-search') return served;
         post({
           type: 'movers-progress',
           id: request.id,
@@ -308,9 +396,9 @@ describe('runPipeline with movers', () => {
         .map((update) => `${update.stage}:${update.done}/${update.total}`);
       expect(steps).toEqual([
         'movers:0/3',
-        'movers:0/3',
         'movers:1/3',
         'movers:2/3',
+        'movers:3/3',
         'trails:1/2',
       ]);
     });
@@ -318,7 +406,10 @@ describe('runPipeline with movers', () => {
     it('passes the trail settings to the single-photo worker', async () => {
       const { workers, result } = start({ movers: MOVERS }, withTrail);
       await result;
-      expect(workers.singles[0].sent[0]).toMatchObject({ trail: TRAIL });
+      expect(workers.singles[0].sent[1]).toMatchObject({
+        type: 'movers-masks',
+        trail: TRAIL,
+      });
     });
 
     it('hands the smeared movers to the stack after the last strip', async () => {

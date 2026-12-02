@@ -61,7 +61,7 @@
     "standing_keep": "Unchanged",
     "standing_soft": "Blur a little",
     "standing_strong": "Blur a lot",
-    "movers_help": "With Blur, people, vehicles and animals that pass are searched for in every photo and drawn as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. Blur takes longer. The model is downloaded once (about 83 MB); expect a minute or more.",
+    "movers_help": "With Blur, people, vehicles and animals that pass are searched for in every photo and drawn as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. Blur takes longer: on a laptop the search needs about 1.5 to 3 seconds per photo with Fast, five times that or more with Thorough, and longer on a phone. The model is downloaded once (about 83 MB).",
     "single_detail": "Detection",
     "single_detail_fast": "Fast",
     "single_detail_thorough": "Thorough",

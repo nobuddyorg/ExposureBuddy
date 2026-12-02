@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_BUDGET_BYTES } from '../vision/pipeline/budget';
+import { FINDER_BYTES } from '../vision/pipeline/moverFinders';
 import type { Served, WorkerMessage } from '../vision/pipeline/protocol';
 import type { DeviceProfile } from './deviceProfile';
 import {
   createFakeFactory,
+  fakeSearch,
   rgba,
   type FakeFactory,
   type FakeHandler,
@@ -90,8 +92,13 @@ const oneMaskPerItem = (request: Record<string, unknown>) =>
     data: new Uint8Array(1),
   }));
 
-/** A single-photo worker that finds one mask per photo, and draws the trails again from masks it is given. */
-const moversHandler: FakeHandler = (request) => ({
+/** A single-photo worker that searches the photos, finds one mask per photo, and draws the trails again from masks it is given. */
+const moversHandler: FakeHandler = (request, post) =>
+  request.type === 'movers-search'
+    ? fakeSearch(request, post)
+    : moversAnswer(request);
+
+const moversAnswer = (request: WorkerMessage & Record<string, unknown>) => ({
   response: (request.type === 'movers-trail'
     ? {
         type: 'movers-trailed',
@@ -199,9 +206,56 @@ describe('useExposure', () => {
     );
     await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
     expect(factory.singles[0].sent[0]).toMatchObject({
-      type: 'movers-masks',
+      type: 'movers-search',
       detail: 'fast',
       assetBase: `${window.location.origin}/ml`,
+    });
+  });
+
+  describe('the workers that search for movers', () => {
+    const roomy = { poolSize: 2, budgetBytes: 4 * FINDER_BYTES };
+    const searchOn = async (profile: DeviceProfile) => {
+      const factory = createFakeFactory(
+        alignHandler(),
+        stackHandler,
+        moversHandler,
+      );
+      const { result } = renderHook(() => useExposure(factory, profile));
+      // The browser is asked where the model runs once the hook is mounted.
+      await act(async () => {});
+      act(() =>
+        result.current.start(
+          {
+            ...burst([file('ok'), file('ok')]),
+            movers: { detail: 'fast', standingBlur: 0 },
+          },
+          'low',
+        ),
+      );
+      await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
+      return factory.singles.length;
+    };
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'gpu');
+    });
+
+    it('are two where the model runs on Wasm and the device has the cores and the memory', async () => {
+      expect(await searchOn(roomy)).toBe(2);
+    });
+
+    it('are one where the budget holds no second model', async () => {
+      expect(
+        await searchOn({ ...roomy, budgetBytes: DEFAULT_BUDGET_BYTES }),
+      ).toBe(1);
+    });
+
+    it('are one where the model runs on WebGPU', async () => {
+      Object.defineProperty(navigator, 'gpu', {
+        value: { requestAdapter: async () => ({}) },
+        configurable: true,
+      });
+      expect(await searchOn(roomy)).toBe(1);
     });
   });
 
@@ -222,8 +276,9 @@ describe('useExposure', () => {
       ),
     );
     await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
-    expect(factory.singles[0].sent[0]).toMatchObject({
-      detail: 'thorough',
+    expect(factory.singles[0].sent[0]).toMatchObject({ detail: 'thorough' });
+    expect(factory.singles[0].sent[1]).toMatchObject({
+      type: 'movers-masks',
       trail: { standingBlur: 0.04 },
     });
   });

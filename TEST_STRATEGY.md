@@ -602,6 +602,14 @@ their measures are kernels in `vision/quality/`, unit-tested on synthetic images
 and masks with known answers like any
 other.
 
+**What only the browser runs is timed in the browser.** The model's passes and the
+workers that hold it exist only in a browser, so their cost is measured on the built
+export in headless Chromium: `npm run benchmark:render` times the single-photo
+result's answer to a change, `npm run benchmark:movers` a burst's search for movers,
+per step and per photo searched. Both print the core count, and a number quoted
+from them names the resolution, the frame count and the load the machine had.
+Neither is a gate, for the reason above.
+
 **Memory is arithmetic.** The working size comes from a budget function that
 takes the frame count, the source size and a byte budget; it is tested as
 arithmetic (the formula never exceeds the budget, the size never exceeds the

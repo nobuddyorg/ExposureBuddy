@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { foundIn, rectMask, solidImage } from '../effects/effects.test-support';
 import type { DetectionDetail } from '../effects/tiles';
-import type { GrayImage, Homography, RgbaImage } from '../types';
+import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import type {
   SingleWorkerRequest,
   SingleWorkerResponse,
 } from './singleProtocol';
-import { MOVER_MARGIN_SHARE } from './singleMovers';
+import { alignedTo, MOVER_MARGIN_SHARE } from './singleMovers';
 import { createSingleService, type SingleSteps } from './singleService';
+import type { TrailSettings } from './trail';
 
 const translation = (dx: number, dy: number): Homography =>
   Float64Array.from([1, 0, dx, 0, 1, dy, 0, 0, 1]);
@@ -17,23 +18,37 @@ const translation = (dx: number, dy: number): Homography =>
 const FIRST = new Blob(['first']);
 const SECOND = new Blob(['second']);
 
-function movers(
-  overrides: Partial<
-    Extract<SingleWorkerRequest, { type: 'movers-masks' }>
-  > = {},
+const ITEMS = [
+  { file: FIRST, homography: translation(0, 0) },
+  { file: SECOND, homography: translation(10, 0) },
+];
+
+type SingleServiceUnderTest = ReturnType<typeof createSingleService>;
+
+/** The search over both photos, then the masks from what it found, as the coordinator asks for them of one worker. */
+async function findMovers(
+  service: SingleServiceUnderTest,
+  overrides: { readonly working?: Size; readonly trail?: TrailSettings } = {},
 ) {
-  return {
-    type: 'movers-masks',
-    id: 4,
-    items: [
-      { file: FIRST, homography: translation(0, 0) },
-      { file: SECOND, homography: translation(10, 0) },
-    ],
-    working: { width: 1000, height: 500 },
+  const working = overrides.working ?? { width: 1000, height: 500 };
+  const { response } = await service({
+    type: 'movers-search',
+    id: 3,
+    files: ITEMS.map((item) => item.file),
+    working,
     assetBase: 'https://example.test/ml',
     detail: 'fast',
-    ...overrides,
-  } as const satisfies SingleWorkerRequest;
+  });
+  if (response.type !== 'movers-searched') throw new Error('wrong response');
+  const { images, found } = response;
+  return service({
+    type: 'movers-masks',
+    id: 4,
+    items: ITEMS,
+    working,
+    searched: { images, found },
+    ...(overrides.trail && { trail: overrides.trail }),
+  });
 }
 
 function setup(decoded: RgbaImage, found: GrayImage[]) {
@@ -75,6 +90,20 @@ function setup(decoded: RgbaImage, found: GrayImage[]) {
   };
 }
 
+describe('alignedTo', () => {
+  const image = solidImage(4, 3, [10, 20, 30]);
+
+  it('leaves the reference untouched: the identity hands back the very image', () => {
+    expect(alignedTo(image, translation(0, 0), image)).toBe(image);
+  });
+
+  it('warps any other frame onto the reference, into a new image', () => {
+    const moved = alignedTo(image, translation(1, 0), image);
+    expect(moved).not.toBe(image);
+    expect(moved).toMatchObject({ width: 4, height: 3 });
+  });
+});
+
 describe('createSingleService, movers', () => {
   const decoded = solidImage(100, 50, [10, 10, 10]);
   const found = [
@@ -84,7 +113,7 @@ describe('createSingleService, movers', () => {
 
   it('decodes every photo to the alignment size and searches them all with one model load', async () => {
     const { service, seen } = setup(decoded, found);
-    await service(movers());
+    await findMovers(service);
     expect(seen.filter((call) => call.images === undefined)).toEqual([
       { longEdge: ALIGNMENT_LONG_EDGE, file: FIRST },
       { longEdge: ALIGNMENT_LONG_EDGE, file: SECOND },
@@ -98,13 +127,13 @@ describe('createSingleService, movers', () => {
 
   it('decodes no larger than the working size when that is smaller than the alignment size', async () => {
     const { service, seen } = setup(decoded, found);
-    await service(movers({ working: { width: 300, height: 200 } }));
+    await findMovers(service, { working: { width: 300, height: 200 } });
     expect(seen[0].longEdge).toBe(300);
   });
 
   it('lays each mask over the reference through its own transform, scaled to the mask size', async () => {
     const { service } = setup(decoded, found);
-    const { response } = await service(movers());
+    const { response } = await findMovers(service);
     if (response.type !== 'movers-masked') throw new Error('wrong response');
     const [first, second] = response.masks;
     // The decoded photo is a tenth of the working width, so a shift of 10 working pixels is 1 pixel here.
@@ -128,8 +157,9 @@ describe('createSingleService, movers', () => {
       segmentPeople: async () => foundIn(point),
       segmentMovers: async (images) => images.map(() => point),
     };
-    const { response } = await createSingleService(steps, () => {})(
-      movers({ working: { width: 200, height: 100 } }),
+    const { response } = await findMovers(
+      createSingleService(steps, () => {}),
+      { working: { width: 200, height: 100 } },
     );
     if (response.type !== 'movers-masked') throw new Error('wrong response');
     const radius = Math.max(1, Math.round(MOVER_MARGIN_SHARE * 200));
@@ -143,17 +173,52 @@ describe('createSingleService, movers', () => {
 
   it('reports the photos searched so far, tagged with the request id', async () => {
     const { service, progress } = setup(decoded, found);
-    await service(movers());
+    await findMovers(service);
     expect(progress).toEqual([
-      { type: 'movers-progress', id: 4, phase: 'search', done: 0, total: 2 },
-      { type: 'movers-progress', id: 4, phase: 'search', done: 1, total: 2 },
-      { type: 'movers-progress', id: 4, phase: 'search', done: 2, total: 2 },
+      { type: 'movers-progress', id: 3, phase: 'search', done: 0, total: 2 },
+      { type: 'movers-progress', id: 3, phase: 'search', done: 1, total: 2 },
+      { type: 'movers-progress', id: 3, phase: 'search', done: 2, total: 2 },
     ]);
+  });
+
+  it('answers a search with every photo as searched and what the model found there, moved out of the worker', async () => {
+    const { service } = setup(decoded, found);
+    const { response, transfer } = await service({
+      type: 'movers-search',
+      id: 3,
+      files: [FIRST],
+      working: { width: 1000, height: 500 },
+      assetBase: 'https://example.test/ml',
+      detail: 'fast',
+    });
+    expect(response).toEqual({
+      type: 'movers-searched',
+      id: 3,
+      images: [decoded],
+      found,
+    });
+    expect(transfer).toEqual([
+      decoded.data.buffer,
+      found[0].data.buffer,
+      found[1].data.buffer,
+    ]);
+  });
+
+  it('searches nothing again when asked for the masks: it takes what the search answered', async () => {
+    const { service, seen } = setup(decoded, found);
+    await service({
+      type: 'movers-masks',
+      id: 4,
+      items: ITEMS,
+      working: { width: 1000, height: 500 },
+      searched: { images: [decoded, decoded], found },
+    });
+    expect(seen).toEqual([]);
   });
 
   it('moves the masks and the standing areas out of the worker instead of copying them', async () => {
     const { service } = setup(decoded, found);
-    const { transfer, response } = await service(movers());
+    const { transfer, response } = await findMovers(service);
     if (response.type !== 'movers-masked') throw new Error('wrong response');
     expect(transfer).toHaveLength(4);
     expect(transfer).toContain(response.masks[0].data.buffer);
@@ -162,7 +227,7 @@ describe('createSingleService, movers', () => {
 
   it('answers with one standing area per photo, at the size of its mask', async () => {
     const { service } = setup(decoded, found);
-    const { response } = await service(movers());
+    const { response } = await findMovers(service);
     if (response.type !== 'movers-masked') throw new Error('wrong response');
     expect(response.standing).toHaveLength(2);
     expect(response.standing[0]).toMatchObject({ width: 100, height: 50 });
@@ -174,7 +239,7 @@ describe('createSingleService, movers', () => {
 
     it('answers with the smeared movers of the chosen frames at the working size', async () => {
       const { service } = setup(decoded, found);
-      const { response } = await service(movers({ working, trail }));
+      const { response } = await findMovers(service, { working, trail });
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect(response.trail).toMatchObject({
         frames: 2,
@@ -185,14 +250,14 @@ describe('createSingleService, movers', () => {
 
     it('decodes each chosen frame at exactly the working size', async () => {
       const { service, seen } = setup(decoded, found);
-      await service(movers({ working, trail }));
+      await findMovers(service, { working, trail });
       const exact = seen.filter((call) => call.longEdge === -100);
       expect(exact.map((call) => call.file)).toEqual([FIRST, SECOND]);
     });
 
     it('counts the smeared frames as a phase of their own, after the searched ones', async () => {
       const { service, progress } = setup(decoded, found);
-      await service(movers({ working, trail }));
+      await findMovers(service, { working, trail });
       expect(
         progress.map((m) =>
           m.type === 'movers-progress' ? [m.phase, m.done, m.total] : [],
@@ -226,8 +291,9 @@ describe('createSingleService, movers', () => {
           segmentPeople: async () => foundIn(still[0]),
           segmentMovers: async () => still,
         };
-        const { response } = await createSingleService(steps, () => {})(
-          movers({ working, trail: { standingBlur } }),
+        const { response } = await findMovers(
+          createSingleService(steps, () => {}),
+          { working, trail: { standingBlur } },
         );
         if (response.type !== 'movers-masked')
           throw new Error('wrong response');
@@ -241,7 +307,10 @@ describe('createSingleService, movers', () => {
 
     it('moves the sums out of the worker with the masks', async () => {
       const { service } = setup(decoded, found);
-      const { transfer, response } = await service(movers({ working, trail }));
+      const { transfer, response } = await findMovers(service, {
+        working,
+        trail,
+      });
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect(transfer).toContain(response.trail?.sum.colour.buffer);
       expect(transfer).toContain(response.trail?.sum.coverage.buffer);
@@ -250,7 +319,7 @@ describe('createSingleService, movers', () => {
 
     it('answers without a trail when none was asked for', async () => {
       const { service } = setup(decoded, found);
-      const { response } = await service(movers({ working }));
+      const { response } = await findMovers(service, { working });
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect('trail' in response).toBe(false);
     });
@@ -262,7 +331,7 @@ describe('createSingleService, movers', () => {
       ({
         type: 'movers-trail',
         id: 7,
-        items: movers().items,
+        items: ITEMS,
         working,
         masks: found,
         standing: found,
@@ -280,9 +349,10 @@ describe('createSingleService, movers', () => {
 
     it('answers with the trail the search would have drawn, moved out of the worker', async () => {
       const { service } = setup(decoded, found);
-      const searched = await service(
-        movers({ working, trail: { standingBlur: 0 } }),
-      );
+      const searched = await findMovers(service, {
+        working,
+        trail: { standingBlur: 0 },
+      });
       const { response, transfer } = await service(again(0));
       if (
         response.type !== 'movers-trailed' ||
@@ -342,8 +412,9 @@ describe('createSingleService, movers', () => {
         segmentPeople: async () => foundIn(big),
         segmentMovers: async (images) => images.map(() => big),
       };
-      const { response } = await createSingleService(steps, () => {})(
-        movers({ working: { width: 100, height: 50 } }),
+      const { response } = await findMovers(
+        createSingleService(steps, () => {}),
+        { working: { width: 100, height: 50 } },
       );
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       return response.masks;

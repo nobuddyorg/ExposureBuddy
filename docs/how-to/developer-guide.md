@@ -356,6 +356,25 @@ npm run benchmark:render -- http://localhost:4173/ExposureBuddy/ path/to/photo.j
 A build from before the preview reports the same time twice. The numbers it
 measured are in [design-decisions.md](../explanation/design-decisions.md#why-a-slider-previews-small-and-the-full-size-waits-until-it-rests).
 
+## Mover search timings
+
+`scripts/benchmark-movers.mjs` times a burst run with **Moving things** in a
+served build: it picks every photo in a folder (all but `background.png`), the Low
+size, Classic or Blur with the detail named, and prints pick to result, the
+seconds of every step the progress screen showed, and the search's seconds per
+photo after the first (the first also waits for the model). Every Blur run is
+followed by a second one through Change settings with another standing blur, which
+takes the masks over. It prints the core count, the load average and whether the
+browser had WebGPU, so state the contention with any number you quote.
+
+```bash
+cd web
+npm run fixtures && npm run build && node scripts/serve-export.mjs 4173 /ExposureBuddy &
+npm run benchmark:movers -- http://localhost:4173/ExposureBuddy/ e2e/fixtures/generated/burst-street classic fast thorough
+```
+
+The numbers it measured are in [design-decisions.md](../explanation/design-decisions.md#why-the-movers-of-a-burst-are-searched-on-two-workers-on-wasm-and-in-every-frame).
+
 ## Benchmark photos
 
 The quality benchmarks use real photos and bursts, kept encrypted in

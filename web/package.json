@@ -19,6 +19,7 @@
     "fixtures": "node scripts/make-fixtures.mjs",
     "benchmark:photos": "node scripts/benchmark-photos.mjs",
     "benchmark:render": "node scripts/benchmark-render.mjs",
+    "benchmark:movers": "node scripts/benchmark-movers.mjs",
     "benchmark:bursts": "node scripts/decode-bursts.mjs && vitest run --config vitest.benchmark.config.mts bursts.benchmark",
     "benchmark:people": "node scripts/benchmark-photos.mjs decrypt && node scripts/segment-people.mjs && vitest run --config vitest.benchmark.config.mts people.benchmark",
     "e2e": "playwright test",

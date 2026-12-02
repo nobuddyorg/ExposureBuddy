@@ -13,7 +13,7 @@ export const DETECTION_UNSUPPORTED_MESSAGE =
 export type SingleStage = 'decode' | 'model' | 'detect' | 'prepare';
 
 /** The two passes over a burst's photos when its movers are looked for. */
-export type MoversPhase = 'search' | 'trail';
+type MoversPhase = 'search' | 'trail';
 
 export type SingleWorkerRequest =
   | {
@@ -51,6 +51,15 @@ export type SingleWorkerRequest =
       readonly people: FoundInstances;
     }
   | {
+      readonly type: 'movers-search';
+      readonly id: number;
+      /** Some photos of a burst, searched fitted to the alignment size, at most the long edge of `working`. */
+      readonly files: readonly Blob[];
+      readonly working: Size;
+      readonly assetBase: string;
+      readonly detail: DetectionDetail;
+    }
+  | {
       readonly type: 'movers-masks';
       readonly id: number;
       /** The photos of a burst, each with the transform that put it onto the reference at `working`. */
@@ -59,8 +68,8 @@ export type SingleWorkerRequest =
         readonly homography: Homography;
       }[];
       readonly working: Size;
-      readonly assetBase: string;
-      readonly detail: DetectionDetail;
+      /** What `movers-searched` answered for these items, in their order, from one worker or several. */
+      readonly searched: MoversSearch;
       /** When set, a few frames also get their movers smeared along their paths at the working size; see `trail` in the answer. */
       readonly trail?: TrailSettings;
     }
@@ -112,12 +121,13 @@ export type SingleWorkerResponse =
   | {
       readonly type: 'movers-progress';
       readonly id: number;
-      /** `search`: photos searched for movers; then, with trails asked for, `trail`: photos whose movers are smeared. */
+      /** `search`: photos searched for movers, of those this worker was given; then, with trails asked for, `trail`: photos smeared. */
       readonly phase: MoversPhase;
       /** Photos done so far in this phase, of `total`. */
       readonly done: number;
       readonly total: number;
     }
+  | ({ readonly type: 'movers-searched'; readonly id: number } & MoversSearch)
   | {
       readonly type: 'movers-masked';
       readonly id: number;
@@ -133,6 +143,12 @@ export type SingleWorkerResponse =
       readonly id: number;
       readonly trail: MoversTrail;
     };
+
+/** Photos searched for movers: each as it was searched, and its movers as the model outlined them there, 255 on them. */
+export interface MoversSearch {
+  readonly images: readonly RgbaImage[];
+  readonly found: readonly GrayImage[];
+}
 
 /** The smeared movers of `frames` sampled frames added up, at the working size. */
 export interface MoversTrail {

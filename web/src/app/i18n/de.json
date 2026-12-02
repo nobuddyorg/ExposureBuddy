@@ -61,7 +61,7 @@
     "standing_keep": "Unverändert",
     "standing_soft": "Leicht verwischen",
     "standing_strong": "Stark verwischen",
-    "movers_help": "Bewegtes wird in jedem Foto gesucht, wenn du Verwischen wählst: Personen, Fahrzeuge und Tiere erscheinen dann als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Verwischen dauert länger. Das Modell wird einmal geladen (etwa 83 MB); rechne mit einer Minute oder mehr.",
+    "movers_help": "Bewegtes wird in jedem Foto gesucht, wenn du Verwischen wählst: Personen, Fahrzeuge und Tiere erscheinen dann als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Verwischen dauert länger: Am Laptop braucht die Suche mit Schnell etwa 1,5 bis 3 Sekunden pro Foto, mit Gründlich das Fünffache oder mehr, am Handy länger. Das Modell wird einmal geladen (etwa 83 MB).",
     "single_detail": "Erkennung",
     "single_detail_fast": "Schnell",
     "single_detail_thorough": "Gründlich",

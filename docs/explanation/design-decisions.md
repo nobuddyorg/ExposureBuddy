@@ -143,7 +143,7 @@ What is kept is chosen by what it depends on. The **alignment** (every photo's v
 
 The cheapest correct reuse was chosen over keeping pixels. A run that takes the alignment over still decodes every stacked photo and warps it again with its kept transform (the same `warp-rows` the strips use, over all rows), because keeping the warped frames would cost three bytes per working pixel per frame, the very memory the budget exists to bound. It skips the features, the matching, RANSAC, the learned second try and the blurred photos. A run that takes the masks over sends them back to the single-photo worker (`movers-trail`), which only decodes the eight sampled frames and smears them; the model is not even loaded. The progress screen lists the steps taken over as done from the first report, and the frame chips show their kept verdicts at once.
 
-Measured in headless Chromium on 4 shared cores, the twelve-frame 640 × 480 street fixture at the small size: Classic, the aligning step took 1.1 to 1.3 s and the placing step that replaces it 0.4 to 0.6 s, the whole run 2.4 s against 1.8 s; Blur (fast), changing only the standing people's blur, 63.2 s against 2.9 s, the search alone 59.2 s. A new output size, a new reference or a new detail still pays in full; a cheaper path for those (rescaling the transforms, keeping masks per detail) was left out until someone needs it.
+Measured in headless Chromium on 4 shared cores, the twelve-frame 640 × 480 street fixture at the small size, with DeepLab before #63: Classic, the aligning step took 1.1 to 1.3 s and the placing step that replaces it 0.4 to 0.6 s, the whole run 2.4 s against 1.8 s; Blur (fast), changing only the standing people's blur, 63.2 s against 2.9 s, the search alone 59.2 s. A new output size, a new reference or a new detail still pays in full; a cheaper path for those (rescaling the transforms, keeping masks per detail) was left out until someone needs it.
 
 ## Why the output is cropped to full coverage
 
@@ -422,6 +422,26 @@ merges into one area moves as one blob, and a mover seen in one sample only
 stays a single copy. Rejected: a model-free motion mask (a crowd
 that stands in most frames _is_ the median, so it finds nothing there), and
 filling holes with texture from other frames (those pixels show people).
+
+## Why the movers of a burst are searched on two workers on Wasm, and in every frame
+
+Blur was about thirty times slower than Classic (#79): 59.4 s from pick to result against 2.0 s, on the twelve-frame 640 × 480 street fixture in headless Chromium on four shared cores, with DeepLab before #63, nearly all of it the search for movers on one worker while the align pool idled. `npm run benchmark:movers` ([how to run it](../how-to/developer-guide.md#mover-search-timings)) measures the search per photo. Every number below is from it: the same fixture at the Low size (603 × 440 px after the crop, searched at 640 × 480), headless Chromium without WebGPU, so the model ran on one Wasm thread per worker, on four cores shared with other jobs (load average 3.8 to 5.9); before is RF-DETR-Seg on one worker, after is this change.
+
+| Run | Pick to result, before | Pick to result, after | Seconds per photo searched, before → after |
+| --- | --- | --- | --- |
+| Classic | 2.3 to 2.9 s | 2.9 s | none |
+| Blur, fast | 46.4 to 47.0 s | 28.1 to 34.7 s | 2.86 to 2.87 → 1.40 to 1.67 |
+| Blur, thorough | 159.8 to 173.4 s | 103.3 s | 12.8 to 13.7 → 7.2 |
+| Blur again, another standing blur (kept) | 3.7 to 3.8 s | 3.5 to 4.3 s | nothing searched |
+
+The four ways out the issue named, each measured before it was kept or left:
+
+- **The new segmenter (#63)**, already in: fast reads every photo in one 384² pass, which takes 2.6 to 3.2 s on one Wasm thread here, where DeepLab needed many 257 px tiles; thorough adds four tiles on this fixture and nine on a 4:3 photo at the 960 px alignment size. It took Blur fast from 59.4 s to 41 to 47 s; the model's load and the first photo are 6 to 7 s of the search. With WebGPU the passes should be much faster; there is no GPU here to measure it.
+- **Searching only the frames Blur smears: left out.** Every stacked frame is searched, not only the eight the trails sample, because the masks also take the movers out of the background: the stack session uses them only once every frame has one (a frame without might show a mover where the others do not), and the median over the frames that show no mover is what clears a crowd. Searching only the samples would save 4 of 12 searches here, about 11 s, and 42 of 50 on a long burst, and would put every mover of the other frames back into the background. Fewer samples would not save time either: drawing the trails took 0.5 to 1.1 s of a run.
+- **Spreading the search over workers: kept, two on Wasm.** Each worker loads its own model, so a prototype split the twelve photos over one, two and three workers and read the renderer's memory while they searched: one took 36.4 to 38.4 s, at about 820 MB steady and 1.1 GB at the peak (the page alone held 275 MB); two took 21.7 to 25.4 s for about 200 MB more steady and 230 MB more at the peak; three took 21.2 to 37.9 s for 1.4 to 2.2 GB more. Two is where four shared cores stop paying, and the third model's memory was out of proportion, so `moverFinders` allows at most two. A worker past the first is started only on Wasm, only when the pool has a second worker, and only while its model, counted at 256 MiB (`FINDER_BYTES`), takes at most a quarter of the memory budget, the share the align decodes and the kept masks are held to: a device that reports less than 4 GiB, or a phone that reports nothing (768 MiB), searches on one. On WebGPU it stays one: the GPU runs one pass at a time however many workers ask, and each worker would upload its own copy of the model. The search became its own request (`movers-search`: decode and model, on every worker); `movers-masks` (moving the masks onto the reference, the statue test, the trails) runs on the first alone, since it needs every photo. Phones are not measured.
+- **Keeping the masks across runs**: already there since the start-over change ([above](#why-a-second-run-of-the-same-photos-takes-the-alignment-and-the-masks-over)); a second run with another standing blur takes 3.5 to 4.3 s, nothing searched.
+
+The picker says what the table says: about 1.5 to 3 s per photo with fast on a laptop, five times that or more with thorough, longer on a phone.
 
 ## Why frames are resampled bicubically, sharp or soft by their noise
 

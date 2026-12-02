@@ -130,6 +130,8 @@ export function createSingleService(
 
   return async (request) => {
     switch (request.type) {
+      case 'movers-search':
+        return movers.search(request);
       case 'movers-masks':
         return movers.findMovers(request);
       case 'movers-trail':

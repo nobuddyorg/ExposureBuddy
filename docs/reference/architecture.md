@@ -25,6 +25,7 @@ web/src/app/
                    PhotoPicker, Progress, Result (with Paint/, the ghost brush), PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
   exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
+                   useInferenceBackend (WebGPU or Wasm, for how many workers search a burst's movers),
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
                    sizePreference (the output size last chosen, kept in localStorage),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export);
@@ -42,7 +43,7 @@ web/src/app/
                    (instances: one per instance, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
                    the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
                    displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
@@ -54,7 +55,7 @@ web/src/app/
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
                    ml/ (rfdetr-seg-small.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, segment-people, make-icons, lighthouse, summaries;
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
                    export-rfdetr-seg.py, the Python that reproduces the people model
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
                    opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
@@ -335,12 +336,22 @@ fit and the checks are shared with the corner-based alignment (`alignFromPairs`)
 ### Moving things in a burst
 
 The picker's **Moving things** setting (`Classic`, `Blur`, and how hard to
-search; with `Blur` also what becomes of people who stand about) starts one more worker, the single-photo worker, after the frames are
-aligned. Its `movers-masks` request carries every aligned frame's file and
-transform; it decodes each at the alignment size, finds people, vehicles and
+search; with `Blur` also what becomes of people who stand about) starts the single-photo worker after the frames are
+aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
+`movers-search` with a run of neighbouring photos (the reference and the
+stacked frames, in that order): it decodes each at the alignment size and finds people, vehicles and
 animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
 `bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
-with one model load and the same regions as the single-photo mode, moves
+with one model load and the same regions as the single-photo mode, and answers
+`movers-searched` with the decoded photos and the masks, moved out. How many search
+at once is `moverFinders` (`vision/pipeline/moverFinders.ts`): one where the model
+runs on WebGPU (`useInferenceBackend` asks the browser for an adapter when the
+page opens, and assumes WebGPU until it has answered), else as many as the pool
+has workers, at most two, while every model past the first fits in a quarter of
+the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memory
+(768 MiB) searches on one. The others stop once their share is searched. The first
+then gets `movers-masks` with every file and transform and what all the searches
+answered, in the order of the photos; it moves
 each mask onto the reference (`effects/warpMask.ts`) and grows it by 1.2 % of
 the long edge. The coordinator hands the masks to the stack worker
 (`add-mask`, by burst index or `reference`). Once every frame has one,
@@ -369,8 +380,12 @@ and answers `movers-trailed` with the sums alone: the search is skipped and only
 the sampled frames are decoded and smeared. The coordinator copies the masks to
 the stack worker (`add-mask`) rather than moving them, so they can stay for the
 next run. Progress goes out as `movers-progress` with a `phase`: `search`
-(photos searched, of every aligned one), then `trail` (photos smeared, of the
+(photos searched, of those that worker was given; the coordinator adds the
+workers' counts up over every aligned photo), then `trail` (photos smeared, of the
 sampled ones), which the coordinator reports as the `movers` and `trails` stages.
+`npm run benchmark:movers` times the search in a served build
+([developer guide](../how-to/developer-guide.md#mover-search-timings); the numbers
+are in [design-decisions.md](../explanation/design-decisions.md#why-the-movers-of-a-burst-are-searched-on-two-workers-on-wasm-and-in-every-frame)).
 
 ## The single-photo mode
 

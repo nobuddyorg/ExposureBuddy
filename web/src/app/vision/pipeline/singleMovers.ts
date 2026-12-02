@@ -18,7 +18,6 @@ import { trackAreas } from './trackAreas';
 import type { Served } from './protocol';
 import { transferablesOf } from './protocol';
 import type {
-  MoversPhase,
   MoversTrail,
   SingleWorkerRequest,
   SingleWorkerResponse,
@@ -49,7 +48,7 @@ type MoversItems = Extract<
 >['items'];
 
 /** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
-function alignedTo(
+export function alignedTo(
   image: RgbaImage,
   homography: Homography,
   size: Size,
@@ -130,26 +129,42 @@ export function createMoversService(
     );
   };
 
-  const findMovers = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
+  // The model's pass over some photos of the burst; another worker may search the others at the same time.
+  const search = async (
+    request: Extract<SingleWorkerRequest, { type: 'movers-search' }>,
   ) => {
-    const { id, items, working } = request;
+    const { id, files, working } = request;
     const longEdge = Math.min(
       ALIGNMENT_LONG_EDGE,
       Math.max(working.width, working.height),
     );
-    const progress = (phase: MoversPhase, done: number, total: number) =>
-      postProgress({ type: 'movers-progress', id, phase, done, total });
-    const frame = (done: number) => progress('search', done, items.length);
+    const frame = (done: number) =>
+      postProgress({
+        type: 'movers-progress',
+        id,
+        phase: 'search',
+        done,
+        total: files.length,
+      });
     frame(0);
     const images: RgbaImage[] = [];
-    for (const item of items)
-      images.push(await steps.decode(item.file, longEdge));
+    for (const file of files) images.push(await steps.decode(file, longEdge));
     const found = await steps.segmentMovers(images, {
       assetBase: request.assetBase,
       detail: request.detail,
       onFrame: frame,
     });
+    return served(
+      { type: 'movers-searched', id, images, found },
+      transferablesOf({ images, found }),
+    );
+  };
+
+  const findMovers = async (
+    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
+  ) => {
+    const { id, items, working } = request;
+    const { images, found } = request.searched;
     const moved = found.map((mask, index) =>
       dilateMask(
         warpMask(
@@ -184,7 +199,14 @@ export function createMoversService(
       (await smearedTrails(
         { items, working, trail },
         { moving: masks, standing },
-        (done, total) => progress('trail', done, total),
+        (done, total) =>
+          postProgress({
+            type: 'movers-progress',
+            id,
+            phase: 'trail',
+            done,
+            total,
+          }),
       ));
     return served(
       {
@@ -198,5 +220,5 @@ export function createMoversService(
     );
   };
 
-  return { findMovers, trailAgain };
+  return { search, findMovers, trailAgain };
 }
