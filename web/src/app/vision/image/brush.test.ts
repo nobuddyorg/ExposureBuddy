@@ -164,18 +164,21 @@ describe('paintStroke', () => {
   });
 });
 
-// Sampled densely along the segment: an independent, slow check of the projection the brush computes.
+// Sampled every 0.01 cell along the segment (so within 0.005 of exact): an independent, slow check of the projection the brush computes.
 function distanceToSegment(
   point: { x: number; y: number },
   from: { x: number; y: number },
   to: { x: number; y: number },
 ): number {
-  const steps = 2000;
+  const steps = Math.max(
+    1,
+    Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 0.01),
+  );
   let nearest = Number.POSITIVE_INFINITY;
   for (let step = 0; step <= steps; step += 1) {
-    const x = from.x + ((to.x - from.x) * step) / steps;
-    const y = from.y + ((to.y - from.y) * step) / steps;
-    nearest = Math.min(nearest, Math.hypot(point.x - x, point.y - y));
+    const dx = point.x - (from.x + ((to.x - from.x) * step) / steps);
+    const dy = point.y - (from.y + ((to.y - from.y) * step) / steps);
+    nearest = Math.min(nearest, dx * dx + dy * dy);
   }
-  return nearest;
+  return Math.sqrt(nearest);
 }
