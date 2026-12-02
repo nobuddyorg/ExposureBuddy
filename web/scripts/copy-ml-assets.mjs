@@ -9,6 +9,11 @@ export const RUNTIME_FILES = [
   'vision_wasm_internal.wasm',
 ];
 
+const ORT_FILES = [
+  'ort-wasm-simd-threaded.asyncify.mjs',
+  'ort-wasm-simd-threaded.asyncify.wasm',
+];
+
 /** Copies `RUNTIME_FILES` from the package's `wasm/` folder to `destination`; returns what it copied. */
 export function copyRuntime(packageDirectory, destination) {
   mkdirSync(destination, { recursive: true });
@@ -28,4 +33,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     resolve(web, 'public/ml'),
   );
   console.log(`public/ml: copied ${copied.join(', ')}`);
+  // Spike #62: ONNX Runtime Web's WebGPU build (Wasm and WebGPU providers in one binary), served from ml/ like MediaPipe.
+  for (const file of ORT_FILES)
+    copyFileSync(
+      resolve(web, 'node_modules/onnxruntime-web/dist', file),
+      resolve(web, 'public/ml', file),
+    );
+  console.log(`public/ml: copied ${ORT_FILES.join(', ')}`);
 }

@@ -44,3 +44,7 @@ next-env.d.ts
 
 # The MediaPipe Wasm runtime scripts/copy-ml-assets.mjs copies in; the model beside it is committed.
 /public/ml/vision_wasm_internal.*
+
+# Spike #62: the RF-DETR-Seg models scripts/export-rfdetr-seg.py writes, 40-150 MB each, never committed.
+/public/ml/rfdetr
+/public/ml/ort-wasm-*

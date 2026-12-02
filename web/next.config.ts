@@ -29,6 +29,13 @@ function appVersion(): string {
 const nextConfig: NextConfig = {
   output: 'export',
   images: { unoptimized: true },
+  turbopack: {
+    resolveAlias: {
+      // Spike #62: the build that loads its .wasm/.mjs from env.wasm.wasmPaths (ml/), not the bundle that drags 28 MB into _next/.
+      'onnxruntime-web/webgpu':
+        './node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs',
+    },
+  },
   trailingSlash: true,
   // `next dev` serves from the root; the base path applies only to the deployed build.
   basePath: isProduction ? EXPORT_BASE_PATH : '',
