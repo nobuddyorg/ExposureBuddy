@@ -336,8 +336,9 @@ is committed too and reproduced with `python -I scripts/quantize-lama-inpaint.py
 the script writes the same bytes on every run and prints the shapes, the size and the SHA-256.
 To refresh it, replace the file, record the new numbers in that design decision,
 rerun the e2e journey `e2e/journey/learned-fill.spec.ts`, and bump `ML_CACHE_NAME`
-(`exposurebuddy-ml-3` now): every installed copy then drops its ML cache and fetches
-each model again when it is next needed, the people model included. None of the ML
+(`exposurebuddy-ml-2` now): every installed copy then drops its ML cache and fetches
+each model again when it is next needed, the people model included. A new file
+needs no bump: the cache-first route fetches it on first use. None of the ML
 files is precached. `.pre-commit-config.yaml` exempts `public/ml/`
 from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
