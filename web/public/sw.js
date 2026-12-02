@@ -10,7 +10,7 @@ function cacheNameFor(search) {
 
 const CACHE_NAME = cacheNameFor(self.location.search);
 
-// 85 MB that change rarely outlive builds in a cache of their own; bump the number when public/ml/ changes.
+// 141 MB that change rarely outlive builds in a cache of their own; bump the number when a file in public/ml/ changes, not for a new one.
 const ML_CACHE_NAME = `${CACHE_PREFIX}ml-2`;
 
 // The prefix spares other sites' caches: every project page of an account shares one github.io origin.
@@ -24,7 +24,7 @@ function isHashedStaticAsset(pathname) {
   return pathname.includes('/_next/static/');
 }
 
-// Fetched only when a photo's people are to be found, then kept: that is what lets the mode work offline.
+// Fetched only when a model is first needed (people, movers, the learned fill), then kept: that is what lets them work offline.
 function isMlAsset(pathname) {
   return pathname.includes('/ml/');
 }

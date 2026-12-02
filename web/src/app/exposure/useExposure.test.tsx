@@ -295,7 +295,7 @@ describe('useExposure', () => {
       result.current.start(
         {
           ...burst([file('ok'), file('ok')]),
-          movers: { look: 'remove', detail: 'thorough' },
+          movers: { look: 'remove', detail: 'thorough', fill: 'surround' },
         },
         'low',
       ),

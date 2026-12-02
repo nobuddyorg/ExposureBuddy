@@ -221,7 +221,7 @@ arithmetic a unit test could have settled in milliseconds.
 | File inputs | A Blob in memory | **Real**, through the input element |
 | Randomness | Injected, seeded | Seeded through the same parameter |
 | Clocks, timers | Injected or faked | Real |
-| The people model and its runtime | Faked at the `exposure/ml/` seam: a model that answers with outputs of known shape; the decoding of those outputs is a real kernel | **Real**, on fixtures generated to be found |
+| The models (people, inpainting) and their runtime | Faked at the `exposure/ml/` seam: a model that answers with outputs of known shape; the decoding of those outputs, and the inpainting crops and blend, are real kernels | **Real**, on fixtures generated to be found |
 | The static host | Absent | **Real**: the export served under its base path, then the deployed origin |
 | The network | Absent | Real, and expected to carry nothing but the shell |
 

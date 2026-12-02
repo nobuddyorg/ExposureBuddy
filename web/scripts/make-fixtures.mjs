@@ -491,6 +491,33 @@ const BURSTS = [
   { name: 'burst-tiny', seed: 11, width: 320, height: 240, frameCount: 3 },
 ];
 const [street] = BURSTS.map(writeBurst);
+
+const CROWD_FRAMES = 4;
+/** How far the walker sways between two shots: less than a body's width over the burst, so a strip of ground is never seen. */
+const CROWD_SWAY = 11;
+
+/** A small burst with a walker swaying on one spot: someone hides the same strip of ground in every frame, so no photo shows it. */
+function writeCrowdBurst({ name, seed, width, height }) {
+  const directory = resolve(outputRoot, name);
+  const random = mulberry32(seed + 1);
+  const { image: background } = renderScene(seed, width, height);
+  for (const index of Array.from({ length: CROWD_FRAMES }, (_, at) => at)) {
+    const scene = { width, height, data: background.data.slice() };
+    const walker = {
+      ...WALKERS[0],
+      x: Math.round(width / 2 + (index - (CROWD_FRAMES - 1) / 2) * CROWD_SWAY),
+      feet: height - 12,
+      height: Math.round(height * 0.5),
+    };
+    paintWalker(scene, walker, WALKER_COLOR);
+    const transform = randomTransform(random, width);
+    const gain = 1 + between(random, -1, 1) * MAX_GAIN_JITTER;
+    const file = `frame-${String(index).padStart(2, '0')}.png`;
+    writePng(directory, file, renderFrame(scene, transform, gain, random));
+  }
+}
+
+writeCrowdBurst({ name: 'burst-crowd', seed: 13, width: 480, height: 360 });
 // Soft enough to be left out as blurred, sharp enough to still align (a 7 px smear no longer does).
 writePng(
   resolve(outputRoot, 'shaken'),

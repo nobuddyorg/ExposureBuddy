@@ -22,8 +22,9 @@ web/src/app/
   useWakeLock.ts   keeps the screen on while the pipeline runs
   useLeaveWarning.ts   asks to confirm leaving while a run or an unsaved result would be lost
   components/      React only: AppShell (chrome around every page), Header, Help,
-                   PhotoPicker, Progress, Result (with Paint/, the ghost brush), PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
-  exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment, burstMovers and burstStack (its steps),
+                   PhotoPicker, Progress, Result (with Paint/, the ghost brush; UnseenReport and InventedLayer, what the learned fill invented),
+                   PipelineError, ui/ (class helpers, Dialog, Switch, useObjectUrl)
+  exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment, burstMovers, burstStack and burstFill (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
                    useInferenceBackend (WebGPU or Wasm, for how many workers search a burst's movers),
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
@@ -47,23 +48,25 @@ web/src/app/
                    (detectionInput) and instance masks (instanceMask: one instance cut to its bounds, and whether a pixel is on it;
                    instances: found with their scores, merged across passes, in reading order; over shared bilinear taps), the user's
                    corrections to them (peopleEdit) and the mask they give (editedMask), person mask, grown (dilateMask) and added up
-                   (maskUnion), premultiplied layers, hole fill, line blur, noise, displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances) and the shadows they cast (moverShadows), worker message protocol (and unexpectedRequest, a handler's error for a message it does not know), pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+                   (maskUnion), premultiplied layers, hole fill, line blur, noise, displacement, render; the learned fill's crops
+                   (fillTiles), model input (fillInput) and feathered blend into the hole (fillBlend)
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances) and the shadows they cast (moverShadows), worker message protocol (and unexpectedRequest, a handler's error for a message it does not know), pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService; the learned fill: fillProtocol, fillService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
     containsPoint.ts   whether a point lies on a rectangle, its left and top edges included
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
-                   single.worker.ts, the single-photo mode's, which alone carries the ML runtime
+                   single.worker.ts, the single-photo mode's, and fill.worker.ts, the learned fill's: the two that carry the ML runtime
   exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
-                   (people and movers over an injected model), onnxModel (ONNX Runtime Web and the model from the app's own ml/ folder)
+                   (people and movers over an injected model), onnxModel (ONNX Runtime Web and the models from the app's own ml/ folder:
+                   the people model and the inpainting model)
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
-                   ml/ (rfdetr-seg-small.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
+                   ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
 web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
                    export-rfdetr-seg.py, the Python that reproduces the people model
-                   quantize-lama-inpaint.py, the Python that reproduces the 8-bit inpainting model #71 measured and declined
+                   quantize-lama-inpaint.py, the Python that reproduces the learned fill's 8-bit inpainting model
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
                    opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
                    decoded/ (gitignored raw RGBA); segmented/ (gitignored) the masks the people benchmark found
@@ -82,7 +85,7 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
   module whole, so one value from a kernel module would bring every kernel in
   it to the page.
 - `i18n/` imports nothing from `vision/` or `components/`.
-- The single-photo worker may also import `exposure/ml/`; `onnxruntime-web` is imported in `exposure/ml/onnxModel.ts` and nowhere else.
+- The single-photo and fill workers may also import `exposure/ml/`; `onnxruntime-web` is imported in `exposure/ml/onnxModel.ts` and nowhere else.
 - `e2e/` and `scripts/` never import `src/app/`; `src/app/` never imports them.
 
 ## The pipeline
@@ -443,6 +446,32 @@ sampled ones), which the coordinator reports as the `movers` and `trails` stages
 ([developer guide](../how-to/developer-guide.md#mover-search-timings); the numbers
 are in [design-decisions.md](../explanation/design-decisions.md#why-the-movers-of-a-burst-are-searched-on-two-workers-on-wasm-and-in-every-frame)).
 
+### What no photo showed, invented
+
+With `Remove`, the picker offers a switch, `learned-fill-toggle`, off by
+default: invent what no photo showed with a learned model instead of filling it
+from its surroundings (`MoversChoice.fill`, `learned` or `surround`). When it is
+on and the stack reports an unseen area, the coordinator runs `fillLearned`
+(`exposure/burstFill.ts`) after the trails and before the opening render:
+`take-unseen` has the stack worker fill its holes from their surroundings and
+move that background and the hole mask out (`unseen`); `fill.worker.ts`, started
+for this alone and stopped after, answers `fill` (with the folder the model is
+served from) by opening big-lama, 8-bit, on ONNX Runtime Web (WebGPU where the
+device has it, one Wasm thread elsewhere) and working through `fillTiles`'
+512² crops one after another (`pipeline/fillService.ts`): each crop's input from
+`fillInput`, the model's output blended into the hole by `fillBlend`, feathered
+over three pixels. Progress goes out as `fill-progress` with a `phase`: `model`
+(bytes fetched) and `fill` (crops done), which the coordinator reports as the
+`fill-model` and `filling` stages. `filled` carries the picture and the mask back;
+`adopt-fill` hands the picture to the stack worker, which takes it as its
+background. The mask stays on the main thread (1 byte per working pixel) as
+`ExposureResult.fill` (`learned`, with the invented area), which the result
+names (`result-unseen`) and draws over the picture on request (`invented-toggle`,
+`invented-overlay`). A model that fails leaves the surround fill and the run
+ends with `fill` `failed` and the cause, shown as `result-fill-error`; Cancel
+ends the run and stops the worker. The model is about 56 MB and is fetched only
+then, cached by the service worker's `ml/` route.
+
 ## The single-photo mode
 
 With exactly one photo picked, the picker offers this mode's action instead
@@ -549,16 +578,16 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice`                                                              |
-| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                    |
-| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                    |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                     |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                                          |
-| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                     |
-| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                             |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `learned-fill-toggle`, `standing-select`, `combine`, `picker-notice`                                                                                                   |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                                                                                |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                 |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                      |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                 |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                         |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy
@@ -571,7 +600,7 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   URL; `PAGES_BASE_URL` overrides it for a custom domain).
 - `public/sw.js` precaches the shell (`./`, `site.webmanifest`, `logo.svg`)
   and every file in `precache.json` at install, then serves `_next/static/**`
-  cache-first, `ml/**` (the model and its runtime) cache-first in a separate cache that outlives builds, and the shell network-first, one cache per build
+  cache-first, `ml/**` (the models and their runtime, none precached) cache-first in a separate cache that outlives builds, and the shell network-first, one cache per build
   (`NEXT_PUBLIC_BUILD_ID`); a new build's worker deletes the previous builds'
   caches and nothing else on the origin. `npm run build` runs
   `scripts/precache-manifest.mjs` after `next build`, which lists

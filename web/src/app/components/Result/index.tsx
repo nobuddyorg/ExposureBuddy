@@ -1,17 +1,21 @@
 'use client';
 
+import { useState } from 'react';
+
 import type { ShotDate } from '../../exposure/exifDate';
 import type { ExposureResult } from '../../exposure/runPipeline';
 import { useI18n } from '../../i18n/useI18n';
 import { useLeaveWarning } from '../../useLeaveWarning';
 import { ActionRow } from './ActionRow';
 import { AdjustPanel } from './AdjustPanel';
+import { InventedLayer } from './InventedLayer';
 import { overlayPixels } from './Paint/brushModel';
 import { PaintPanel } from './Paint/PaintPanel';
 import { PaintSurface } from './Paint/PaintSurface';
 import { usePaint } from './Paint/usePaint';
 import { ResultFigure } from './ResultFigure';
 import { SliderPanel } from './SliderPanel';
+import { UnseenReport } from './UnseenReport';
 import {
   sliderMax,
   toCompositeParams,
@@ -61,6 +65,8 @@ export default function Result({
       composite.setParams({ ...composite.params, ghostMask }),
   });
   const painting = paint.active && !compare.comparing;
+  const [showInvented, setShowInvented] = useState(false);
+  const { fill } = result;
 
   const sliders = toSliderValues(composite.params);
   const setSlider = (name: SliderName, value: number) =>
@@ -86,11 +92,6 @@ export default function Result({
   ).length;
   const skippedCount = totalCount - result.alignedCount - blurredCount;
   const longEdge = Math.max(result.width, result.height);
-  // A tenth of a percent at least: a share this line names is never shown as 0.
-  const unseenPercent = Math.max(
-    0.1,
-    Math.round(result.unseenShare * 1000) / 10,
-  );
 
   return (
     // Phone: one column. Desktop: the image beside the title, sliders and actions over the window's whole width, the pair centred so no gap opens around a portrait photo.
@@ -123,14 +124,12 @@ export default function Result({
             {tCount('result.blurred', blurredCount)}
           </p>
         )}
-        {result.unseenShare > 0 && (
-          <p
-            data-testid="result-unseen"
-            className="pt-1 text-sm text-foreground"
-          >
-            {t('result.unseen', { percent: unseenPercent })}
-          </p>
-        )}
+        <UnseenReport
+          share={result.unseenShare}
+          fill={fill}
+          showInvented={showInvented}
+          onShowInvented={setShowInvented}
+        />
       </div>
 
       <ResultFigure
@@ -141,7 +140,7 @@ export default function Result({
         alt={showingReference ? t('result.single_alt') : t('result.alt')}
         compare={compare}
         overlay={
-          painting && (
+          painting ? (
             <PaintSurface
               mask={paint.mask}
               grid={paint.grid}
@@ -150,6 +149,12 @@ export default function Result({
               tint={overlayPixels}
               onStroke={paint.apply}
             />
+          ) : (
+            showInvented &&
+            !showingReference &&
+            fill.kind === 'learned' && (
+              <InventedLayer invented={fill.invented} />
+            )
           )
         }
         caption={painting ? t('result.paint_caption') : undefined}

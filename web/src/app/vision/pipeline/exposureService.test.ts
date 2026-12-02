@@ -39,6 +39,8 @@ const STACK_REQUESTS: readonly WorkerRequest['type'][] = [
   'add-rows',
   'render',
   'render-reference',
+  'take-unseen',
+  'adopt-fill',
 ];
 
 describe('createExposureService', () => {

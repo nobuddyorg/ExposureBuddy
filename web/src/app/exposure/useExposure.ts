@@ -117,6 +117,10 @@ export function useExposure(
               trail: { standingBlur: movers.standingBlur },
             }),
           },
+          ...(movers?.look === 'remove' &&
+            movers.fill === 'learned' && {
+              learnedFill: { assetBase: pageAssetBase() },
+            }),
         },
         workers,
         signal: run.controller.signal,

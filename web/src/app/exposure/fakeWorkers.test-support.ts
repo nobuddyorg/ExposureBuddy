@@ -76,6 +76,7 @@ export interface FakeFactory extends WorkerFactory {
   readonly aligners: FakePort[];
   readonly stacks: FakePort[];
   readonly singles: FakePort[];
+  readonly fills: FakePort[];
 }
 
 export function createFakeFactory(
@@ -84,11 +85,15 @@ export function createFakeFactory(
   single: FakeHandler = () => {
     throw new Error('No single-photo worker was expected.');
   },
+  fill: FakeHandler = () => {
+    throw new Error('No fill worker was expected.');
+  },
 ): FakeFactory {
   const factory: FakeFactory = {
     aligners: [],
     stacks: [],
     singles: [],
+    fills: [],
     createAlignWorker() {
       const port = createFakePort(align);
       factory.aligners.push(port);
@@ -102,6 +107,11 @@ export function createFakeFactory(
     createSingleWorker() {
       const port = createFakePort(single);
       factory.singles.push(port);
+      return port;
+    },
+    createFillWorker() {
+      const port = createFakePort(fill);
+      factory.fills.push(port);
       return port;
     },
   };

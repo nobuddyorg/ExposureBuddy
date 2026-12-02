@@ -20,6 +20,7 @@ interface Picker {
     chooseReference(index: number): Promise<void>;
     clear(): Promise<void>;
     combine(): Promise<void>;
+    inventUnseen(): Promise<void>;
     open(): Promise<void>;
     singlePhoto(detail?: Detail): Promise<void>;
     removePhoto(index: number): Promise<void>;
@@ -42,6 +43,7 @@ interface Picker {
     dropzone: Locator;
     headline: Locator;
     input: Locator;
+    learnedFill: Locator;
     movers: Locator;
     moversDetail: Locator;
     notice: Locator;
@@ -82,6 +84,7 @@ export function initPicker(page: Page): Picker {
     dropzone: page.getByTestId('photo-dropzone'),
     headline: page.getByRole('main').getByRole('heading', { level: 1 }),
     input: page.getByTestId('photo-input'),
+    learnedFill: page.getByTestId('learned-fill-toggle'),
     movers: page.getByTestId('movers-select'),
     moversDetail: page.getByTestId('movers-detail-select'),
     notice: page.getByTestId('picker-notice'),
@@ -140,6 +143,10 @@ export function initPicker(page: Page): Picker {
     // Returns when the click landed, not when the pipeline finished: the spec watches progress and result.
     combine: async () => {
       await locators.buttons.combine.click();
+    },
+    // Offered only with Remove: what no photo showed is invented by the learned model instead of filled from its surroundings.
+    inventUnseen: async () => {
+      await locators.learnedFill.check();
     },
     open: async () => {
       await page.goto('', { waitUntil: 'networkidle' });

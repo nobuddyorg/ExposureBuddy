@@ -329,10 +329,17 @@ SHA-256, size and licence in the
 and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The people
 model is reproduced with `python scripts/export-rfdetr-seg.py public/ml` in a Python
 environment with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir`; it prints the shapes,
-the size and the SHA-256 to record. The 8-bit inpainting model the app does not
-ship ([declined for now](../explanation/design-decisions.md#why-what-no-photo-showed-is-not-filled-by-a-learned-model-yet))
-is reproduced with `python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx>` from
-Carve's ONNX port of big-lama, which it checks by its SHA-256. `.pre-commit-config.yaml` exempts `public/ml/`
+the size and the SHA-256 to record. The learned fill's model, `lama-inpaint.q8.onnx`
+(55.8 MB, [where it comes from](../explanation/design-decisions.md#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)),
+is committed too and reproduced with `python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx> public/ml`
+(Python with `onnx` and `numpy`) from Carve's ONNX port of big-lama, which it checks by its SHA-256;
+the script writes the same bytes on every run and prints the shapes, the size and the SHA-256.
+To refresh it, replace the file, record the new numbers in that design decision,
+rerun the e2e journey `e2e/journey/learned-fill.spec.ts`, and bump `ML_CACHE_NAME`
+(`exposurebuddy-ml-2` now): every installed copy then drops its ML cache and fetches
+each model again when it is next needed, the people model included. A new file
+needs no bump: the cache-first route fetches it on first use. None of the ML
+files is precached. `.pre-commit-config.yaml` exempts `public/ml/`
 from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
 it prints its table with the run. The benchmark on real bursts is

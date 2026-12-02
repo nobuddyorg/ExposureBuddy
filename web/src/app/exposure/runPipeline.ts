@@ -24,6 +24,7 @@ import {
   placeKept,
   type AlignmentRun,
 } from './burstAlignment';
+import { fillLearned, SURROUND_FILL, type UnseenFill } from './burstFill';
 import { findBurstMovers, type MoversOptions } from './burstMovers';
 import { stackBurst } from './burstStack';
 import { PipelineError, toPipelineFailure } from './failure';
@@ -42,6 +43,8 @@ export type PipelineStage =
   | 'movers'
   | 'trails'
   | 'stacking'
+  | 'fill-model'
+  | 'filling'
   | 'compositing';
 
 export interface PipelineProgress {
@@ -65,6 +68,11 @@ interface PipelineOptions {
   };
   /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background; without trails, the picture opens on that background alone. */
   readonly movers?: MoversOptions;
+  /** When set, what no photo showed is invented by the learned inpainting model (55.8 MB read from this folder, only then) instead of filled from its surroundings. */
+  readonly learnedFill?: {
+    /** Absolute URL of the folder the model and the Wasm runtime are served from. */
+    readonly assetBase: string;
+  };
 }
 
 export interface PipelineInput {
@@ -92,8 +100,10 @@ export interface ExposureResult {
   readonly totalCount: number;
   /** The long exposure shows the movers as trails along their paths, so the trail slider belongs in the panel and the ghosts open at full. */
   readonly trailedMovers: boolean;
-  /** The share (0–1) of the picture where every frame showed a mover, so no frame showed the scene: filled from its surroundings. */
+  /** The share (0–1) of the picture where every frame showed a mover, so no frame showed the scene. */
   readonly unseenShare: number;
+  /** How that share was filled; with the learned model, where it invented the picture. */
+  readonly fill: UnseenFill;
   /** The picture at the params the result opens with, rendered before the run resolves, so the result screen never shows an empty canvas. */
   readonly opening: {
     readonly params: CompositeParams;
@@ -263,6 +273,13 @@ export async function runPipeline(
         { type: 'set-trail', id: nextId(), ...trail },
         { transfer: transferablesOf(trail), signal },
       );
+    const fill =
+      options.learnedFill && unseen > 0
+        ? await fillLearned(
+            { workers, stack, signal, nextId, emit },
+            options.learnedFill.assetBase,
+          )
+        : SURROUND_FILL;
     emit('compositing', 0, 1);
     const defaults = defaultCompositeParams({
       frameCount: alignedCount,
@@ -287,6 +304,7 @@ export async function runPipeline(
       totalCount: total,
       trailedMovers: trail !== undefined,
       unseenShare: unseen / (rect.width * rect.height),
+      fill,
       opening: { params: openingParams, image: opening.image },
       render: (params) =>
         request<Rendered>(stack, { type: 'render', id: nextId(), params }).then(
