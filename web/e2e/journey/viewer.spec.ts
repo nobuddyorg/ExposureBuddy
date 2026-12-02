@@ -17,7 +17,7 @@ test.use({ viewport: { width: 480, height: 720 } });
 const PIPELINE_TIMEOUT = 120_000;
 
 test.describe('the full-screen view', () => {
-  test('opens, zooms, moves and closes by keyboard, and by pointer', async ({
+  test('opens, zooms, moves and closes by keyboard, by pointer and by two fingers', async ({
     on,
     page,
   }, testInfo) => {
@@ -67,6 +67,31 @@ test.describe('the full-screen view', () => {
     await app.result.do.openFullScreen();
     await expect(app.viewer()).toBeVisible();
     await app.viewer.do.wheelZoomIn();
+    await expect
+      .poll(() => app.viewer.do.zoomPercent())
+      .toBeGreaterThan(fitted);
+
+    // The toolbar's buttons step out and fit again; two fingers spread zoom in, and one drags the picture along.
+    const wheeled = await app.viewer.do.zoomPercent();
+    await app.viewer.do.zoomOut();
+    await expect.poll(() => app.viewer.do.zoomPercent()).toBeLessThan(wheeled);
+    await app.viewer.do.fit();
+    await expect.poll(() => app.viewer.do.zoomPercent()).toBe(fitted);
+    await app.viewer.do.pinchOut();
+    await expect
+      .poll(() => app.viewer.do.zoomPercent())
+      .toBeGreaterThan(fitted);
+    await expect
+      .poll(async () => (await app.viewer.do.canvasBox()).width)
+      .toBeGreaterThan(fittedBox.width);
+    const pinchedBox = await app.viewer.do.canvasBox();
+    await app.viewer.do.drag(-80);
+    await expect
+      .poll(async () => (await app.viewer.do.canvasBox()).x)
+      .toBeLessThan(pinchedBox.x);
+    await app.viewer.do.fit();
+    await expect.poll(() => app.viewer.do.zoomPercent()).toBe(fitted);
+    await app.viewer.do.zoomIn();
     await expect
       .poll(() => app.viewer.do.zoomPercent())
       .toBeGreaterThan(fitted);

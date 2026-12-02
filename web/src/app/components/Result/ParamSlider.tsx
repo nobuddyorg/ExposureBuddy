@@ -49,6 +49,7 @@ export function ParamSlider({
         </output>
         <button
           type="button"
+          data-testid={`${testId}-info`}
           aria-label={infoLabel}
           aria-expanded={helpShown}
           aria-controls={helpId}
@@ -73,6 +74,7 @@ export function ParamSlider({
       />
       <p
         id={helpId}
+        data-testid={`${testId}-help`}
         hidden={!helpShown}
         className="pb-1 text-xs text-muted-foreground"
       >

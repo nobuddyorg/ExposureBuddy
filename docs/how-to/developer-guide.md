@@ -90,7 +90,9 @@ renders the fixture's known background through the reference frame's transform
 (`e2e/burst.ts`), finds that crop in the result canvas, and asserts the road
 band with ghosts off is within a tolerance of the person-free scene, and
 further from it with ghosts on. `e2e/helpers.ts` fails any spec on an
-uncaught error or a console error.
+uncaught error or a console error, and stands in for the two device APIs a
+headless browser lacks: the screen wake lock and the share sheet, each a
+recorder the spec reads back.
 
 ### The e2e coverage report
 
@@ -108,6 +110,12 @@ It only maps to `src/app/**` on a build made with
 `E2E_COVERAGE_SOURCEMAPS=true`; a build without it (the deploy) has nothing to
 map to, so its "lines" would be a few dozen minified ones. CI's
 `build_and_test` sets both; the smoke test sets neither.
+
+`page.coverage` sees the page, not its workers, yet the bundler ships a module
+whole: a component that imports one function of a `vision/` module brings
+every kernel in it into the page bundle, where the report counts them as
+never run. Import what the page needs from a module the workers' kernels do
+not share, or expect the functions figure to drop.
 
 ```bash
 E2E_COVERAGE_SOURCEMAPS=true npm run build

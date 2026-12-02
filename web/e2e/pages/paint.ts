@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { opensBrowserMenu } from './menu';
 import { redrawnAfter } from './redraw';
 
 type Brush = 'keep' | 'empty';
@@ -16,6 +17,7 @@ interface Paint {
   (): Locator;
   do: {
     applyPresetByKeyboard(preset: Preset): Promise<void>;
+    opensBrowserMenu(): Promise<boolean>;
     selectBrush(brush: Brush): Promise<void>;
     selectBrushSize(size: BrushSize): Promise<void>;
     start(): Promise<void>;
@@ -66,6 +68,7 @@ export function initPaint(page: Page): Paint {
   };
   const redrawn = (change: () => Promise<void>) => redrawnAfter(canvas, change);
   const interactions = {
+    opensBrowserMenu: () => opensBrowserMenu(locators.surface),
     start: async () => {
       await openControls();
       if ((await locators.toggle.getAttribute('aria-pressed')) === 'false')

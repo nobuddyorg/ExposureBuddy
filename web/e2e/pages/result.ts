@@ -6,6 +6,7 @@ import {
 } from '@playwright/test';
 
 import type { DecodedPng } from '../png';
+import { opensBrowserMenu } from './menu';
 import { canvasDigest } from './redraw';
 
 type Slider = 'ghost' | 'blur' | 'glow' | 'people' | 'trail';
@@ -23,12 +24,17 @@ interface Result {
     openControls(): Promise<void>;
     openFullScreen(): Promise<void>;
     openFullScreenByKeyboard(): Promise<void>;
+    opensBrowserMenu(): Promise<boolean>;
     scrollToLastSlider(): Promise<void>;
     scrollToTop(): Promise<void>;
     releaseCompare(): Promise<void>;
     selectEffect(effect: Effect): Promise<void>;
+    share(): Promise<void>;
+    showStrengthHelp(): Promise<void>;
+    shareSavingInstead(): Promise<Download>;
     selectBackground(mode: Background): Promise<void>;
     setSlider(slider: Slider, fraction: number): Promise<void>;
+    setAngle(fraction: number): Promise<void>;
     setGrow(fraction: number): Promise<void>;
     setStrength(fraction: number): Promise<void>;
     changeSettings(): Promise<void>;
@@ -44,6 +50,7 @@ interface Result {
       download: Locator;
       fullScreen: Locator;
       share: Locator;
+      strengthInfo: Locator;
       changeSettings: Locator;
       newPhotos: Locator;
     };
@@ -54,9 +61,11 @@ interface Result {
     grow: Locator;
     skipped: Locator;
     blurred: Locator;
+    status: Locator;
     sliders: Record<Slider, Locator>;
     stats: Locator;
     strength: Locator;
+    strengthHelp: Locator;
     trails: Locator;
   };
 }
@@ -97,6 +106,7 @@ export function initResult(page: Page): Result {
       download: page.getByTestId('download'),
       fullScreen: page.getByTestId('open-viewer'),
       share: page.getByTestId('share'),
+      strengthInfo: page.getByTestId('strength-slider-info'),
       changeSettings: page.getByTestId('change-settings'),
       newPhotos: page.getByTestId('new-photos'),
     },
@@ -104,6 +114,7 @@ export function initResult(page: Page): Result {
     effect: page.getByTestId('effect-select'),
     skipped: page.getByTestId('result-skipped'),
     blurred: page.getByTestId('result-blurred'),
+    status: page.getByTestId('export-status'),
     sliders: {
       ghost: page.getByTestId('ghost-slider'),
       blur: page.getByTestId('blur-slider'),
@@ -114,6 +125,7 @@ export function initResult(page: Page): Result {
     stats: page.getByTestId('result-stats'),
     grow: page.getByTestId('grow-slider'),
     strength: page.getByTestId('strength-slider'),
+    strengthHelp: page.getByTestId('strength-slider-help'),
     trails: page.getByTestId('trails-toggle'),
   };
   // A large picture shows a preview first; the canvas is busy until the full-size picture of the change is drawn.
@@ -135,6 +147,13 @@ export function initResult(page: Page): Result {
       })
       .toBe(true);
   };
+  // A headless save dialog never resolves: without it the app takes the `<a download>` path, which Playwright can observe.
+  const withoutSaveDialog = () =>
+    page.evaluate(() =>
+      Object.defineProperty(window, 'showSaveFilePicker', {
+        value: undefined,
+      }),
+    );
   const interactions = {
     canvasDigest: () => canvasDigest(locators.canvas),
     // The backing store, not the CSS size: what the pipeline drew, at its resolution.
@@ -147,12 +166,7 @@ export function initResult(page: Page): Result {
         return { width: image.width, height: image.height, data: image.data };
       }),
     download: async () => {
-      // A headless save dialog never resolves: take the `<a download>` path, which Playwright can observe.
-      await page.evaluate(() =>
-        Object.defineProperty(window, 'showSaveFilePicker', {
-          value: undefined,
-        }),
-      );
+      await withoutSaveDialog();
       const [download] = await Promise.all([
         page.waitForEvent('download'),
         locators.buttons.download.click(),
@@ -209,6 +223,7 @@ export function initResult(page: Page): Result {
     openFullScreen: async () => {
       await locators.canvas.click();
     },
+    opensBrowserMenu: () => opensBrowserMenu(locators.canvas),
     openFullScreenByKeyboard: async () => {
       await locators.buttons.fullScreen.focus();
       await page.keyboard.press('Enter');
@@ -250,6 +265,13 @@ export function initResult(page: Page): Result {
       const changed = await setRangeValue(locators.strength, fraction);
       if (changed) await waitForRender(before);
     },
+    // `fraction` is 0–1 of the direction slider's range; returns once the canvas shows the streaks turned.
+    setAngle: async (fraction: number) => {
+      await interactions.openControls();
+      const before = await canvasDigest(locators.canvas);
+      const changed = await setRangeValue(locators.angle, fraction);
+      if (changed) await waitForRender(before);
+    },
     // `fraction` is 0–1 of the outline slider's range; returns once the canvas shows the grown mask.
     setGrow: async (fraction: number) => {
       await interactions.openControls();
@@ -274,6 +296,24 @@ export function initResult(page: Page): Result {
           { intervals: [250], timeout: 15_000 },
         )
         .toBe(true);
+    },
+    // Returns when the click landed; the share sheet itself is the browser's (helpers.ts records it).
+    share: async () => {
+      await locators.buttons.share.click();
+    },
+    // A share sheet that turns the image down: the app saves it instead, and this returns that download.
+    shareSavingInstead: async () => {
+      await withoutSaveDialog();
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        locators.buttons.share.click(),
+      ]);
+      return download;
+    },
+    // The info button beside the slider's value; on a phone the slider sits behind the "Adjust the look" bar.
+    showStrengthHelp: async () => {
+      await interactions.openControls();
+      await locators.buttons.strengthInfo.click();
     },
     // Back to the picker with the photos and the settings as they were.
     changeSettings: async () => {

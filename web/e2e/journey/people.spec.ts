@@ -26,7 +26,7 @@ function windowBytes(
 }
 
 test.describe('one photo, correcting who the effect covers', () => {
-  test('a person left out shows as photographed, pixel for pixel, and comes back with Space on their button', async ({
+  test('a person left out shows as photographed, pixel for pixel, comes back with Space on their button, and with everyone out the photo is untouched', async ({
     on,
     page,
   }, testInfo) => {
@@ -62,6 +62,8 @@ test.describe('one photo, correcting who the effect covers', () => {
     await app.people.do.show();
     const { persons } = app.people.locators;
     await expect(persons.first()).toHaveAccessibleName('Person 1, included');
+    // A tap leaves a person out; a press held too long must not open the browser's menu over them instead.
+    expect(await app.people.do.opensBrowserMenu()).toBe(false);
     await expectNoSeriousA11yViolations(page, testInfo);
 
     // A tap on the walker leaves them out: exactly one person is, and where they walked is the photo again.
@@ -82,9 +84,20 @@ test.describe('one photo, correcting who the effect covers', () => {
     );
     await expect(persons.nth(index)).toBeFocused();
     expect(await app.result.do.canvasDigest()).toBe(effectDigest);
+
+    // Everyone left out, one button after the other: nothing is left for the effect, and the picture is the photo as taken.
+    const count = await persons.count();
+    for (const person of Array.from({ length: count }, (_, at) => at))
+      await app.people.do.toggleByKeyboard(person);
+    await expect(persons.filter({ hasText: 'left out' })).toHaveCount(count);
+    expect(await app.result.do.canvasPixels()).toEqual(original);
+
+    // Hidden again, the detection no longer lies over the picture.
+    await app.people.do.hide();
+    await expect(app.people.locators.surface).toHaveCount(0);
   });
 
-  test('the brush adds what the model missed and Undo takes it back, without the model running again', async ({
+  test('the brush adds what the model missed, takes away what it found, and Undo takes each back, without the model running again', async ({
     on,
     page,
   }) => {
@@ -101,9 +114,21 @@ test.describe('one photo, correcting who the effect covers', () => {
     const opening = await app.result.do.canvasDigest();
 
     await app.paint.do.start();
+    expect(await app.paint.do.opensBrowserMenu()).toBe(false);
     await app.paint.do.selectBrush('keep');
     // Across the empty street at the top, where nobody was found.
     await app.paint.do.stroke({ x: 0.1, y: 0.15 }, { x: 0.6, y: 0.15 });
+    expect(await app.result.do.canvasDigest()).not.toBe(opening);
+    await app.paint.do.undo();
+    expect(await app.result.do.canvasDigest()).toBe(opening);
+
+    // The other brush takes away what the model found: down the left walker with the large brush, and Undo again.
+    await app.paint.do.selectBrush('empty');
+    await app.paint.do.selectBrushSize('large');
+    await app.paint.do.stroke(
+      { x: LEFT_WALKER.x, y: 0.65 },
+      { x: LEFT_WALKER.x, y: 0.95 },
+    );
     expect(await app.result.do.canvasDigest()).not.toBe(opening);
     await app.paint.do.undo();
     expect(await app.result.do.canvasDigest()).toBe(opening);

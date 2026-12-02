@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { opensBrowserMenu } from './menu';
 import { redrawnAfter } from './redraw';
 
 /** A point on the picture as fractions of its width and height, 0–1. */
@@ -11,6 +12,8 @@ interface Spot {
 interface People {
   (): Locator;
   do: {
+    hide(): Promise<void>;
+    opensBrowserMenu(): Promise<boolean>;
     show(): Promise<void>;
     tapAt(spot: Spot): Promise<void>;
     toggleByKeyboard(index: number): Promise<void>;
@@ -40,6 +43,12 @@ export function initPeople(page: Page): People {
       await bar.click();
   };
   const interactions = {
+    opensBrowserMenu: () => opensBrowserMenu(locators.surface),
+    hide: async () => {
+      await openControls();
+      if ((await locators.toggle.getAttribute('aria-pressed')) === 'true')
+        await locators.toggle.click();
+    },
     show: async () => {
       await openControls();
       if ((await locators.toggle.getAttribute('aria-pressed')) === 'false')

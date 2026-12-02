@@ -16,6 +16,8 @@ import {
   expectNoPageProblems,
   listBurst,
   mainLandmark,
+  recordShares,
+  shares,
 } from '../helpers';
 
 test.use({ locale: 'en-GB' });
@@ -38,6 +40,7 @@ test.describe('the whole journey', () => {
   }) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
     const problems = collectPageProblems(page);
+    await recordShares(page);
     const app = on(page);
 
     await app.picker.do.open();
@@ -154,6 +157,8 @@ test.describe('the whole journey', () => {
     await app.result.do.toggleCompare();
     await expect.poll(() => app.result.do.canvasDigest()).toBe(composite);
 
+    // Held, the picture shows a photo as taken; the browser's own menu, which a long press opens on a phone, stays shut.
+    expect(await app.result.do.opensBrowserMenu()).toBe(false);
     await app.result.do.holdCompare();
     await expect.poll(() => app.result.do.canvasDigest()).not.toBe(composite);
     await app.result.do.releaseCompare();
@@ -165,6 +170,19 @@ test.describe('the whole journey', () => {
     expect([bytes[0], bytes[1]], 'JPEG start-of-image marker').toEqual([
       0xff, 0xd8,
     ]);
+
+    // Share hands a JPEG to the device's share sheet, under the screen's title.
+    await app.result.do.share();
+    await expect
+      .poll(() => shares(page))
+      .toEqual([
+        {
+          title: 'Your long exposure',
+          files: [
+            { name: expect.stringMatching(/\.jpg$/), type: 'image/jpeg' },
+          ],
+        },
+      ]);
 
     await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();

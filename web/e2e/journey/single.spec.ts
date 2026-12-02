@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
-import { fixturePath } from '../helpers';
+import { fixturePath, recordShares, shares } from '../helpers';
 import { jpegSize } from '../jpeg';
 
 test.use({ locale: 'en-GB' });
@@ -102,6 +102,7 @@ test.describe('one photo, no burst', () => {
     page,
   }) => {
     test.setTimeout(SINGLE_TIMEOUT * 2);
+    await recordShares(page, 'fail');
     const app = on(page);
     await openWith(app, 'single/person.png');
     await expect(app.picker.locators.buttons.singlePhoto).toBeEnabled();
@@ -121,9 +122,19 @@ test.describe('one photo, no burst', () => {
     expect(smoke).not.toBe(motion);
     await app.result.do.selectEffect('liquid');
     await expect(app.result.locators.angle).toHaveCount(0);
+    // Unsure what a slider does, its info button says so beneath it.
+    await expect(app.result.locators.strengthHelp).toBeHidden();
+    await app.result.do.showStrengthHelp();
+    await expect(app.result.locators.strengthHelp).toHaveText(
+      'How far the effect reaches',
+    );
     await app.result.do.setStrength(1);
     await app.result.do.selectEffect('smear');
     await expect(app.result.locators.angle).toBeVisible();
+    // The smear runs along a direction of its own: turned a quarter, the streaks and so the picture change.
+    const along = await app.result.do.canvasDigest();
+    await app.result.do.setAngle(0.25);
+    expect(await app.result.do.canvasDigest()).not.toBe(along);
 
     // A wider outline takes more of the edges with the people, so the picture changes; back at 0 it is the first one again.
     const narrow = await app.result.do.canvasDigest();
@@ -152,6 +163,19 @@ test.describe('one photo, no burst', () => {
     await app.result.do.toggleCompare();
     const download = await app.result.do.download();
     expect(download.suggestedFilename()).toMatch(/\.jpe?g$/);
+
+    // A share sheet that turns the image down leaves it saved instead, and says so.
+    const saved = await app.result.do.shareSavingInstead();
+    expect(saved.suggestedFilename()).toMatch(/\.jpe?g$/);
+    expect(await shares(page)).toEqual([
+      {
+        title: 'Your ghosted photo',
+        files: [{ name: saved.suggestedFilename(), type: 'image/jpeg' }],
+      },
+    ]);
+    await expect(app.result.locators.status).toHaveText(
+      'Sharing did not work, so the image was saved instead.',
+    );
 
     await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();

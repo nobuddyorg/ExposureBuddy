@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+
 import { expect, type Locator, type Page } from '@playwright/test';
 
 type Quality = 'low' | 'standard' | 'high' | 'original';
@@ -10,6 +13,10 @@ interface Picker {
   (): Locator;
   do: {
     addPhotos(paths: readonly string[]): Promise<void>;
+    choosePhotos(paths: readonly string[]): Promise<void>;
+    dragAway(): Promise<void>;
+    dragOver(paths: readonly string[]): Promise<void>;
+    dropPhotos(paths: readonly string[]): Promise<void>;
     chooseReference(index: number): Promise<void>;
     clear(): Promise<void>;
     combine(): Promise<void>;
@@ -49,6 +56,15 @@ interface Picker {
   };
 }
 
+/** PNG fixtures as the page can rebuild them: name, MIME type and bytes. */
+function pngFiles(paths: readonly string[]) {
+  return paths.map((path) => ({
+    name: basename(path),
+    type: 'image/png',
+    bytes: [...readFileSync(path)],
+  }));
+}
+
 /** The first screen: the burst is chosen here and the pipeline started. */
 export function initPicker(page: Page): Picker {
   const root = page
@@ -80,10 +96,40 @@ export function initPicker(page: Page): Picker {
     thumbnails: page.getByTestId('photo-thumb'),
     tiles: page.getByTestId('photo-tile'),
   };
+  // PNG files dragged in from the desktop and held over the picker; dispatched, since Playwright drags only within the page.
+  const holdOver = async (paths: readonly string[]) => {
+    const dataTransfer = await page.evaluateHandle((files) => {
+      const transfer = new DataTransfer();
+      for (const { name, type, bytes } of files)
+        transfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+      return transfer;
+    }, pngFiles(paths));
+    await locators.dropzone.dispatchEvent('dragenter', { dataTransfer });
+    await locators.dropzone.dispatchEvent('dragover', { dataTransfer });
+    return dataTransfer;
+  };
   const interactions = {
-    // Straight into the hidden file input: the native chooser is not scriptable.
+    // Straight into the hidden file input, as the chooser hands the files over.
     addPhotos: async (paths: readonly string[]) => {
       await locators.input.setInputFiles([...paths]);
+    },
+    // The visible button's way: it opens the chooser, which Playwright answers with the files.
+    choosePhotos: async (paths: readonly string[]) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        locators.buttons.pick.click(),
+      ]);
+      await chooser.setFiles([...paths]);
+    },
+    dragOver: async (paths: readonly string[]) => {
+      await holdOver(paths);
+    },
+    dragAway: async () => {
+      await locators.dropzone.dispatchEvent('dragleave');
+    },
+    dropPhotos: async (paths: readonly string[]) => {
+      const dataTransfer = await holdOver(paths);
+      await locators.dropzone.dispatchEvent('drop', { dataTransfer });
     },
     chooseReference: async (index: number) => {
       await locators.tiles.nth(index).getByTestId('choose-reference').click();
