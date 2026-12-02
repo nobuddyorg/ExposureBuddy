@@ -23,6 +23,7 @@ import {
   type PipelineInput,
   type PipelineProgress,
 } from './runPipeline';
+import { GHOSTS_EVERYWHERE } from '../vision/stack/ghostMask';
 
 const WORKING = { width: 8, height: 6 };
 const HOMOGRAPHY = Float64Array.from([1, 0, 0.5, 0, 1, 0, 0, 0, 1]);
@@ -295,6 +296,7 @@ describe('runPipeline', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(rendered.data[0]).toBe(5);
     expect(stack.sent.at(-1)).toMatchObject({

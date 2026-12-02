@@ -19,6 +19,7 @@
     "fixtures": "node scripts/make-fixtures.mjs",
     "benchmark:photos": "node scripts/benchmark-photos.mjs",
     "benchmark:render": "node scripts/benchmark-render.mjs",
+    "benchmark:bursts": "node scripts/decode-bursts.mjs && vitest run --config vitest.benchmark.config.mts",
     "e2e": "playwright test",
     "lighthouse": "node scripts/lighthouse.mjs",
     "lighthouse:summary": "node scripts/lighthouse-summary.mjs",

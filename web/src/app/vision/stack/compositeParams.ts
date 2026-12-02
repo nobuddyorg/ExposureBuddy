@@ -1,4 +1,5 @@
 import { BACKGROUND_MODES, type CompositeParams } from '../types';
+import { GHOSTS_EVERYWHERE } from './ghostMask';
 
 /** The look a burst of many frames opens with, and what an invalid value falls back to. */
 export const DEFAULT_COMPOSITE_PARAMS: CompositeParams = {
@@ -8,6 +9,7 @@ export const DEFAULT_COMPOSITE_PARAMS: CompositeParams = {
   glow: 0.25,
   trails: false,
   trail: 1,
+  ghostMask: GHOSTS_EVERYWHERE,
 };
 
 export const MAX_GHOST_BLUR = 128;
@@ -47,6 +49,7 @@ export function defaultCompositeParams({
     glow: DEFAULT_COMPOSITE_PARAMS.glow,
     trails: DEFAULT_COMPOSITE_PARAMS.trails,
     trail: DEFAULT_COMPOSITE_PARAMS.trail,
+    ghostMask: DEFAULT_COMPOSITE_PARAMS.ghostMask,
   });
 }
 
@@ -57,7 +60,7 @@ export function trailCompositeParams(
   return { ...defaults, ghostStrength: 1, ghostBlur: 0, glow: 0, trail: 1 };
 }
 
-/** Returns `params` with strength and glow clamped to [0, 1], blur to [0, 32]; a NaN falls back to its default. */
+/** Returns `params` with strength and glow clamped to [0, 1], blur to [0, 128]; a NaN falls back to its default; the mask as it is. */
 export function clampCompositeParams(params: CompositeParams): CompositeParams {
   return {
     background: BACKGROUND_MODES.includes(params.background)
@@ -80,6 +83,7 @@ export function clampCompositeParams(params: CompositeParams): CompositeParams {
     // Anything but true, a value from outside included, is ghosts.
     trails: params.trails === true,
     trail: clampOrDefault(params.trail, 1, DEFAULT_COMPOSITE_PARAMS.trail),
+    ghostMask: params.ghostMask,
   };
 }
 

@@ -17,6 +17,8 @@
 /e2e/fixtures/generated
 # The benchmark's real photos, opened: `npm run benchmark:photos -- decrypt` writes them from benchmark/photos/.
 /benchmark/plain
+# The bursts decoded to raw RGBA for the burst benchmark: `npm run benchmark:bursts` writes them from plain/; outside plain/, so `encrypt` never seals them.
+/benchmark/decoded
 
 # next.js
 /.next/

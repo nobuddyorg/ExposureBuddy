@@ -312,7 +312,8 @@ SHA-256, size and licence in the
 [design decision](../explanation/design-decisions.md#why-the-kernels-are-plain-typescript-and-where-wasm-and-ml-come-in),
 and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
-it prints its table with the run.
+it prints its table with the run. The benchmark on real bursts is
+`npm run benchmark:bursts` ([below](#the-burst-benchmark)).
 
 ## Regenerate the e2e fixtures
 
@@ -366,6 +367,39 @@ npm run benchmark:photos -- encrypt   # plain/ -> photos/, after adding or chang
 `plain/bursts/<name>/` one folder per burst. Add a photo to `plain/`, run
 `encrypt`, and commit the `.enc` files only. An unchanged photo seals to the
 same bytes, so `encrypt` is safe to run again.
+
+### The burst benchmark
+
+```bash
+cd web
+npm run benchmark:photos -- decrypt   # once, and after a burst was added
+npm run benchmark:bursts              # every burst, today's pipeline, one set of tables each
+BENCHMARK_QUALITY=standard npm run benchmark:bursts   # another output size: low, standard, high (default: original)
+```
+
+`scripts/decode-bursts.mjs` first decodes every photo under `plain/bursts/`
+in Chromium (`CHROMIUM_EXECUTABLE_PATH` picks the binary, as for the e2e
+suite), with `createImageBitmap` and the EXIF orientation applied as the align
+workers do, and writes raw RGBA to the gitignored `benchmark/decoded/`
+(about 36 MB per 9 MP photo; a photo already decoded is skipped). Then
+`vitest.benchmark.config.mts` runs
+`src/app/exposure/benchmark/bursts.benchmark.test.ts`, which `npm test`
+leaves out: every burst goes through `runPipeline` with the app's own align
+and stack services in one Node process, as Classic at the chosen output size
+with a 2 GiB budget, and the run prints Markdown tables (time per step,
+memory, alignment residual per photo, sharpness kept, ghost residue) ready
+for [design-decisions.md](../explanation/design-decisions.md#why-burst-quality-is-measured-in-node-on-the-apps-own-pipeline).
+The full-size cathedral burst takes about four minutes and 0.8 GiB on four cores: 67 s of that is the pipeline, and most of the rest is the alignment residual's search.
+
+A burst needs its regions marked before it can run:
+`benchmark/regions/<burst>.json` names the reference photo, five static
+patches (`centre`, `upper left`, `upper right`, `lower left`, `lower right`:
+the static scene's centre and corners, wherever they are in the frame) and one
+`ground` region people walk across, as rectangles in the reference photo's
+pixels with a note on what each covers. Mark them on a downscaled copy of the
+reference; keep every patch on textured, static structure and inside the area
+every frame covers (the run says which region leaves the crop). The file holds
+coordinates only, no image content, so it is committed as it is.
 
 ## Deploy to GitHub Pages
 

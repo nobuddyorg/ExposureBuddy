@@ -8,6 +8,7 @@ import {
   toSliderValues,
   type SliderValues,
 } from './sliderValues';
+import { GHOSTS_EVERYWHERE } from '../../vision/stack/ghostMask';
 
 const CURRENT = {
   background: 'median' as const,
@@ -16,6 +17,7 @@ const CURRENT = {
   glow: 0,
   trails: false,
   trail: 1,
+  ghostMask: GHOSTS_EVERYWHERE,
 };
 
 describe('slider values', () => {
@@ -41,6 +43,7 @@ describe('slider values', () => {
       glow: 1,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 
@@ -54,6 +57,7 @@ describe('slider values', () => {
       background: 'mode',
       trails: true,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
       ghostStrength: 0.5,
     });
   });
@@ -71,6 +75,7 @@ describe('slider values', () => {
       glow: 1,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
   });
 

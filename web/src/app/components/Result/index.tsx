@@ -6,6 +6,9 @@ import { useI18n } from '../../i18n/useI18n';
 import { useLeaveWarning } from '../../useLeaveWarning';
 import { ActionRow } from './ActionRow';
 import { AdjustPanel } from './AdjustPanel';
+import { PaintPanel } from './Paint/PaintPanel';
+import { PaintSurface } from './Paint/PaintSurface';
+import { usePaint } from './Paint/usePaint';
 import { ResultFigure } from './ResultFigure';
 import { SliderPanel } from './SliderPanel';
 import {
@@ -31,7 +34,7 @@ export interface ResultProps {
   shotDate: ShotDate;
 }
 
-/** The result screen: the composite on a canvas, the three sliders, compare, save, share, and the ways back to the picker. */
+/** The result screen: the composite on a canvas, the three sliders, the ghost brush, compare, save, share, and the ways back to the picker. */
 export default function Result({
   result,
   totalCount,
@@ -49,6 +52,14 @@ export default function Result({
   const exporter = useExport(canvasRef, { shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
+
+  const paint = usePaint({
+    mask: composite.params.ghostMask,
+    size,
+    onMask: (ghostMask) =>
+      composite.setParams({ ...composite.params, ghostMask }),
+  });
+  const painting = paint.active && !compare.comparing;
 
   const sliders = toSliderValues(composite.params);
   const setSlider = (name: SliderName, value: number) =>
@@ -115,25 +126,40 @@ export default function Result({
         final={composite.final}
         alt={showingReference ? t('result.single_alt') : t('result.alt')}
         compare={compare}
+        overlay={
+          painting && (
+            <PaintSurface
+              mask={paint.mask}
+              grid={paint.grid}
+              radius={paint.radius}
+              value={paint.value}
+              onStroke={paint.apply}
+            />
+          )
+        }
+        caption={painting ? t('result.paint_caption') : undefined}
       />
 
       <div className="space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
-          <SliderPanel
-            values={sliders}
-            background={composite.params.background}
-            max={sliderMax(longEdge)}
-            disabled={compare.comparing}
-            onChange={setSlider}
-            onBackgroundChange={(background) =>
-              composite.setParams({ ...composite.params, background })
-            }
-            trailed={result.trailedMovers}
-            trails={composite.params.trails}
-            onTrailsChange={(trails) =>
-              composite.setParams({ ...composite.params, trails })
-            }
-          />
+          <div className="space-y-4">
+            <SliderPanel
+              values={sliders}
+              background={composite.params.background}
+              max={sliderMax(longEdge)}
+              disabled={compare.comparing}
+              onChange={setSlider}
+              onBackgroundChange={(background) =>
+                composite.setParams({ ...composite.params, background })
+              }
+              trailed={result.trailedMovers}
+              trails={composite.params.trails}
+              onTrailsChange={(trails) =>
+                composite.setParams({ ...composite.params, trails })
+              }
+            />
+            <PaintPanel paint={paint} disabled={compare.comparing} />
+          </div>
         </AdjustPanel>
         <ActionRow
           shareSupported={exporter.shareSupported}

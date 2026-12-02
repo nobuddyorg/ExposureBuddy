@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { boxBlurInPlace } from './boxBlur';
 import { composite } from './composite';
+import { GHOSTS_EVERYWHERE } from './ghostMask';
 import { flatFrame, stackFrames } from './synthetic.test-support';
 
 vi.mock('./boxBlur', async (importOriginal) => {
@@ -29,6 +30,7 @@ describe('composite blur work', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(boxBlurInPlace).not.toHaveBeenCalled();
   });
@@ -42,6 +44,7 @@ describe('composite blur work', () => {
       glow: 0,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(boxBlurInPlace).toHaveBeenCalledTimes(3);
     expect(vi.mocked(boxBlurInPlace).mock.calls.map((call) => call[2])).toEqual(
@@ -58,6 +61,7 @@ describe('composite blur work', () => {
       glow: 0.5,
       trails: false,
       trail: 1,
+      ghostMask: GHOSTS_EVERYWHERE,
     });
     expect(vi.mocked(boxBlurInPlace).mock.calls.map((call) => call[2])).toEqual(
       [14, 14, 14],

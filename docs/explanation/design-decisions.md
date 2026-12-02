@@ -153,6 +153,18 @@ picture the screen already holds instead of asking the worker for another
 render, so opening it costs one more canvas, not a second run of the
 composite, and what it shows is exactly what would be saved.
 
+## Why the ghost brush paints a coarse mask, only in paint mode, and travels with every render
+
+A burst rarely wants the same thing everywhere: light trails on the road, but no people on the pavement. The result therefore lets the user paint, region by region, whether movers stay as ghosts or the empty scene shows. The composite becomes `background + mask × (ghostStrength × blur(moved − background) + glow × blur(max(moved − background, 0)))`: where the mask is 0 the pixel is the background, where it is 1 it is the composite the sliders made. The issue's open questions were settled as follows.
+
+- **Input.** A round brush, painted with a finger or the mouse, in two modes (**Empty scene**, the default, since removing is the usual wish, and **Keep ghosts**), three sizes (a radius of 3, 6 and 12 % of the long edge, so a size covers the same part of any result) and **Undo** over the last 20 strokes and presets. Painting fights pinch-zoom and the tap that opens the full-screen view, so it happens only in an explicit **paint mode**: a switch lays a surface over the picture with `touch-action: none`, and only that surface stops the page scrolling and zooming under a finger. With it off, the picture is a viewer as before (#74); the full-screen view never paints. A second finger is ignored rather than turned into a second stroke. The tint over the painted cells shows what was painted, since an empty-scene stroke over a place nothing moved changes nothing visible.
+- **Resolution against memory.** One byte per cell of 4 × 4 working pixels: a sixteenth of a byte per pixel, 120 kB at 1600 × 1200, against 1 byte per pixel at full resolution, which would have been 1.9 MB on top of the render's peak. A brush is tens of cells wide at every size, so the coarse grid loses nothing a finger can aim at; the cell edges never show because the mask is feathered (three passes of a one-cell box blur, about a 6 px Gaussian) and stretched bilinearly between cell centres. While it renders the worker holds the cells and the feathered weights as floats, a third of a byte per pixel; the screen keeps up to 20 masks for Undo, 2.4 MB at 1600 × 1200. A mask of one value everywhere, as every result opens, is neither feathered nor stretched: the composite fills its rows with that value. Measured in Node 22 on four shared cores with a synthetic five-frame stack (median of eight runs), one composite took 232 ms before and 228 ms after at 1600 × 1200 without painting, 285 ms with a painted mask; 505, 508 and 622 ms at 2400 × 1800. The painted render pays for stretching the mask once per row and colour channel (the rows are not kept: a full-size weight layer would cost 4 bytes per pixel); the cells are blended down first, then across, so a pixel costs one interpolation. A stroke step (a segment of the drag) costs 0.6 ms on the 400 × 300 grid and 1.1 ms on the 600 × 450 one: the brush visits every cell, which keeps it free of bounding-box arithmetic and costs nothing a pointer event notices.
+- **Background estimate per region.** No: the mask only switches the ghosts and glow on and off. Picking the background estimate per region would need a second mask, a choice per stroke and a composite that blends two backgrounds; nobody has asked for it, and the background select still applies to the whole picture.
+- **Keyboard and screen reader.** The painting itself is pointer-only, and the paint surface is hidden from assistive technology (it only tints what the picture shows). The same masks a keyboard can reach are the four presets, plain buttons in the same card: **Ghosts everywhere**, **Empty scene everywhere**, **Ghosts only in the top half** and **Ghosts only in the bottom half** (a street's road is usually in one half, its pavement or sky in the other), with **Undo** after them. A grid of cells toggled by keyboard was considered and left out: hundreds of cells are not something a screen reader user can paint with, and four presets are honest about what is offered.
+- **Tests.** The compositing is pure and tested on synthetic stacks with known answers (`vision/stack/composite.mask.test.ts`: mask 0 is the background exactly, mask 1 the unmasked composite exactly, a half preset keeps one half to the bit and empties the other, the seam in between lies between the two), the feathering and the stretching by property (`ghostMask.test.ts`: weights stay in [0, 1] and between the cells around them), and the brush by known shapes and a property against an independent distance (`vision/image/brush.test.ts`). The kernels live in `vision/` because #73 will reuse the brush for the single-photo detection mask. `e2e/journey/paint.spec.ts` combines the street burst, paints a real mouse stroke along the road where the walker crossed, and checks that the band moved toward the empty scene while the rows far above did not change by a byte; Undo and the presets, by keyboard, bring back the opening picture exactly.
+
+The mask is a composite parameter (`CompositeParams.ghostMask`), so it travels whole with every `render` request rather than living in the stack worker behind a `set-mask` message. A separate message would need its own ordering against renders that `useLiveRender` drops or replaces; in the params, the newest render always carries the look and the mask of the same change, and a copy of 120 kB per render is nothing beside the render. The painted mask is not kept across **Change settings**: a new run may have another crop, and keeping it would need resampling for a wish nobody has stated yet.
+
 ## Why export is a JPEG through a canvas and Web Share
 
 The result lives as RGBA in the stack worker. Exporting draws it at working resolution onto a canvas and asks the browser for a JPEG: no encoder in the bundle, the browser's own hardware-backed one, and a format every phone gallery and chat accepts without conversion. On a phone the natural destination is the share sheet, so when `navigator.canShare({ files })` says the browser can share files, the JPEG goes to `navigator.share`; otherwise, and when sharing fails or is dismissed, it goes to a download link and the notice says so. PNG would be lossless and three times the size for a photograph; WebP would be smaller but still not universal in the places a long exposure gets sent to.
@@ -203,6 +215,8 @@ Line coverage answers "did this run", not "would a real bug here have been caugh
 
 The rendering layer stays off the list. JSX and Tailwind class strings produce thousands of near-equivalent mutants, a multi-minute run and a score that means nothing; a component's behaviour is proven by its component test and its journey's e2e case. A scoped run finishes in minutes and produces a number worth acting on, which is why CI runs it on every PR rather than only on `main`. Once the list grew past what one CI job could run in four hours, a forced full run on every push to `main` stopped finishing at all, and no PR got a cache to start from. So the run is split into six parallel shards, PRs and `main` both run incrementally, and a weekly scheduled run reruns everything: Stryker's incremental mode cannot see a change in a module a target imports or in a dependency, and a week is the longest that gap stays open. A lockfile-only change, such as a Dependabot bump, does not trigger a run at all, because no code or test under mutation changed. There is no `Stryker disable` or `/* v8 ignore */` in `src/`; a survivor is a missing assertion or dead code to delete, and what genuinely remains stays visible in the report.
 
+The benchmarks stay out of the mutation run too (`vitest.mutation.config.mts` excludes `stackingQuality.test.ts`; `*.benchmark.test.ts` never runs under `npm test`). They assert quality floors over whole bursts, so under per-test coverage every mutant in an ORB, RANSAC or warp kernel would rerun them. Measured on 4 shared cores with one other job running, Stryker's dry run of the whole list: 5 min 35 s for 1 563 tests with the exclusion, 7 min 50 s with `stackingQuality.test.ts` back in, five tests that add 146 s of coverage overhead. With the run split into six shards, the weekly full runs finished with their slowest shard at 92, 40 and 52 minutes, against a 150-minute cap.
+
 ## Why the e2e fixtures are generated, never committed
 
 The journey test needs a burst whose right answer is known: a background image, a walker, and every frame's transform and gain, so the spec can render the expected scene and compare. Real photos have no ground truth, and a directory of ONGs in git would be megabytes that change every time the scene changes. `npm run fixtures` writes the bursts from a seeded generator, byte-identical on every run, with a `meta.json` per burst; the directory is gitignored and CI regenerates it before every build the suite follows. Changing the scene is a change to one script, reviewed as code. The same generator writes a tiny burst for the fast path, two unrelated scenes for the error journey, and a file that is not an image.
@@ -210,6 +224,79 @@ The journey test needs a burst whose right answer is known: a background image, 
 ## Why the benchmark photos are committed sealed, with the key beside them
 
 The synthetic fixtures have a known answer, but they cannot show what a phone photo does to the pipeline: a crowd, a statue the model takes for a person, a wide-angle lens, a hand that drifts. Those need real photos, and real photos of a square show people who never agreed to be in a public repository. So `web/benchmark/photos/` holds them encrypted (AES-256-GCM, one file per photo) and `npm run benchmark:photos -- decrypt` opens them into the gitignored `web/benchmark/plain/`. The key, `web/benchmark/photos.key`, is committed too: the owner's decision. That keeps the photos out of image search, the repository browser and scrapers; it does not keep them from someone who reads the repository and runs the script, and it is not meant to. The initialisation vector follows from the photo's content, so sealing an unchanged photo writes the same bytes and git sees no change. The large-file hook leaves this folder out, because a full-size photo is about 3 MB and cannot be split. Rejected: plain photos (findable), base64 or a renamed extension (opened by any viewer that sniffs the content), a key outside the repository (the set would be lost with it, and nothing here is worth that risk).
+
+## Why burst quality is measured in Node on the app's own pipeline
+
+The synthetic stacking benchmark has a known answer, but it cannot show what softens or dirties a real result: parallax, lens distortion, rolling shutter, a crowd. `npm run benchmark:bursts` runs the real bursts in `web/benchmark/photos/bursts/` through today's pipeline and prints, per burst, measures that need no ground truth.
+
+**How it runs.** Each burst goes through `runPipeline` itself, the coordinator the app runs, with the app's own align and stack services behind in-process worker ports (`exposure/benchmark/inProcessWorkers.test-support.ts`), as Classic with a 2 GiB budget (what headless Chromium's 8 GiB earns) and the pool size this machine's cores give. The working-size plan, the order of the steps, the learned second try, the blurred-frame check, the strips, the crop, the denoising and the opening render are therefore exactly the app's, and a change to any of them shows in the next run without touching the benchmark. Only decoding happens beforehand: `scripts/decode-bursts.mjs` decodes every photo in Chromium with `createImageBitmap` and its EXIF orientation, as an align worker does, to raw RGBA at the photo's own size. At the Original size the working size is the photo's own, so the frames are what the app's canvas draws; at a smaller size `resizeRgba` stands in for the canvas. Rejected: driving the built app through Playwright. It would time the real workers in parallel, but the measures need what only the stack worker holds (every frame as warped, the crop, every background), which would take test hooks in the shipped app, and the browser's memory is not the pipeline's.
+
+The price is in the two cost numbers. The seconds are one Node thread doing every worker's share in turn, so the aligning step is the sum over the frames, not the browser's wall time with three align workers. The memory is one process holding what the app spreads over a main thread and four workers, measured as the peak resident set, garbage not yet collected included: an upper bound, printed beside what the budget's arithmetic expects of the same plan.
+
+**The measures** are kernels in `vision/quality/`, unit-tested on synthetic images with known answers. Where they look is marked by hand per burst in `web/benchmark/regions/<burst>.json`: five static patches on textured structure in the centre of the static scene and towards its four corners (in the cathedral burst the frame's own corners are sky and crowd, so the corners are the building's), and one region of ground people walk across. The marks were set on a downscaled copy of the reference and are approximate; they are coordinates only, so they are committed plain.
+
+- **Sharpness kept:** the variance of the 4-neighbour Laplacian over each patch, of the opening render and of each background alone (Ghosts and Glow at 0), as a share of the same patch of the reference frame, cropped alike.
+- **Alignment residual:** in the same patches, every frame as it reaches the stack worker against the reference, at the working size. Each 32 px square with texture in two directions (its gradient's weaker direction at least a quarter of the stronger) is found in the frame within ±8 px by normalised cross-correlation, needing 0.9, and refined by one Lucas–Kanade step; how far it moved is the residual. Squares rather than the alignment's ORB features, because FAST corners sit on whole pixels at the 960 px alignment size, more than 4 px apart at this burst's full size, too coarse for the sub-pixel errors that soften a stack; the squares recover a known shift to within 0.05 px. A mover in a square fails the correlation and is left out.
+- **Ghost residue:** in the ground region, the mean distance of each pixel's luma from the region's median luma, and of its chroma (Cb, Cr) from the median chroma, in 8-bit levels. The paving's own pattern is part of both, so they compare backgrounds and versions, not an absolute; the reference frame's row, people included, gives the scale.
+- **Seconds per step and peak memory**, with the working size and the frame count.
+
+### The cathedral burst, today's pipeline
+
+Measured 2026-12-01 at commit c6c5b37 with Node 22 on a 4-core cloud machine: 13 hand-held photos of 2252 × 4000, reference frame-07, Classic. At the Original size the working size is the photo's own and the plan is one pass with three align workers; all 13 photos are stacked and the result is 2127 × 3733. Standard (900 × 1600, result 857 × 1505) is given beside it as the cheaper point to compare against.
+
+| Size                  | Reference | Aligning | Stacking | Opening render | Total  | Peak resident | Budget's arithmetic |
+| --------------------- | --------- | -------- | -------- | -------------- | ------ | ------------- | ------------------- |
+| Original, 2252 × 4000 | 0.9 s     | 34.1 s   | 21.1 s   | 11.0 s         | 67.1 s | 0.82 GiB      | 0.72 GiB of 2 GiB   |
+| Standard, 900 × 1600  | 0.7 s     | 12.1 s   | 3.3 s    | 1.9 s          | 18.1 s | 0.29 GiB      | 0.24 GiB of 2 GiB   |
+
+**Alignment residual** at the Original size, in working pixels: the median distance of each patch's matched 32 px squares, with matched of textured squares in brackets.
+
+| Photo                         | Inliers | Centre       | Upper left   | Upper right    | Lower left    | Lower right    |
+| ----------------------------- | ------- | ------------ | ------------ | -------------- | ------------- | -------------- |
+| 01                            | 184/216 | 0.83 (90/90) | 0.70 (79/83) | 0.48 (118/119) | 0.50 (71/110) | 1.85 (109/114) |
+| 02                            | 216/231 | 1.41 (89/90) | 1.30 (82/83) | 0.57 (118/119) | 1.91 (78/110) | 3.35 (105/114) |
+| 03                            | 252/271 | 0.39 (87/90) | 0.50 (83/83) | 0.45 (119/119) | 0.50 (70/110) | 2.17 (104/114) |
+| 04                            | 219/237 | 0.73 (83/90) | 2.15 (81/83) | 0.53 (117/119) | 1.36 (77/110) | 1.52 (100/114) |
+| 05                            | 213/229 | 0.73 (87/90) | 1.05 (81/83) | 0.61 (114/119) | 0.61 (63/110) | 1.77 (103/114) |
+| 06                            | 173/240 | 5.58 (85/90) | 7.17 (7/83)  | 2.49 (118/119) | – (0/110)     | 6.05 (95/114)  |
+| 08                            | 231/263 | 0.52 (89/90) | 0.84 (81/83) | 0.85 (119/119) | 0.68 (68/110) | 0.97 (104/114) |
+| 09                            | 209/234 | 0.82 (88/90) | 1.61 (81/83) | 1.06 (118/119) | 1.13 (76/110) | 1.45 (106/114) |
+| 10                            | 233/253 | 1.22 (89/90) | 1.62 (80/83) | 0.49 (119/119) | 0.59 (66/110) | 1.25 (98/114)  |
+| 11                            | 204/228 | 0.94 (85/90) | 1.19 (81/83) | 0.60 (119/119) | 0.98 (78/110) | 1.55 (103/114) |
+| 12                            | 204/232 | 1.34 (90/90) | 1.27 (83/83) | 0.74 (119/119) | 1.63 (81/110) | 2.50 (101/114) |
+| 13                            | 190/213 | 0.80 (88/90) | 1.20 (83/83) | 0.73 (119/119) | 0.86 (67/110) | 1.59 (105/114) |
+| All, median · 90th percentile |         | 0.91 · 1.71  | 1.18 · 2.06  | 0.65 · 1.26    | 0.88 · 1.74   | 1.87 · 4.17    |
+| Standard, all                 |         | 0.53 · 0.75  | 0.51 · 1.07  | 0.52 · 0.69    | 0.61 · 1.14   | 0.59 · 1.04    |
+
+**Sharpness kept**, the variance of the Laplacian over each patch as a share of the reference frame's (Original, then Standard):
+
+| Patch                      | Reference (levels²) | Opening | Median  | Trimmed | Clipped | Mode    |
+| -------------------------- | ------------------- | ------- | ------- | ------- | ------- | ------- |
+| Centre                     | 1402                | 57 %    | 57 %    | 53 %    | 51 %    | 117 %   |
+| Upper left                 | 1313                | 57 %    | 57 %    | 55 %    | 56 %    | 80 %    |
+| Upper right                | 1206                | 48 %    | 48 %    | 50 %    | 50 %    | 67 %    |
+| Lower left                 | 868                 | 47 %    | 47 %    | 44 %    | 45 %    | 99 %    |
+| Lower right                | 582                 | 46 %    | 46 %    | 43 %    | 45 %    | 94 %    |
+| Standard, centre · corners | 4847 · 1914–4341    | 37–49 % | 37–49 % | 40–53 % | 39–52 % | 47–65 % |
+
+**Ghost residue** on the ground, in 8-bit levels (Original; Standard is within 0.7 of every value):
+
+| Picture                                  | Luma deviation | Colour error |
+| ---------------------------------------- | -------------- | ------------ |
+| Reference frame, people included         | 34.9           | 4.5          |
+| Opening render (median, default sliders) | 18.5           | 3.3          |
+| Median alone                             | 25.9           | 4.1          |
+| Trimmed mean alone                       | 17.5           | 2.2          |
+| Clipped mean alone                       | 16.7           | 3.7          |
+| Mode alone                               | 45.8           | 15.5         |
+
+What the numbers say, for the sub-issues that follow:
+
+- **The stack keeps about half of the reference frame's detail** on the building at full size (46–57 % with the median), and less at Standard (37–49 %), where a pixel holds more detail to lose. This is the softness the owner saw.
+- **The global homography leaves about a pixel almost everywhere at full size, and more towards the lower right** (median 1.87 px, a tenth of the squares beyond 4 px). That is the wide-angle lens's corner and the drift, which a single homography cannot follow, and it is enough on its own to explain most of the softening. At Standard the same error is about half a pixel.
+- **Frame 06 is aligned badly and still stacked:** 5–7 px in three patches, and its lower-left squares match nowhere within 8 px. Its inlier count (173 of 240) looks normal, and it was not dropped as blurred, so neither existing check catches it.
+- **The mode's sharpness above 100 % is not detail.** It takes one frame's value per pixel from a window, so it keeps that frame's noise and the edges where it switches frames. Its ghost residue is the worst of all (45.8, colour error 15.5), which is the coloured speckle the owner described.
+- **On the ground, the trimmed and clipped means clean best** (16.7–17.5 in luma against 34.9 for the single frame) and the median does less well (25.9). None comes near an empty square: thirteen frames are too few for this crowd.
 
 ## npm audit: what's overridden and what's accepted risk
 

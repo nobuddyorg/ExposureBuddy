@@ -586,6 +586,16 @@ and a gate that flakes is a gate that gets removed. Regressions are caught by
 the number in the PR, and by the rule that a claim of speed names its
 resolution.
 
+**Quality on real photos is a benchmark, not a test.** `npm run
+benchmark:bursts` runs real hand-held bursts through `runPipeline` with the
+app's own services and prints measures that need no ground truth: sharpness
+kept on hand-marked static patches, the alignment residual left there, ghost
+residue on marked ground, seconds and memory. Like the synthetic stacking
+benchmark it is a measurement quoted in the PR that changes the pipeline, never
+a gate, and `npm test` leaves it out; its measures are kernels in
+`vision/quality/`, unit-tested on synthetic images with known answers like any
+other.
+
 **Memory is arithmetic.** The working size comes from a budget function that
 takes the frame count, the source size and a byte budget; it is tested as
 arithmetic (the formula never exceeds the budget, the size never exceeds the
