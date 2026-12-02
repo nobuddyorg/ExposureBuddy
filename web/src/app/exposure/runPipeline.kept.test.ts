@@ -19,6 +19,13 @@ import { runPipeline, type PipelineProgress } from './runPipeline';
 const WORKING = { width: 8, height: 6 };
 const SHIFT = Float64Array.from([1, 0, 0.5, 0, 1, 0, 0, 0, 1]);
 const SOFT = { b: 1 / 3, c: 1 / 3 };
+// What the homography left, which a kept placement must carry to warp the frame exactly as it was aligned.
+const MESH = {
+  columns: 1,
+  rows: 1,
+  dx: Float32Array.of(0.25),
+  dy: Float32Array.of(-0.5),
+};
 const TRAIL = { sum: emptySmearSum(WORKING), frames: 2 };
 const movers = (detail: 'fast' | 'thorough', standingBlur = 0) => ({
   assetBase: 'https://example.test/ml',
@@ -75,10 +82,12 @@ const align: FakeHandler = async (request) => {
       id,
       frame: frame(),
       homography: SHIFT,
+      mesh: MESH,
       kernel: SOFT,
       matches: 120,
       inliers: 90,
       sharpness: SHARPNESS[verdict] ?? 0.4,
+      agreement: 0.6,
     },
     transfer: [],
   };
@@ -192,8 +201,8 @@ describe('runPipeline, keeping what it worked out', () => {
       'aligned',
     ]);
     expect([...(alignment?.placements ?? [])]).toEqual([
-      [0, { homography: SHIFT, kernel: SOFT }],
-      [2, { homography: SHIFT, kernel: SOFT }],
+      [0, { homography: SHIFT, mesh: MESH, kernel: SOFT }],
+      [2, { homography: SHIFT, mesh: MESH, kernel: SOFT }],
     ]);
   });
 
@@ -240,7 +249,7 @@ describe('runPipeline, keeping what it worked out', () => {
 });
 
 describe('runPipeline, taking kept work over', () => {
-  it('matches nothing again: every kept frame is warped whole with its own transform and kernel, then stacked', async () => {
+  it('matches nothing again: every kept frame is warped whole with its own transform, mesh and kernel, then stacked', async () => {
     const kept = await keptBy();
     const { workers, result } = start({}, kept);
     await result;
@@ -253,6 +262,7 @@ describe('runPipeline, taking kept work over', () => {
     expect(warps[0]).toMatchObject({
       target: WORKING,
       homography: SHIFT,
+      mesh: MESH,
       kernel: SOFT,
       rows: { start: 0, end: WORKING.height },
     });

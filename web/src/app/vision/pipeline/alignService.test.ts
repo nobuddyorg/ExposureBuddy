@@ -4,6 +4,7 @@ import { NO_LEARNING, gridLearning } from './learnedSteps.test-support';
 import { rowOf } from '../image/banded';
 import { shiftGray, texturedScene } from '../features/synthetic.test-support';
 import type { AlignWorkerResponse, Decoders } from './protocol';
+import { flatMesh } from '../warp/mesh';
 import { SOFT_KERNEL } from '../warp/warp';
 import { createAlignService } from './alignService';
 import type { Size } from '../types';
@@ -61,6 +62,7 @@ async function primed() {
     type: 'set-reference',
     id: 2,
     features: response.features,
+    squares: response.squares,
   });
   expect(acknowledged).toEqual({
     response: { type: 'reference-set', id: 2 },
@@ -92,6 +94,7 @@ describe('createAlignService', () => {
     >;
     expect(decoded.features.keypoints.length).toBeGreaterThan(50);
     expect(decoded.sharpness).toBeGreaterThan(0);
+    expect(decoded.squares.places.length).toBeGreaterThan(0);
     expect(transfer).toEqual([decoded.image.data.buffer]);
   });
 
@@ -150,6 +153,12 @@ describe('createAlignService', () => {
     // A shifted copy is about as crisp as the reference it came from.
     expect(aligned.sharpness).toBeGreaterThan(reference.sharpness * 0.8);
     expect(aligned.sharpness).toBeLessThan(reference.sharpness * 1.25);
+    // The reference's squares are found again, and what the homography left is measured on them.
+    expect(aligned.agreement).toBeGreaterThan(0.8);
+    expect(aligned.mesh).toMatchObject({
+      columns: reference.squares.columns,
+      rows: reference.squares.rows,
+    });
     const { image, spans } = aligned.frame;
     expect(transfer).toEqual([
       ...image.bands.map((band) => band.buffer),
@@ -215,6 +224,7 @@ describe('createAlignService', () => {
       file: blob('shifted'),
       target: SCENE,
       homography: aligned.homography,
+      mesh: aligned.mesh,
       kernel: aligned.kernel,
       rows,
     });
@@ -245,6 +255,7 @@ describe('createAlignService', () => {
       type: 'warp-rows' as const,
       target: SCENE,
       homography: Float64Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+      mesh: flatMesh(),
       kernel: SOFT_KERNEL,
       rows: { start: 0, end: 64 },
     };

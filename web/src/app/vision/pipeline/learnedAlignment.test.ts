@@ -47,6 +47,9 @@ describe('alignLearned', { timeout: SLOW }, () => {
   it('finds keypoints in the reference at the alignment size', () => {
     expect(learned.size).toEqual({ width: 320, height: 256 });
     expect(learned.keypoints.points.length).toBeGreaterThan(30);
+    // And its squares at the working size, for what the fit leaves.
+    expect(learned.squares).toMatchObject({ columns: 5, rows: 4 });
+    expect(learned.squares.places.length).toBeGreaterThan(30);
   });
 
   it("recovers a shifted frame's transform to within a pixel", () => {
@@ -60,6 +63,11 @@ describe('alignLearned', { timeout: SLOW }, () => {
     expect(back.x).toBeCloseTo(100, 0);
     expect(back.y).toBeCloseTo(65, 0);
     expect(outcome.inliers).toBeGreaterThanOrEqual(20);
+    // What the learned fit left is measured against the reference's squares like any other frame's.
+    expect(outcome.agreement).toBeGreaterThan(0.8);
+    expect(outcome.mesh).toMatchObject({ columns: 5, rows: 4 });
+    for (const value of outcome.mesh.dx)
+      expect(Math.abs(value)).toBeLessThan(1);
   });
 
   it('skips a frame that has nothing in common with the reference', () => {

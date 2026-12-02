@@ -1,4 +1,4 @@
-import { blurredFrames } from '../vision/pipeline/blurred';
+import { blurredFrames, misalignedFrames } from '../vision/pipeline/blurred';
 import type { AlignWorkerResponse } from '../vision/pipeline/protocol';
 import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
@@ -67,6 +67,7 @@ export async function warpAgain(
       file: run.files[index],
       target,
       homography: placement.homography,
+      mesh: placement.mesh,
       kernel: placement.kernel,
       rows,
     },
@@ -126,6 +127,8 @@ export async function alignBurst(
   const placements = new Map<number, Placement>();
   // How crisp the reference and every aligned frame are, by burst index: the blurred ones are dropped before the crop.
   const sharpnessByFrame = new Map([[reference, options.referenceSharpness]]);
+  // How much of the reference's texture every aligned frame shows where the alignment put it: a frame far below the rest is not aligned.
+  const agreementByFrame = new Map<number, number>();
 
   const alignOne = async (
     port: WorkerPort,
@@ -151,9 +154,11 @@ export async function alignBurst(
       throw new Error(`Unexpected ${response.type} while aligning.`);
     placements.set(index, {
       homography: response.homography,
+      mesh: response.mesh,
       kernel: response.kernel,
     });
     sharpnessByFrame.set(index, response.sharpness);
+    agreementByFrame.set(index, response.agreement);
     await request(
       stack,
       { type: 'add-frame', id: nextId(), index, frame: response.frame },
@@ -209,14 +214,20 @@ export async function alignBurst(
   if (options.learnedAssetBase !== undefined)
     await retryWithLearning(options.learnedAssetBase);
 
-  for (const index of blurredFrames(sharpnessByFrame, reference)) {
+  const leaveOut = async (index: number, status: 'skipped' | 'blurred') => {
     await request(
       stack,
       { type: 'drop-frame', id: nextId(), index },
       { signal },
     );
     placements.delete(index);
-    frames[index] = { ...frames[index], status: 'blurred' };
-  }
+    sharpnessByFrame.delete(index);
+    frames[index] = { ...frames[index], status };
+  };
+  // A frame that cannot be aligned is skipped and reported, never blended in; the blur check then judges the frames that are left.
+  for (const index of misalignedFrames(agreementByFrame))
+    await leaveOut(index, 'skipped');
+  for (const index of blurredFrames(sharpnessByFrame, reference))
+    await leaveOut(index, 'blurred');
   return placements;
 }

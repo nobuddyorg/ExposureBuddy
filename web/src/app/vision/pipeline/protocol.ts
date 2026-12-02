@@ -1,4 +1,6 @@
 import type { SmearSum } from '../effects/smear';
+import type { DisplacementMesh } from '../warp/mesh';
+import type { ReferenceSquares } from '../warp/meshSquares';
 import type { WarpKernel } from '../warp/warp';
 import type {
   AlignedFrame,
@@ -32,6 +34,7 @@ export type AlignWorkerRequest =
       readonly type: 'set-reference';
       readonly id: number;
       readonly features: FeatureSet;
+      readonly squares: ReferenceSquares;
     }
   | {
       readonly type: 'align';
@@ -59,8 +62,9 @@ export type AlignWorkerRequest =
       readonly id: number;
       readonly file: Blob;
       readonly target: Size;
-      /** The transform and the kernel the frame's `aligned` answer carried. */
+      /** The transform, its mesh and the kernel the frame's `aligned` answer carried. */
       readonly homography: Homography;
+      readonly mesh: DisplacementMesh;
       readonly kernel: WarpKernel;
       readonly rows: RowRange;
     };
@@ -77,6 +81,8 @@ export type AlignWorkerResponse =
       readonly features: FeatureSet;
       /** How crisp the reference is at the alignment size; the other frames are judged against the burst's median. */
       readonly sharpness: number;
+      /** The squares at the working size every frame's leftover shift is measured on. */
+      readonly squares: ReferenceSquares;
     }
   | { readonly type: 'reference-set'; readonly id: number }
   | { readonly type: 'learned-reference-set'; readonly id: number }
@@ -84,11 +90,14 @@ export type AlignWorkerResponse =
       readonly type: 'aligned';
       readonly id: number;
       readonly frame: AlignedFrame;
-      /** Frame → reference at the working size; a strip warps with it again. */
+      /** Frame → reference at the working size, and the mesh of what it left; a strip warps with both again. */
       readonly homography: Homography;
+      readonly mesh: DisplacementMesh;
       readonly matches: number;
       readonly inliers: number;
       readonly sharpness: number;
+      /** The share of the reference's squares found again in the frame; the coordinator leaves out a frame far below the burst's. */
+      readonly agreement: number;
       readonly kernel: WarpKernel;
     }
   | {

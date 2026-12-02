@@ -1,7 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { BLURRED_SHARPNESS_RATIO, blurredFrames } from './blurred';
+import {
+  BLURRED_SHARPNESS_RATIO,
+  MISALIGNED_AGREEMENT_RATIO,
+  blurredFrames,
+  misalignedFrames,
+} from './blurred';
 
 const burst = (values: number[]) =>
   new Map(values.map((value, index) => [index, value]));
@@ -60,5 +65,25 @@ describe('blurredFrames', () => {
         },
       ),
     );
+  });
+});
+
+describe('misalignedFrames', () => {
+  it('names the frames that find far fewer squares than the burst, in burst order', () => {
+    // The cathedral burst: frame 06 found 0.31 of the squares, the others 0.52 to 0.55.
+    expect(
+      misalignedFrames(burst([0.52, 0.31, 0.54, 0.55, 0.53, 0.2])),
+    ).toEqual([1, 5]);
+  });
+
+  it('keeps a frame at exactly the share of the lower median', () => {
+    expect(MISALIGNED_AGREEMENT_RATIO).toBe(0.7);
+    expect(misalignedFrames(burst([0.5, 0.35, 0.5, 0.6]))).toEqual([]);
+    expect(misalignedFrames(burst([0.5, 0.3499, 0.5, 0.6]))).toEqual([1]);
+  });
+
+  it('names nothing in a burst of one frame, or an empty one', () => {
+    expect(misalignedFrames(burst([0.01]))).toEqual([]);
+    expect(misalignedFrames(new Map())).toEqual([]);
   });
 });

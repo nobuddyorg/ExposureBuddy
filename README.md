@@ -44,7 +44,7 @@ It runs entirely in the browser. There is no account, no upload and no server: t
 
 ## Features
 
-- **Aligns on the static scene**: ORB-style feature matching and RANSAC homographies register every photo onto the middle one (or the one you mark), so a hand-held burst still stacks sharp.
+- **Aligns on the static scene**: ORB-style feature matching and RANSAC homographies register every photo onto the middle one (or the one you mark), and a mesh of sub-pixel shifts takes up what a homography cannot (lens corners, parallax), so a hand-held burst still stacks sharp; a photo that still does not line up is skipped and reported.
 - **Median and mean stacking**: the per-pixel median is the still scene, the mean is the long exposure; a photo that does not line up, or is blurred, is left out and reported, never blended in.
 - **Ghosts, blur and glow, or light trails**: three sliders set how visible moving things stay, how much they smear, and how much bright moving things bloom; a switch keeps headlights at full strength instead; the result re-renders live.
 - **Your choice of photos**: leave single photos out, or pick the one the others line up on.
@@ -58,7 +58,7 @@ It runs entirely in the browser. There is no account, no upload and no server: t
 
 ## How it works
 
-Every photo is decoded in a worker at a working size chosen from the burst's size and a memory budget. The middle photo is the reference: FAST corners, an intensity-centroid orientation and rotated BRIEF descriptors are computed on a grayscale copy, and a pool of workers matches every other photo against it, fits a homography with RANSAC, and warps the photo into the reference frame with a per-channel exposure gain. A stack worker keeps the aligned frames and computes, per pixel, the median, the mean and how much the pixel moved. The composite is `median + ghosts × blur(mean − median) + glow × blur(max(mean − median, 0))`, rendered in the worker on every slider change. The whole pipeline is plain TypeScript over typed arrays: [Architecture](docs/reference/architecture.md) says what exists, [Design decisions](docs/explanation/design-decisions.md) why.
+Every photo is decoded in a worker at a working size chosen from the burst's size and a memory budget. The middle photo is the reference: FAST corners, an intensity-centroid orientation and rotated BRIEF descriptors are computed on a grayscale copy, and a pool of workers matches every other photo against it, fits a homography with RANSAC, measures the shift it leaves in tiles of the photo at full resolution, and warps the photo through both into the reference frame with a per-channel exposure gain. A stack worker keeps the aligned frames and computes, per pixel, the median, the mean and how much the pixel moved. The composite is `median + ghosts × blur(mean − median) + glow × blur(max(mean − median, 0))`, rendered in the worker on every slider change. The whole pipeline is plain TypeScript over typed arrays: [Architecture](docs/reference/architecture.md) says what exists, [Design decisions](docs/explanation/design-decisions.md) why.
 
 ## Using ExposureBuddy
 
