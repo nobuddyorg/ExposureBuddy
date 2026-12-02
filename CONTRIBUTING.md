@@ -37,7 +37,9 @@ Both `npm run dev` and `npm run build` first copy ONNX Runtime Web's Wasm runtim
 from `node_modules` into `web/public/ml/` (`scripts/copy-ml-assets.mjs`,
 git-ignored). The people model next to it (RF-DETR-Seg Small, 54 MB) is committed.
 Both load lazily, only for the single-photo mode and the movers search, and the
-service worker caches them for offline use.
+service worker caches them for offline use. To refresh the model, run
+`scripts/export-rfdetr-seg.py` as the [developer guide](docs/how-to/developer-guide.md)
+describes and bump `ML_CACHE_NAME` in `public/sw.js`.
 
 ## Commit hooks
 

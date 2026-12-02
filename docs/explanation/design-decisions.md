@@ -29,6 +29,7 @@ The effects themselves (`vision/effects/`) are plain kernels and keep every guar
 - **What it is:** RF-DETR-Seg Small from Roboflow's `rfdetr` package (1.12.1), trained on COCO, with a DINOv2 backbone. Input `input` [1, 3, 384, 384], ImageNet-normalised RGB; outputs `dets` [1, 100, 4] (boxes, unused), `labels` [1, 100, 91] (class logits by COCO id, 1 is a person) and `masks` [1, 100, 96, 96] (mask logits).
 - **Licences:** the `rfdetr` code and the RF-DETR-Seg weights, every size, are Apache-2.0 (the package's licence table and `model_config.license`; only the detection sizes Atto, Femto, Pico, XL and 2XL are under PML 1.0); DINOv2 is Apache-2.0; `onnxruntime-web` is MIT. All three allow shipping the files in the app.
 - **The file:** `web/public/ml/rfdetr-seg-small.q8.onnx`, 53,814,833 bytes, SHA-256 `1e4c9a4fd69010ded17ad899eeb82e91ab77fd42935ecaf47d4aff681f82912c`. It is under GitHub's 100 MB limit, so it is committed whole, and `web/public/ml/` is excluded from the `check-added-large-files` hook for it (the owner's decision in #63).
+- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, is copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. With the model that is the 83 MB one-time download, fetched only when a photo is first searched for people.
 - **How it was made:** `python scripts/export-rfdetr-seg.py public/ml`, with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir` installed: `RFDETRSegSmall().export(opset_version=17)` at the fixed 384² input, then `MatMulNBitsQuantizer(bits=8, block_size=32, is_symmetric=True)` from `onnxruntime.quantization`, which stores the MatMul weights in 8 bits and computes in float. The script prints the shapes, the size and the SHA-256. A re-export is not byte-identical: the check for this change wrote 53,897,453 bytes with the same shapes, so the file in the repository is the one the benchmark measured, and a new export is a new model that gets a new benchmark run.
 - **Why q8:** in the spike (#62) it matched the 136 MB float file within a person on the benchmark, every node runs on WebGPU, and Wasm runs it as fast as float. Dynamic int8 (45 MB) leaves 271 nodes on the CPU under WebGPU; 4-bit (40 MB) lost 10 far people tiled; float16 weights (75 MB) are identical to float and the fallback if q8 misbehaves on a device.
 
@@ -467,7 +468,7 @@ network leaves the frames skipped as they were. XFeat (CVPR 2024, Apache-2.0)
 because it is small (about 650 000 weights, a 2.6 MB file with batch norm
 folded in) and has no custom operators, so the forward pass is a few hundred
 lines of typed-array code in `vision/features/xfeat/` with no runtime beyond what
-the app has: ONNX Runtime Web would add a second Wasm runtime of about 10 MB.
+the app had then (ONNX Runtime Web came later, for people detection in #63).
 The weights are the published `xfeat.pt` (SHA-256
 `0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b`), read as
 plain tensors with `weights_only=True` into a network written from its
