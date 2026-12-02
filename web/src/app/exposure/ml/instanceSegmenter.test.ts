@@ -141,7 +141,7 @@ describe('segmentPeople', () => {
     expect(inputs[0][0]).toBeCloseTo((128 / 255 - 0.485) / 0.229, 5);
   });
 
-  it('takes only people, and only those the model is more than 30 % sure of', async () => {
+  it('takes only people, and, at any size, those the model is more than 30 % sure of', async () => {
     const cases: [SegmentationOutputs, boolean][] = [
       [oneInstance(1, 0.31), true],
       [oneInstance(1, 0.29), false],
@@ -151,6 +151,37 @@ describe('segmentPeople', () => {
       const { open } = fakeModel(() => answer);
       const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
       const people = await segmentPeople(image(2, 2), {
+        assetBase: ASSETS,
+        detail: 'fast',
+        onProgress: () => {},
+      });
+      expect(people.instances).toHaveLength(found ? 1 : 0);
+    }
+  });
+
+  it("takes a person who covers under 512 of the model's 384² input pixels from 25 %, and a larger one from 30 % only", async () => {
+    // One of 32 × 32 mask cells, stretched 1:1 onto a 32 × 32 photo: a thousandth of the region read.
+    const speck = (probability: number): SegmentationOutputs => {
+      const masks = new Float32Array(32 * 32).fill(-1);
+      masks[10 * 32 + 10] = 1;
+      return { ...oneInstance(1, probability), masks, maskSide: 32 };
+    };
+    const cases: [SegmentationOutputs, boolean][] = [
+      [speck(0.26), true],
+      [speck(0.24), false],
+      [
+        {
+          ...oneInstance(1, 0.26),
+          masks: new Float32Array(32 * 32).fill(1),
+          maskSide: 32,
+        },
+        false,
+      ],
+    ];
+    for (const [answer, found] of cases) {
+      const { open } = fakeModel(() => answer);
+      const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
+      const people = await segmentPeople(image(32, 32), {
         assetBase: ASSETS,
         detail: 'fast',
         onProgress: () => {},

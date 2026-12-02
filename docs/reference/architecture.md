@@ -481,11 +481,12 @@ the detection long edge, 1600, or 1024 below the default memory budget and
 never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebGPU where the device has
 it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
-for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person is marked where its
+for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person, or 25 % when its mask covers
+less than 512 of the 384² input pixels, is marked where its
 mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds; an
 instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
 person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
-reject the photo when their union is under 0.2 % of it; decode the photo again at the output
+reject the photo when no instance is left; decode the photo again at the output
 long edge, unless the two are the same, stretch the mask onto it bilinearly,
 lift the people into a layer and fill the plate behind them),
 `single-render` (one effect with strength, direction and outline width, and the
