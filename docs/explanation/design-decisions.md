@@ -424,7 +424,6 @@ On the synthetic burst (`vision/stackingQuality.test.ts`, 320 × 240, 10 frames)
 
 Measured 2026-12-01 with the app's pipeline in Node 22 on the 4-core cloud machine while another job shared it, so the seconds are upper bounds; the experiment captured the stack worker's input inside the burst benchmark and is not part of the repository.
 
-
 ## npm audit: what's overridden and what's accepted risk
 
 `web/package.json`'s `overrides` pin transitive dependencies that `npm audit` flagged and that have a same-major patched version:
