@@ -38,7 +38,8 @@ web/src/app/
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
-    effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
+    effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
+                   (instances, over shared bilinear taps), person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
     pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
@@ -46,11 +47,13 @@ web/src/app/
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
-  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), mlRuntime (MediaPipe runtime and model from the app's own ml/ folder), personSegmenter
+  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
+                   (people and movers over an injected model), onnxModel (ONNX Runtime Web and the model from the app's own ml/ folder)
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
-                   ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
+                   ml/ (rfdetr-seg-small.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, segment-people, make-icons, lighthouse, summaries
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, segment-people, make-icons, lighthouse, summaries;
+                   export-rfdetr-seg.py, the Python that reproduces the people model
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
                    opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
                    decoded/ (gitignored raw RGBA); segmented/ (gitignored) the masks the people benchmark found
@@ -64,7 +67,7 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
   glue files it needs: `exposure/decode.ts`, `exposure/workerScope.ts` and
   `exposure/workerServe.ts`. No React, no UI, no coordinator.
 - `i18n/` imports nothing from `vision/` or `components/`.
-- The single-photo worker may also import `exposure/ml/`, the only place MediaPipe is imported.
+- The single-photo worker may also import `exposure/ml/`; `onnxruntime-web` is imported in `exposure/ml/onnxModel.ts` and nowhere else.
 - `e2e/` and `scripts/` never import `src/app/`; `src/app/` never imports them.
 
 ## The pipeline
@@ -333,9 +336,9 @@ The picker's **Moving things** setting (`Classic`, `Blur`, and how hard to
 search; with `Blur` also what becomes of people who stand about) starts one more worker, the single-photo worker, after the frames are
 aligned. Its `movers-masks` request carries every aligned frame's file and
 transform; it decodes each at the alignment size, finds people, vehicles and
-animals (the Pascal VOC classes `person`, `car`, `bus`, `motorbike`, `bicycle`,
-`train`, `boat`, `aeroplane`, `bird`, `cat`, `cow`, `dog`, `horse`, `sheep`)
-with one model load and the same tiling and vote as the single-photo mode, moves
+animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
+`bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
+with one model load and the same regions as the single-photo mode, moves
 each mask onto the reference (`effects/warpMask.ts`) and grows it by 1.2 % of
 the long edge. The coordinator hands the masks to the stack worker
 (`add-mask`, by burst index or `reference`). Once every frame has one,
@@ -373,10 +376,12 @@ With exactly one photo picked, the picker offers this mode's action instead
 of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
 runs `createSingleService` over three requests: `single-prepare` (decode to
 the detection long edge, 1600, or 1024 below the default memory budget and
-never above the output; segment with DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
-overlapping tiles of it (`effects/tiles.ts`; the request's `detail`, `fast` or
-`thorough`, picks the tile sizes), a pixel being a person when enough of the
-tiles that saw it say so;
+never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebGPU where the device has
+it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
+`thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
+for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person is marked where its
+mask logit, stretched bilinearly onto its region, is positive, and the passes add up as a union
+(`effects/instances.ts`);
 reject a mask under 0.2 % of the photo; decode the photo again at the output
 long edge, unless the two are the same, stretch the mask onto it bilinearly,
 lift the people into a layer and fill the plate behind them),
@@ -411,13 +416,14 @@ smoke's three more layers and the answer while it renders), so 4000 × 2252
 peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. The preview
 worker's peak is set aside first: 121 bytes per pixel of the largest preview
 (the photo, the mask, three scenes and a smoke render), 84 MB for a 4:3 photo. Measured in
-headless Chromium on four shared cores, one 2000 px street photo upscaled to
+headless Chromium on four shared cores, with DeepLab before #63, one 2000 px street photo upscaled to
 4000 × 2252, fast detection: the result opened after 26.5 s (12.0 s at
 1600 × 901), and a change of effect took 8.8 s for smear, 2.7 s for liquid,
 20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Since
 the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
-(`npm run benchmark:render`; the numbers are in design-decisions.md). Segmentation of a 640 × 480 photo took about 0.2 s on a
-laptop CPU in headless Chromium; a phone has not been measured.
+(`npm run benchmark:render`; the numbers are in design-decisions.md). One pass of RF-DETR-Seg at 384² takes 3.0 to 3.3 s on Wasm,
+one thread, in headless Chromium on four shared cores, contended; a 640 × 480 photo searched `thorough` (5 passes) took about
+18 s in the e2e suite, the 83 MB download from the local server and the session included. A phone has not been measured.
 
 ## The screen
 

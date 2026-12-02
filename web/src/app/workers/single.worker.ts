@@ -1,6 +1,7 @@
 import { decodeAt, decodeFitting } from '../exposure/decode';
+import { createInstanceSegmenter } from '../exposure/ml/instanceSegmenter';
+import { openOnnxModel } from '../exposure/ml/onnxModel';
 import { allowOnlyOwnOrigin } from '../exposure/ml/ownOriginOnly';
-import { segmentMovers, segmentPeople } from '../exposure/ml/personSegmenter';
 import { workerScope } from '../exposure/workerScope';
 import { serveRequests } from '../exposure/workerServe';
 import { createSingleService } from '../vision/pipeline/singleService';
@@ -13,7 +14,11 @@ const scope = workerScope();
 serveRequests(
   scope,
   createSingleService(
-    { decode: decodeFitting, decodeAt, segmentPeople, segmentMovers },
+    {
+      decode: decodeFitting,
+      decodeAt,
+      ...createInstanceSegmenter(openOnnxModel, self),
+    },
     (message) => scope.postMessage(message),
   ),
 );

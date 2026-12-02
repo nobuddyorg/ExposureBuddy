@@ -12,11 +12,11 @@ import { describe, expect, it } from 'vitest';
 import { copyRuntime, RUNTIME_FILES } from './copy-ml-assets.mjs';
 
 describe('copyRuntime', () => {
-  it('copies the classic build of the loader and the binary, and nothing else, to the destination', () => {
-    const packageDirectory = mkdtempSync(join(tmpdir(), 'mp-'));
-    mkdirSync(join(packageDirectory, 'wasm'));
-    for (const name of [...RUNTIME_FILES, 'vision_wasm_extra.js'])
-      writeFileSync(join(packageDirectory, 'wasm', name), `content of ${name}`);
+  it('copies the loader and the binary, and nothing else, to the destination', () => {
+    const packageDirectory = mkdtempSync(join(tmpdir(), 'ort-'));
+    mkdirSync(join(packageDirectory, 'dist'));
+    for (const name of [...RUNTIME_FILES, 'ort-wasm-simd-threaded.jsep.wasm'])
+      writeFileSync(join(packageDirectory, 'dist', name), `content of ${name}`);
     const destination = join(
       mkdtempSync(join(tmpdir(), 'ml-')),
       'nested',
@@ -33,16 +33,16 @@ describe('copyRuntime', () => {
       );
   });
 
-  it('names the two files MediaPipe loads in a classic worker', () => {
+  it("names the two files ORT's WebGPU build loads", () => {
     expect(RUNTIME_FILES).toEqual([
-      'vision_wasm_internal.js',
-      'vision_wasm_internal.wasm',
+      'ort-wasm-simd-threaded.asyncify.mjs',
+      'ort-wasm-simd-threaded.asyncify.wasm',
     ]);
   });
 
   it('fails when the package lacks a file, rather than shipping an app that cannot find people', () => {
-    const empty = mkdtempSync(join(tmpdir(), 'mp-'));
-    mkdirSync(join(empty, 'wasm'));
+    const empty = mkdtempSync(join(tmpdir(), 'ort-'));
+    mkdirSync(join(empty, 'dist'));
     expect(() => copyRuntime(empty, join(empty, 'out'))).toThrow(/ENOENT/);
   });
 });

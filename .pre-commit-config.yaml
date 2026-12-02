@@ -8,7 +8,8 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
         # The benchmark's sealed photos: a full-size phone photo is about 3 MB and cannot be split.
-        exclude: ^web/benchmark/photos/
+        # The self-hosted models in web/public/ml/: the people model is 54 MB, under GitHub's 100 MB limit.
+        exclude: ^web/(benchmark/photos|public/ml)/
       - id: check-case-conflict
       - id: check-merge-conflict
       - id: detect-private-key

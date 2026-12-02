@@ -4,9 +4,9 @@ import type { DetectionDetail } from '../effects/tiles';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import type { TrailSettings } from './trail';
 
-/** What the detection worker says when its browser has no WebGL off the main thread; the coordinator maps it to its own failure. */
+/** What the detection worker says when its browser cannot run WebAssembly with SIMD; the coordinator maps it to its own failure. */
 export const DETECTION_UNSUPPORTED_MESSAGE =
-  'This browser has no WebGL inside a Web Worker, which the people detection needs.';
+  'This browser has no WebAssembly with SIMD inside a Web Worker, which the people detection needs.';
 
 /** The steps a single photo goes through before it can be rendered, in order. */
 export type SingleStage = 'decode' | 'model' | 'detect' | 'prepare';

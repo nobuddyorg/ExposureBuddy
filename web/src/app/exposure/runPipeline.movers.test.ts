@@ -263,7 +263,7 @@ describe('runPipeline with movers', () => {
   it('fails with the cause when the browser cannot run the detection', async () => {
     const { result } = start({ movers: MOVERS }, () => {
       throw new Error(
-        'This browser has no WebGL inside a Web Worker, which the people detection needs.',
+        'This browser has no WebAssembly with SIMD inside a Web Worker, which the people detection needs.',
       );
     });
     await expect(result).rejects.toSatisfy(

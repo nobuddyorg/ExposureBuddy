@@ -50,7 +50,7 @@
     "reference_hint": "Die anderen Fotos werden auf das mit Referenz markierte ausgerichtet, das Ergebnis behält dessen Bildausschnitt. Ein anderes Foto antippen, um es stattdessen zu nehmen, oder ×, um ein Foto wegzulassen.",
     "single_title": "Nur ein Foto?",
     "single_body": "Verwandle die Menschen darin in Bewegungsunschärfe, einen Wischer, Flüssigkeit oder Rauch. Der Rest der Szene bleibt scharf.",
-    "single_note": "Die Menschen werden auf diesem Gerät erkannt. Beim ersten Mal wird einmalig ein Erkennungsmodell von etwa 17 MB geladen und für die Offline-Nutzung gespeichert.",
+    "single_note": "Die Menschen werden auf diesem Gerät erkannt. Beim ersten Mal wird einmalig ein Erkennungsmodell samt Laufzeit von etwa 83 MB geladen und für die Offline-Nutzung gespeichert.",
     "movers": "Bewegtes",
     "movers_classic": "Klassisch",
     "movers_blur": "Verwischen",
@@ -61,12 +61,12 @@
     "standing_keep": "Unverändert",
     "standing_soft": "Leicht verwischen",
     "standing_strong": "Stark verwischen",
-    "movers_help": "Bewegtes wird in jedem Foto gesucht, wenn du Verwischen wählst: Personen, Fahrzeuge und Tiere erscheinen dann als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Verwischen dauert länger. Das Modell wird einmal geladen (etwa 17 MB); rechne mit einer Minute oder mehr.",
+    "movers_help": "Bewegtes wird in jedem Foto gesucht, wenn du Verwischen wählst: Personen, Fahrzeuge und Tiere erscheinen dann als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Verwischen dauert länger. Das Modell wird einmal geladen (etwa 83 MB); rechne mit einer Minute oder mehr.",
     "single_detail": "Erkennung",
     "single_detail_fast": "Schnell",
     "single_detail_thorough": "Gründlich",
     "single_limited": "Kleiner als gewählt: Für dieses Foto in dieser Größe hat das Gerät nicht genug Speicher.",
-    "single_detail_help": "Gründlich sucht zusätzlich in kleinen Bildausschnitten nach weit entfernten Personen: etwa 40 Sekunden am Laptop, am Handy länger.",
+    "single_detail_help": "Gründlich sucht zusätzlich Ausschnitt für Ausschnitt nach weit entfernten Personen: bis zu einer Minute am Laptop, am Handy länger.",
     "single_action": "Menschen in Geister verwandeln"
   },
   "progress": {
@@ -190,7 +190,7 @@
     "copied": "Kopiert. Zum Einfügen in eine Fehlermeldung.",
     "copy_failed": "Kopieren hat nicht geklappt. Diagnoseinfo öffnen und den Text von Hand kopieren.",
     "no_people": "Auf diesem Foto wurden keine Menschen gefunden. Versuche ein Foto, auf dem die Menschen größer und deutlicher zu sehen sind, oder kombiniere stattdessen eine Serie.",
-    "detection_unsupported": "Dieser Browser kann die Personenerkennung nicht ausführen: Er braucht WebGL in einem Web Worker. Versuche ein aktuelles Chrome oder Edge oder kombiniere stattdessen eine Serie."
+    "detection_unsupported": "Dieser Browser kann die Personenerkennung nicht ausführen: Er braucht WebAssembly mit SIMD in einem Web Worker. Versuche ein aktuelles Chrome, Edge, Firefox oder Safari oder kombiniere stattdessen eine Serie."
   },
   "help": {
     "title": "So funktioniert ExposureBuddy",
@@ -225,7 +225,7 @@
     "photos_title": "Deine Fotos",
     "photos_body": "Die Fotos werden in den Speicher dieses Browser-Tabs gelesen, dort kombiniert und angezeigt. Sie werden nicht hochgeladen, nicht gespeichert und nicht weitergegeben; Neuladen oder Schließen der Seite vergisst sie. Was ein Durchgang über sie herausfindet, wie sie zueinander liegen und wo die Personen sind, bleibt für den nächsten Durchgang im selben Speicher, bis du neue Fotos wählst. Die App könnte sie nicht einmal versehentlich verschicken: Ihre Sicherheitsrichtlinie erlaubt Verbindungen nur zur eigenen Adresse.",
     "stored_title": "Was auf deinem Gerät bleibt",
-    "stored_body": "Deine Wahl von Sprache, Farbschema und Ausgabegröße, im lokalen Speicher des Browsers, und eine Kopie der App selbst, im Cache des Browsers, damit sie auch offline startet. Nutzt du den Einzelfoto-Modus oder die Einstellung für Bewegtes, liegen auch das Erkennungsmodell und seine Laufzeit (etwa 17 MB) in diesem Cache, damit Menschen auch offline erkannt werden. Lässt sich ein Foto einer Serie auf dem üblichen Weg nicht ausrichten, liegt dort außerdem ein zweites kleines Netz (etwa 3 MB). Es gibt keine Cookies und sonst nichts. Löschst du die Website-Daten im Browser, ist alles weg.",
+    "stored_body": "Deine Wahl von Sprache, Farbschema und Ausgabegröße, im lokalen Speicher des Browsers, und eine Kopie der App selbst, im Cache des Browsers, damit sie auch offline startet. Nutzt du den Einzelfoto-Modus oder die Einstellung für Bewegtes, liegen auch das Erkennungsmodell und seine Laufzeit (etwa 83 MB) in diesem Cache, damit Menschen auch offline erkannt werden. Lässt sich ein Foto einer Serie auf dem üblichen Weg nicht ausrichten, liegt dort außerdem ein zweites kleines Netz (etwa 3 MB). Es gibt keine Cookies und sonst nichts. Löschst du die Website-Daten im Browser, ist alles weg.",
     "saved_title": "Das gespeicherte Bild",
     "saved_body": "Das JPEG, das du speicherst oder teilst, enthält Datum und Uhrzeit der Aufnahme des Referenzfotos, damit deine Galerie es neben die Serie sortiert. Sonst kommt nichts aus deinen Fotos hinein: kein Ort, kein Kameramodell, keine Seriennummer.",
     "reports_title": "Fehlerberichte",
