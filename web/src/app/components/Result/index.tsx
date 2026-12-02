@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { useLeaveWarning } from '../../useLeaveWarning';
 import { ActionRow } from './ActionRow';
 import { AdjustPanel } from './AdjustPanel';
+import { overlayPixels } from './Paint/brushModel';
 import { PaintPanel } from './Paint/PaintPanel';
 import { PaintSurface } from './Paint/PaintSurface';
 import { usePaint } from './Paint/usePaint';
@@ -133,6 +134,7 @@ export default function Result({
               grid={paint.grid}
               radius={paint.radius}
               value={paint.value}
+              tint={overlayPixels}
               onStroke={paint.apply}
             />
           )

@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import type { OutputQuality } from '../vision/pipeline/budget';
+import { moverFinders } from '../vision/pipeline/moverFinders';
 import type { DeviceProfile } from './deviceProfile';
 import type { FailedRun } from './diagnostics';
 import { toPipelineFailure } from './failure';
@@ -21,6 +22,7 @@ import {
   type PipelineProgress,
 } from './runPipeline';
 import { followPace, millisecondsLeft, type StepPace } from './timeLeft';
+import { useInferenceBackend } from './useInferenceBackend';
 import type { WorkerFactory } from './workerPort';
 
 type ExposureState =
@@ -82,6 +84,7 @@ export function useExposure(
   const activeRun = useRef<Run | null>(null);
   // For the session only: alignments and masks of the photos picked now, bounded by the memory budget.
   const kept = useRef<KeptWork>({});
+  const backend = useInferenceBackend();
 
   useEffect(() => () => disposeRun(activeRun), []);
 
@@ -105,6 +108,11 @@ export function useExposure(
           movers: movers && {
             assetBase: pageAssetBase(),
             detail: movers.detail,
+            finders: moverFinders({
+              backend,
+              poolSize: device.poolSize,
+              budgetBytes: device.budgetBytes,
+            }),
             trail: { standingBlur: movers.standingBlur },
           },
         },
@@ -149,7 +157,7 @@ export function useExposure(
         },
       );
     },
-    [device, workers],
+    [backend, device, workers],
   );
 
   const reset = () => {

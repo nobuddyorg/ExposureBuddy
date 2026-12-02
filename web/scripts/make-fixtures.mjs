@@ -412,49 +412,79 @@ function fillPolygon(image, points, color) {
   }
 }
 
-/** A standing figure with a face, hair, clothes and shoes: plain shapes are not taken for a person, this one is. */
-function paintFigure(image) {
-  const skin = [224, 172, 140];
-  const shirt = [40, 70, 160];
-  const trousers = [50, 50, 60];
-  const dark = [30, 30, 30];
-  const at = (x, y) => ({ x, y });
-  fillEllipse(image, at(320, 128), 33, 30, [60, 40, 30]);
-  fillEllipse(image, at(320, 148), 30, 37, skin);
-  fillEllipse(image, at(310, 142), 4, 4, dark);
-  fillEllipse(image, at(330, 142), 4, 4, dark);
-  fillRect(image, { x: 312, y: 162, width: 16, height: 3 }, [150, 60, 60]);
-  fillRect(image, { x: 310, y: 182, width: 20, height: 18 }, skin);
+/** A filled bar from `from` to `to`, `width` across, with round ends: an arm or a leg. */
+function fillLimb(image, { from, to, width }, color) {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const acrossX = ((to.y - from.y) / length) * (width / 2);
+  const acrossY = (-(to.x - from.x) / length) * (width / 2);
+  const corner = (point, sign) => ({
+    x: Math.round(point.x + sign * acrossX),
+    y: Math.round(point.y + sign * acrossY),
+  });
   fillPolygon(
     image,
-    [at(270, 200), at(370, 200), at(380, 330), at(260, 330)],
-    shirt,
+    [corner(from, 1), corner(to, 1), corner(to, -1), corner(from, -1)],
+    color,
   );
-  fillPolygon(
-    image,
-    [at(270, 205), at(245, 300), at(262, 306), at(285, 225)],
-    shirt,
-  );
-  fillPolygon(
-    image,
-    [at(370, 205), at(395, 300), at(378, 306), at(355, 225)],
-    shirt,
-  );
-  fillEllipse(image, at(253, 310), 13, 12, skin);
-  fillEllipse(image, at(387, 310), 13, 12, skin);
-  fillPolygon(
-    image,
-    [at(262, 330), at(318, 330), at(312, 455), at(278, 455)],
-    trousers,
-  );
-  fillPolygon(
-    image,
-    [at(322, 330), at(378, 330), at(362, 455), at(328, 455)],
-    trousers,
-  );
-  fillEllipse(image, at(293, 460), 25, 10, dark);
-  fillEllipse(image, at(347, 460), 25, 10, dark);
+  fillEllipse(image, from, width / 2, width / 2, color);
+  fillEllipse(image, to, width / 2, width / 2, color);
 }
+
+/** A dark walker eight heads tall, feet at `feet`: RF-DETR-Seg takes this silhouette for a person (above 0.8), a flat cartoon not. */
+function paintWalker(
+  image,
+  { x, feet, height, stride, shoulders, arms },
+  color,
+) {
+  const unit = height / 8;
+  const top = feet - height;
+  const at = (dx, dy) => ({
+    x: Math.round(x + dx * unit),
+    y: Math.round(top + dy * unit),
+  });
+  fillEllipse(image, at(0, 0.5), 0.4 * unit, 0.5 * unit, color);
+  fillLimb(
+    image,
+    { from: at(0, 0.9), to: at(0, 1.3), width: 0.35 * unit },
+    color,
+  );
+  fillPolygon(
+    image,
+    [at(-shoulders, 1.3), at(shoulders, 1.3), at(0.7, 4.1), at(-0.7, 4.1)],
+    color,
+  );
+  for (const side of [-1, 1]) {
+    const elbow = at(side * (shoulders + 0.1 + arms * 0.4 + stride * 0.2), 2.7);
+    const hand = at(side * (shoulders + arms * 0.8 + stride * 0.5), 3.95);
+    fillLimb(
+      image,
+      { from: at(side * (shoulders - 0.1), 1.5), to: elbow, width: 0.4 * unit },
+      color,
+    );
+    fillLimb(image, { from: elbow, to: hand, width: 0.33 * unit }, color);
+    const knee = at(side * (0.35 + stride * 0.45), 5.9);
+    const ankle = at(side * (0.4 + stride * 0.9), 7.75);
+    fillLimb(
+      image,
+      { from: at(side * 0.38, 4), to: knee, width: 0.62 * unit },
+      color,
+    );
+    fillLimb(image, { from: knee, to: ankle, width: 0.5 * unit }, color);
+    fillEllipse(
+      image,
+      at(side * (0.55 + stride * 0.9), 7.85),
+      0.38 * unit,
+      0.17 * unit,
+      color,
+    );
+  }
+}
+
+const WALKER_COLOR = [60, 50, 45];
+const WALKERS = [
+  { x: 200, feet: 459, height: 154, stride: 0.35, shoulders: 0.94, arms: 0.31 },
+  { x: 420, feet: 444, height: 192, stride: 0.38, shoulders: 1.02, arms: 0.13 },
+];
 
 const BURSTS = [
   { name: 'burst-street', seed: 7, width: 640, height: 480, frameCount: 12 },
@@ -470,13 +500,13 @@ writePng(
 const unrelated = resolve(outputRoot, 'unrelated');
 writePng(unrelated, 'scene-a.png', renderScene(101, 640, 480).image);
 writePng(unrelated, 'scene-b.png', renderScene(202, 640, 480).image);
-// One photo for the single-photo mode: the street with a figure standing in it, and the same street with nobody.
+// One photo for the single-photo mode: the street with two people walking in it, and the same street with nobody.
 const single = resolve(outputRoot, 'single');
 const streetScene = renderScene(301, 640, 480).image;
 writePng(single, 'empty.png', streetScene);
 const withFigure = createImage(640, 480);
 withFigure.data.set(streetScene.data);
-paintFigure(withFigure);
+for (const walker of WALKERS) paintWalker(withFigure, walker, WALKER_COLOR);
 const person = motionBlur(withFigure, 3);
 writePng(single, 'person.png', person);
 // 1920 × 1440: larger than the standard 1600, so the output size shows in the result.

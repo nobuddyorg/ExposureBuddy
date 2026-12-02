@@ -18,11 +18,20 @@ OpenCV.js would have given ORB, `findHomography` and `warpPerspective` for free,
 
 Plain TypeScript over typed arrays keeps the whole pipeline in one language, debuggable in the browser and in Node, and, decisively, **testable the way the rest of the project is tested**: every kernel runs under Vitest on a synthetic image with a known answer, carries property tests where a property is easy to state, and sits on the mutation-testing list, none of which is possible for code inside a WASM blob. The cost is speed. Measured on a laptop, a twelve-frame burst at a working long edge of 1600 px aligns and stacks in a few seconds with the worker pool; a fifty-frame burst on a phone is tens of seconds. That is acceptable for an MVP, and the hard rule that `vision/` is pure keeps the door open: a kernel can be swapped for a WASM or GPU implementation behind the same function signature and the same tests when a measurement says it is worth it.
 
-**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/deeplab_v3.tflite`, DeepLab v3, Apache-2.0, 2.7 MB, SHA-256 `ff36e24d40547fe9e645e2f4e8745d1876d6e38b332d39a82f0bf0f5d1d561b3`) is committed; the MediaPipe Wasm runtime (`@mediapipe/tasks-vision`, Apache-2.0, 14.6 MB) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MB, and the 17 MB are fetched, with a progress bar, only when someone picks a single photo. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-1`) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime.
+**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; the `.wasm` is 28.7 MB, its `.mjs` loader beside it) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-2`) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
 
-Why MediaPipe's image segmenter and not ONNX Runtime Web or TF.js: it is one small package with the runtime, the task API and a ready person class behind it; its classic loader runs in the classic worker Turbopack makes of every `new Worker(new URL(...))` (a first check in a hand-made module worker used the other loader, and failed in the real build: the e2e suite is what caught it); and DeepLab v3 is small enough (the multi-class selfie model is 16 MB, the plain selfie model 0.25 MB but made for one face close to the camera) and sees people at street-scene distances. Its limit is its input: it looks at a 257 px copy, so one pass over a 1600 px street photo found only the four nearest people, with heads and legs cut off (a Vienna market square, laptop Chromium: 11 % of the photo marked). The model therefore also sees overlapping square tiles (`vision/effects/tiles.ts`), half a tile apart, and a pixel counts as a person when a share of the tiles that saw it say so, which outvotes a statue one tile takes for a person. Two settings, chosen on the picker (the owner ruled time less important than the result, up to about a minute): _fast_ reads tiles of 50 % and 30 % of the shorter side (21 % of the Vienna photo marked, the crowd found one by one, about 90 tiles, 8 s on a laptop), _thorough_, the default, adds 20 % and 14 % (a share of 20 % of the tiles instead of 25 %; about 600 tiles, 41 s in the model alone and 53 s end to end in headless Chromium on four shared cores): the mid-ground crowd and the small people at the back come out complete. Tiles of 20 % alone are worse than the mix (statues, holes). Mirroring every tile and voting over both views changed nothing (20.4 % against 20.5 % marked) for twice the time, so it is not done. Phones are not measured. A mask under 0.2 % of the photo is reported as "nobody found" rather than rendered from what is probably noise. The runtime is fetched by `exposure/ml/mlRuntime.ts`, not by MediaPipe, so one progress bar covers both files and the Wasm reaches MediaPipe from memory. It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs.
+Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and the 28.7 MB binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Wasm runs on one thread: GitHub Pages cannot send the headers threads need. A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/instances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. A mask under 0.2 % of the photo is reported as "nobody found" rather than rendered from what is probably noise. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
 
 The effects themselves (`vision/effects/`) are plain kernels and keep every guarantee above: the people are lifted off the photo as a premultiplied float layer, the empty scene behind them is filled in from the colours around the hole (a coarse grid, spread inwards a ring at a time), the layer is blurred, smeared, displaced or dissolved, and laid back over that plate. Using one layer model for all four effects is what lets a ghost reach past the person's outline, which blending the effect with the photo through the mask could not.
+
+### The people model: RF-DETR-Seg Small, and where it comes from
+
+- **What it is:** RF-DETR-Seg Small from Roboflow's `rfdetr` package (1.12.1), trained on COCO, with a DINOv2 backbone. Input `input` [1, 3, 384, 384], ImageNet-normalised RGB; outputs `dets` [1, 100, 4] (boxes, unused), `labels` [1, 100, 91] (class logits by COCO id, 1 is a person) and `masks` [1, 100, 96, 96] (mask logits).
+- **Licences:** the `rfdetr` code and the RF-DETR-Seg weights, every size, are Apache-2.0 (the package's licence table and `model_config.license`; only the detection sizes Atto, Femto, Pico, XL and 2XL are under PML 1.0); DINOv2 is Apache-2.0; `onnxruntime-web` is MIT. All three allow shipping the files in the app.
+- **The file:** `web/public/ml/rfdetr-seg-small.q8.onnx`, 53,814,833 bytes, SHA-256 `1e4c9a4fd69010ded17ad899eeb82e91ab77fd42935ecaf47d4aff681f82912c`. It is under GitHub's 100 MB limit, so it is committed whole, and `web/public/ml/` is excluded from the `check-added-large-files` hook for it (the owner's decision in #63).
+- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, is copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. With the model that is the 83 MB one-time download, fetched only when a photo is first searched for people.
+- **How it was made:** `python scripts/export-rfdetr-seg.py public/ml`, with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir` installed: `RFDETRSegSmall().export(opset_version=17)` at the fixed 384² input, then `MatMulNBitsQuantizer(bits=8, block_size=32, is_symmetric=True)` from `onnxruntime.quantization`, which stores the MatMul weights in 8 bits and computes in float. The script prints the shapes, the size and the SHA-256. A re-export is not byte-identical: the check for this change wrote 53,897,453 bytes with the same shapes, so the file in the repository is the one the benchmark measured, and a new export is a new model that gets a new benchmark run.
+- **Why q8:** in the spike (#62) it matched the 136 MB float file within a person on the benchmark, every node runs on WebGPU, and Wasm runs it as fast as float. Dynamic int8 (45 MB) leaves 271 nodes on the CPU under WebGPU; 4-bit (40 MB) lost 10 far people tiled; float16 weights (75 MB) are identical to float and the fallback if q8 misbehaves on a device.
 
 ### What measurably helped the burst pipeline
 
@@ -88,9 +97,9 @@ The frames are the bulk of the peak, and nothing but the rows being stacked has 
 
 A fixed Standard default threw away most of what a desktop could do, and the single-photo mode had no choice at all: a 12 MP photo came back at 1600 × 1200, 1.9 MP, the largest loss of quality in the mode. The picker now opens on the largest of the four sizes that comes out as large as chosen (`vision/pipeline/outputSize.ts`); for a burst it must also come out in one pass, since strips cost a decode of every photo per strip and a default should not be slow on every visit. Choosing them stays one tap away. For ten 12 MP photos that is Original on a 2 GiB desktop and on a 768 MiB phone, Large for twenty on that phone and Standard for twenty on the 256 MiB floor. Until the reference photo's size is read, a 12 MP 4:3 photo stands in, so the select rarely moves once the size is known.
 
-For one photo only the effect and the export run at the output size. People are still looked for at 1600 px (1024 on a small budget): the tiles are shares of the shorter side, so a larger copy gives the model the same number of tiles at its own 257 px input, more decode and memory for nothing more found. The photo is decoded a second time at the output size, and the mask is stretched onto it bilinearly; the feather, 1/400 of the long edge, is wider than one step of the stretch. The budget decides what one photo may become with 80 bytes per output pixel, the arithmetic peak of the effects (the photo, the mask, the plate and a 16-byte float layer of the people kept; smoke holds three more layers and the answer while it renders, 77 in all). By that arithmetic 4000 × 2252 peaks near 720 MB, which a 768 MiB phone holds; a 12 MP 4:3 photo does not fit there whole, so the phone opens on Large, and Original comes out at 3468 × 2601 with a note saying so (3663 × 2747 before the preview's 84 MB were set aside, see below).
+For one photo only the effect and the export run at the output size. People are still looked for at 1600 px (1024 on a small budget): `thorough`'s tiles are 1:1 at the model's 384 px, so a larger copy means more passes, 19 at 1600 × 901 against 113 at 4000 × 2252, about six times the wait. The photo is decoded a second time at the output size, and the mask is stretched onto it bilinearly; the feather, 1/400 of the long edge, is wider than one step of the stretch. The budget decides what one photo may become with 80 bytes per output pixel, the arithmetic peak of the effects (the photo, the mask, the plate and a 16-byte float layer of the people kept; smoke holds three more layers and the answer while it renders, 77 in all). By that arithmetic 4000 × 2252 peaks near 720 MB, which a 768 MiB phone holds; a 12 MP 4:3 photo does not fit there whole, so the phone opens on Large, and Original comes out at 3468 × 2601 with a note saying so (3663 × 2747 before the preview's 84 MB were set aside, see below).
 
-The price is time, and it grows with the pixels. Measured in headless Chromium on four shared cores, a 2000 px street photo upscaled to 4000 × 2252, fast detection: the result opened after 26.5 s instead of 12.0 s at 1600 × 901, and a change of effect took 9.1 s for motion, 8.8 s for smear, 2.7 s for liquid and 20.8 s for smoke, against 1.7, 1.6, 0.6 and 3.5 s at 1600 px. The same kernels in Node took 8.7 s to prepare the scene at 4000 px and 12.2 s to rebuild it for a wider outline. The default still opens large because the single photo is meant to be kept; Standard is one choice away, and the option names say that a larger size is slower. A slider no longer waits for that: see the next section.
+The price is time, and it grows with the pixels. Measured in headless Chromium on four shared cores with DeepLab, the people model before #63, a 2000 px street photo upscaled to 4000 × 2252, fast detection: the result opened after 26.5 s instead of 12.0 s at 1600 × 901, and a change of effect took 9.1 s for motion, 8.8 s for smear, 2.7 s for liquid and 20.8 s for smoke, against 1.7, 1.6, 0.6 and 3.5 s at 1600 px. The same kernels in Node took 8.7 s to prepare the scene at 4000 px and 12.2 s to rebuild it for a wider outline. The default still opens large because the single photo is meant to be kept; Standard is one choice away, and the option names say that a larger size is slower. A slider no longer waits for that: see the next section.
 
 The size last chosen is remembered on the device (`output-size` in `localStorage`, `exposure/sizePreference.ts`), one value for a burst and one photo, written when it is chosen in the select. Until a size is chosen, nothing is stored and the device decides. Where site data is blocked, the page keeps the choice for the visit. The privacy page names the stored size in both languages.
 
@@ -134,7 +143,7 @@ What is kept is chosen by what it depends on. The **alignment** (every photo's v
 
 The cheapest correct reuse was chosen over keeping pixels. A run that takes the alignment over still decodes every stacked photo and warps it again with its kept transform (the same `warp-rows` the strips use, over all rows), because keeping the warped frames would cost three bytes per working pixel per frame, the very memory the budget exists to bound. It skips the features, the matching, RANSAC, the learned second try and the blurred photos. A run that takes the masks over sends them back to the single-photo worker (`movers-trail`), which only decodes the eight sampled frames and smears them; the model is not even loaded. The progress screen lists the steps taken over as done from the first report, and the frame chips show their kept verdicts at once.
 
-Measured in headless Chromium on 4 shared cores, the twelve-frame 640 × 480 street fixture at the small size: Classic, the aligning step took 1.1 to 1.3 s and the placing step that replaces it 0.4 to 0.6 s, the whole run 2.4 s against 1.8 s; Blur (fast), changing only the standing people's blur, 63.2 s against 2.9 s, the search alone 59.2 s. A new output size, a new reference or a new detail still pays in full; a cheaper path for those (rescaling the transforms, keeping masks per detail) was left out until someone needs it.
+Measured in headless Chromium on 4 shared cores, the twelve-frame 640 × 480 street fixture at the small size, with DeepLab before #63: Classic, the aligning step took 1.1 to 1.3 s and the placing step that replaces it 0.4 to 0.6 s, the whole run 2.4 s against 1.8 s; Blur (fast), changing only the standing people's blur, 63.2 s against 2.9 s, the search alone 59.2 s. A new output size, a new reference or a new detail still pays in full; a cheaper path for those (rescaling the transforms, keeping masks per detail) was left out until someone needs it.
 
 ## Why the output is cropped to full coverage
 
@@ -164,6 +173,17 @@ A burst rarely wants the same thing everywhere: light trails on the road, but no
 - **Tests.** The compositing is pure and tested on synthetic stacks with known answers (`vision/stack/composite.mask.test.ts`: mask 0 is the background exactly, mask 1 the unmasked composite exactly, a half preset keeps one half to the bit and empties the other, the seam in between lies between the two), the feathering and the stretching by property (`ghostMask.test.ts`: weights stay in [0, 1] and between the cells around them), and the brush by known shapes and a property against an independent distance (`vision/image/brush.test.ts`). The kernels live in `vision/` because #73 will reuse the brush for the single-photo detection mask. `e2e/journey/paint.spec.ts` combines the street burst, paints a real mouse stroke along the road where the walker crossed, and checks that the band moved toward the empty scene while the rows far above did not change by a byte; Undo and the presets, by keyboard, bring back the opening picture exactly.
 
 The mask is a composite parameter (`CompositeParams.ghostMask`), so it travels whole with every `render` request rather than living in the stack worker behind a `set-mask` message. A separate message would need its own ordering against renders that `useLiveRender` drops or replaces; in the params, the newest render always carries the look and the mask of the same change, and a copy of 120 kB per render is nothing beside the render. The painted mask is not kept across **Change settings**: a new run may have another crop, and keeping it would need resampling for a wish nobody has stated yet.
+
+## Why the single photo keeps a mask per person, and corrections travel with the render
+
+No model is right on every statue, mannequin, poster or reflection, so the single-photo result needs a way to see what was marked and to correct it (#73). The choices:
+
+- **One mask per instance, at the detection size, cut to its bounds.** The model already answers per instance; until #73 the passes were painted into one union mask and the instances were lost. Each is now kept as the bytes of its bounding box at the size the people were looked for at (1600 px, or 1024 on a small budget), never at the output size: a person of 100 × 250 px costs 25 kB, where a full-size mask per person would cost the photo's pixel count each. The mask the effect covers is rebuilt from them at that size and stretched onto the output bilinearly, as the single mask was, so an uncorrected result renders to the byte as before.
+- **The same person in two passes is one instance.** `thorough` sees a person in the whole photo and again, often cut, in one or more overlapping tiles. Two instances are one when the pixels they share are at least half of the smaller one's (`SAME_INSTANCE_SHARE`, `addInstance`): a tile's cut half lies almost wholly inside the whole-photo mask, while two people side by side share an edge at most. A found instance can bridge two kept ones (a group the whole-photo pass saw as one blob, tiles as two people); all three merge. IoU was rejected: a tile's half of a person has an IoU near 0.5 with the whole and would miss the threshold that keeps two neighbours apart. The share is measured on pixels, not bounding boxes, which overlap freely in a crowd. Merging keeps the union exactly as it was, a property test checks that.
+- **Reading order.** The list and the numbers on the picture follow lines from the top, each from the left; a line takes every instance whose top lies no lower than the middle of its highest one, so people standing side by side with their heads at slightly different heights still read left to right.
+- **Tap, list and brush.** A tap on a marked person (the overlay is on only while **Show who was found** is, as painting is a mode in the burst, so the picture stays a viewer otherwise) toggles them by their own pixels; the same instances are buttons in the card, which is the keyboard and screen reader path (the overlay is hidden from assistive technology, as the paint surface is). What the model missed or took wrongly is painted with the burst's brush (#8), the same hook, surface and controls: its keep value (255) adds to the effect, its empty value (0) leaves the photo, and a third value (128) marks a cell nobody painted, which leaves the pixel to the model. A painted cell wins over the instances, so a statue the user paints out stays out even if a toggle brings back an instance that covers it. The grid is a cell per 4 × 4 detection pixels, 90 kB at 1600 × 901; Undo keeps 20 grids, as for a burst. Toggles are not on the Undo list: a second tap is their undo. The brush has no keyboard alternative of its own; the instance list covers what a keyboard can do, as the presets do for the ghost brush.
+- **The corrections are render params.** `SingleParams.people` (the indices left out and the painted grid) goes with every `single-render`, as the ghost mask does for a burst: a render never pairs one change's effect with another's corrections, and the preview worker, which renders the same params, needs no second message. Each worker compares the edit with the one its stage was built for (`sameEdit`), and only a different one rebuilds the mask and drops the kept scenes; a slider move with the same edit costs one comparison of 90 kB. The model never runs again. Leaving everyone out renders the photo unchanged rather than failing: the user asked for exactly that.
+- **Tests.** The arithmetic is pure and tested in `vision/effects/`: `instances.test.ts` (cutting, merging at and below the share, bridging, reading order, the union; a property that merging keeps every marked pixel) and `peopleEdit.test.ts` (an excluded instance is gone to the pixel, painted cells win, a brush stroke lands where it went). `singleStage.test.ts` renders a stage with an instance left out against the kernels' own answer, and `e2e/journey/people.spec.ts` runs the real model on the two walkers, taps the left one away and checks that the pixels around them equal the original photo to the byte, then brings them back with Space on their button and gets the opening picture back exactly; with everyone left out the whole picture equals the photo to the byte, and either brush changes it and Undo restores it without the model running again.
 
 ## Why export is a JPEG through a canvas and Web Share
 
@@ -219,7 +239,7 @@ The benchmarks stay out of the mutation run too (`vitest.mutation.config.mts` ex
 
 ## Why the e2e fixtures are generated, never committed
 
-The journey test needs a burst whose right answer is known: a background image, a walker, and every frame's transform and gain, so the spec can render the expected scene and compare. Real photos have no ground truth, and a directory of ONGs in git would be megabytes that change every time the scene changes. `npm run fixtures` writes the bursts from a seeded generator, byte-identical on every run, with a `meta.json` per burst; the directory is gitignored and CI regenerates it before every build the suite follows. Changing the scene is a change to one script, reviewed as code. The same generator writes a tiny burst for the fast path, two unrelated scenes for the error journey, and a file that is not an image.
+The journey test needs a burst whose right answer is known: a background image, a walker, and every frame's transform and gain, so the spec can render the expected scene and compare. Real photos have no ground truth, and a directory of ONGs in git would be megabytes that change every time the scene changes. `npm run fixtures` writes the bursts from a seeded generator, byte-identical on every run, with a `meta.json` per burst; the directory is gitignored and CI regenerates it before every build the suite follows. Changing the scene is a change to one script, reviewed as code. The same generator writes a tiny burst for the fast path, two unrelated scenes for the error journey, and a file that is not an image. For the single-photo mode it draws a street with two walking figures and the same street empty, and the suite runs the real model on them: the figures are silhouettes in body proportions, found by searching the walk's parameters against the model itself, because a flat cartoon with a face scored 0.09 and was never found. Their scores are 0.92 and 0.87 on the whole photo, far above the 0.3 threshold, so a small change to the model or its preprocessing does not flip the journey.
 
 ## Why the benchmark photos are committed sealed, with the key beside them
 
@@ -305,7 +325,7 @@ The only quality figure the people search had was the share of one photo it mark
 - **Recall by size.** A person is found when at least half of their pixels are marked. Their size bucket follows from their mask, not from a judgement: the longer side of its bounding box against the photo's shorter side, _near_ from a quarter (282 px of a 1126 px side), _mid_ from a sixteenth (70 px), _far_ below. A person half hidden behind others counts by what shows, so many of the far people in a crowd are mid-distance heads.
 - **Mask IoU** over all people together, **false positive** as the share of the photo marked outside every person, and **must-not marked** as the share of the must-not area outside every person that is marked, reported apart because it is the error a viewer notices first.
 
-The runner drives the app's own code path: `scripts/segment-people.mjs` picks each photo in the single-photo mode of the built export in headless Chromium, at the Standard size, where the search and the output are both 1600 px, and keeps the mask the worker prepared. The benchmark stretches it onto the labels' 2000 px as the app stretches it onto a larger output. Unlike the burst benchmark it drives the built app through Playwright: the model runs on MediaPipe's Wasm in the browser, and the one thing the measures need, the mask, the worker already hands out on request, so the shipped app needs no test hook. It is never part of `npm test` or `npm run e2e`.
+The runner drives the app's own code path: `scripts/segment-people.mjs` picks each photo in the single-photo mode of the built export in headless Chromium, at the Standard size, where the search and the output are both 1600 px, and keeps the mask the worker prepared. The benchmark stretches it onto the labels' 2000 px as the app stretches it onto a larger output. Unlike the burst benchmark it drives the built app through Playwright: the model runs on ONNX Runtime Web in the browser, and the one thing the measures need, the mask, is the union of the instances the worker's `single-prepared` answer already carries, so the shipped app needs no test hook. It is never part of `npm test` or `npm run e2e`.
 
 **The set** is five of the owner's eleven photos, 2000 px each: the market square with a fountain statue (01), the wide courtyard with people a few pixels tall (02), the shopping street with a near walker and a souvenir stall (03), the night street packed in front of the cathedral (04), and one near standing person with a far cyclist (05). The other six are not in the repository yet; a photo and its labels file are all a run needs. The photos and the labels are sealed in the repository as described [above](#why-the-benchmark-photos-are-committed-sealed-with-the-key-beside-them): the photos show people who never agreed to be published, and a mask outlines them as clearly.
 
@@ -329,6 +349,25 @@ The runner drives the app's own code path: `scripts/segment-people.mjs` picks ea
 | All | thorough | – | 262.9 | 7 of 7 | 65 of 75 | 18 of 102 | 0.74 | 0.8 % | 20.1 % |
 
 What it says: DeepLab finds every near person and, with `thorough`, most of the mid ones, but almost nobody far: 4 and 18 of 102, and none of the eleven people in the courtyard at either detail (both runs end on "No people were found"). `thorough` buys its mid-distance recall with the fountain statue: 19 % of it marked with `fast`, 65 % with `thorough`, where 3 to 5 % of the market square's shadows are marked either way. The figurines on the stall are marked at 5 to 7 %. These are the numbers a replacement has to beat, per bucket, on the same set.
+
+**RF-DETR-Seg Small, as the app runs it since #63**, on the same machine and the same conditions (4 shared cores, possibly contended, headless Chromium, which has no WebGPU, so ONNX Runtime ran on Wasm with one thread); seconds as above, every search opening the model (3 to 4 s on Wasm) and freeing it afterwards, the first `fast` run including the 83 MB download from the local server:
+
+| Photo | Detail | Searched at | Seconds | Near found | Mid found | Far found | Mask IoU | False positive | Must-not marked |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 01.jpg | fast | 1600 × 901 | 8.1 | – | 14 of 34 | 2 of 40 | 0.50 | 0.7 % | 1.1 % |
+| 02.jpg | fast | 1600 × 901 | 7.0 | – | – | 0 of 11 | 0.00 | 0.0 % | – |
+| 03.jpg | fast | 901 × 1600 | 7.1 | 1 of 1 | 9 of 10 | 2 of 13 | 0.70 | 0.4 % | 0.0 % |
+| 04.jpg | fast | 901 × 1600 | 7.3 | 5 of 5 | 11 of 31 | 1 of 27 | 0.77 | 0.5 % | 0.0 % |
+| 05.jpg | fast | 1600 × 901 | 7.5 | 1 of 1 | – | 3 of 11 | 0.81 | 0.1 % | 0.1 % |
+| 01.jpg | thorough | 1600 × 901 | 58.3 | – | 34 of 34 | 32 of 40 | 0.81 | 1.1 % | 1.3 % |
+| 02.jpg | thorough | 1600 × 901 | 58.2 | – | – | 0 of 11 | 0.00 | 0.0 % | – |
+| 03.jpg | thorough | 901 × 1600 | 55.1 | 1 of 1 | 10 of 10 | 11 of 13 | 0.77 | 0.5 % | 5.3 % |
+| 04.jpg | thorough | 901 × 1600 | 56.8 | 5 of 5 | 25 of 31 | 8 of 27 | 0.89 | 0.8 % | 0.0 % |
+| 05.jpg | thorough | 1600 × 901 | 58.9 | 1 of 1 | – | 10 of 11 | 0.87 | 0.2 % | 0.1 % |
+| All | fast | – | 36.9 | 7 of 7 | 34 of 75 | 8 of 102 | 0.68 | 0.3 % | 0.6 % |
+| All | thorough | – | 287.4 | 7 of 7 | 69 of 75 | 61 of 102 | 0.85 | 0.5 % | 2.0 % |
+
+What it says: `thorough` (19 passes a photo) beats DeepLab's `thorough` on every measure: mid 69 against 65, far 61 against 18, IoU 0.85 against 0.74, and 2.0 % of the must-not area marked against 20.1 %; on the market square, whose must-not area is the fountain statue and the shadows, 1.3 % is marked against 38.5 %. `fast` (one pass) finds as many mid people as DeepLab's `fast` (34 against 35), twice the far ones, and marks a tenth of the must-not area, in 7 to 8 s a photo instead of 10 to 12. The courtyard still ends on "No people were found": all eleven of its labelled people together cover 0.13 % of the photo, under the 0.2 % below which a mask counts as noise, so even a perfect mask is discarded there. That rule is from DeepLab's time and this change keeps it; it is the whole gap to the 69 far people the spike counted from its raw masks, 8 of them in the courtyard. Speed is the price on Wasm: about 58 s a photo `thorough`, against 52 s for DeepLab. With WebGPU a pass should take a fraction of the 3 s it takes here, which a laptop with a GPU has to measure: headless Chromium here has no GPU adapter.
 
 ## Why the alignment is refined by a mesh, and a frame that stays off is skipped
 
@@ -403,15 +442,16 @@ Everything `next build` loads (`tailwindcss`, `@tailwindcss/postcss`, `typescrip
 
 A burst's median shows a person wherever one stands in most frames, which on a
 crowded square is most of the foreground. The segmenter finds the movers in
-every frame (people, vehicles and animals; a parked car is in all frames, so it
+every frame (people, vehicles and animals: the 14 movers of DeepLab's classes, by
+their COCO ids, so a truck stays out as before; a parked car is in all frames, so it
 stays), and the median is taken over the frames that do not show one. Masks are
-computed at the alignment size (960 px long edge): the model sees 257 px
-sections anyway, and the search is the expensive part. They are moved onto the
+computed at the alignment size (960 px long edge): the model sees 384 px
+regions anyway, and the search is the expensive part. They are moved onto the
 reference, grown by 1.2 % of the long edge (the model's outline stops short of
 hair, shoes and soft edges, which showed as silhouettes without the margin), and
 used at any size by stretching, because the blur that follows hides the coarse
 edge. Measured on a 14-frame series of a crowded square (862 × 1511,
-headless Chromium on a cloud machine): the empty foreground comes out clean in
+headless Chromium on a cloud machine, with DeepLab before #63): the empty foreground comes out clean in
 about 100 s with `fast`; where somebody stands in all 14 frames nothing of the
 ground behind them was ever seen, so those pixels are filled from their
 surroundings, which leaves smooth patches. No setting makes a standing crowd
@@ -424,12 +464,15 @@ each mover from one sampled frame to the next and streaks it along that step, so
 the direction and the length come from where the person went, and the smear costs
 a stamp per pixel under the mask and per pixel of the step, not an effect pass.
 Standing people have no step; the picker offers a sideways blur of 1.5 % or 4 %
-of the long edge for them. The model takes statues for people too, and on the
+of the long edge for them. A segmenter can take statues for people (DeepLab did), and on the
 14-frame facade series a first version blurred them: the facade's statues showed
 a deviation from the per-pixel median of 5.9 to 12.1 levels, walking people 33
 and up. So a still area is blurred as a standing person only from 14 levels
 (`STATUE_LEVEL`) up to the 18 that call it still; below that it is a statue and
-stays sharp. Someone who stands perfectly still is not told from a statue and is
+stays sharp. Since #64 every detection is judged on its own, and one whose own
+frame differs from the median by 18 levels or more moves whatever the burst's
+average says ([below](#which-detections-of-a-burst-move-and-why-their-edges-are-not-refined)).
+Someone who stands perfectly still is not told from a statue and is
 left alone; people who shift a little show up as movers with a very small step,
 and are blurred as standing people. The result is not a reconstruction of
 the scene during the exposure: the matching goes by mask areas, so a crowd that
@@ -437,6 +480,128 @@ merges into one area moves as one blob, and a mover seen in one sample only
 stays a single copy. Rejected: a model-free motion mask (a crowd
 that stands in most frames _is_ the median, so it finds nothing there), and
 filling holes with texture from other frames (those pixels show people).
+
+## Why the movers of a burst are searched on two workers on Wasm, and in every frame
+
+Blur was about thirty times slower than Classic (#79): 59.4 s from pick to result against 2.0 s, on the twelve-frame 640 × 480 street fixture in headless Chromium on four shared cores, with DeepLab before #63, nearly all of it the search for movers on one worker while the align pool idled. `npm run benchmark:movers` ([how to run it](../how-to/developer-guide.md#mover-search-timings)) measures the search per photo. Every number below is from it: the same fixture at the Low size (603 × 440 px after the crop, searched at 640 × 480), headless Chromium without WebGPU, so the model ran on one Wasm thread per worker, on four cores shared with other jobs (load average 3.8 to 5.9); before is RF-DETR-Seg on one worker, after is this change.
+
+| Run | Pick to result, before | Pick to result, after | Seconds per photo searched, before → after |
+| --- | --- | --- | --- |
+| Classic | 2.3 to 2.9 s | 2.9 s | none |
+| Blur, fast | 46.4 to 47.0 s | 28.1 to 34.7 s | 2.86 to 2.87 → 1.40 to 1.67 |
+| Blur, thorough | 159.8 to 173.4 s | 103.3 s | 12.8 to 13.7 → 7.2 |
+| Blur again, another standing blur (kept) | 3.7 to 3.8 s | 3.5 to 4.3 s | nothing searched |
+
+The four ways out the issue named, each measured before it was kept or left:
+
+- **The new segmenter (#63)**, already in: fast reads every photo in one 384² pass, which takes 2.6 to 3.2 s on one Wasm thread here, where DeepLab needed many 257 px tiles; thorough adds four tiles on this fixture and nine on a 4:3 photo at the 960 px alignment size. It took Blur fast from 59.4 s to 41 to 47 s; the model's load and the first photo are 6 to 7 s of the search. With WebGPU the passes should be much faster; there is no GPU here to measure it.
+- **Searching only the frames Blur smears: left out.** Every stacked frame is searched, not only the eight the trails sample, because the masks also take the movers out of the background: the stack session uses them only once every frame has one (a frame without might show a mover where the others do not), and the median over the frames that show no mover is what clears a crowd. Searching only the samples would save 4 of 12 searches here, about 11 s, and 42 of 50 on a long burst, and would put every mover of the other frames back into the background. Fewer samples would not save time either: drawing the trails took 0.5 to 1.1 s of a run.
+- **Spreading the search over workers: kept, two on Wasm.** Each worker loads its own model, so a prototype split the twelve photos over one, two and three workers and read the renderer's memory while they searched: one took 36.4 to 38.4 s, at about 820 MB steady and 1.1 GB at the peak (the page alone held 275 MB); two took 21.7 to 25.4 s for about 200 MB more steady and 230 MB more at the peak; three took 21.2 to 37.9 s for 1.4 to 2.2 GB more. Two is where four shared cores stop paying, and the third model's memory was out of proportion, so `moverFinders` allows at most two. A worker past the first is started only on Wasm, only when the pool has a second worker, and only while its model, counted at 256 MiB (`FINDER_BYTES`), takes at most a quarter of the memory budget, the share the align decodes and the kept masks are held to: a device that reports less than 4 GiB, or a phone that reports nothing (768 MiB), searches on one. On WebGPU it stays one: the GPU runs one pass at a time however many workers ask, and each worker would upload its own copy of the model. The search became its own request (`movers-search`: decode and model, on every worker); `movers-masks` (moving the masks onto the reference, the statue test, the trails) runs on the first alone, since it needs every photo. Phones are not measured.
+- **Keeping the masks across runs**: already there since the start-over change ([above](#why-a-second-run-of-the-same-photos-takes-the-alignment-and-the-masks-over)); a second run with another standing blur takes 3.5 to 4.3 s, nothing searched.
+
+The picker says what the table says: about 1.5 to 3 s per photo with fast on a laptop, five times that or more with thorough, longer on a phone.
+
+## Which detections of a burst move, and why their edges are not refined
+
+Two candidates of #64, each to ship only on a measured gain.
+
+**Motion-confirmed movers: kept.** Until #64 a frame's mask was the union of
+everything the model was more than 30 % sure of, grown by 1.2 %, and every
+connected area of it was dropped as still when its pixels changed by less than
+18 levels on average over the burst (`temporalDeviation`). That average divides a
+mover by the frame count: a walker who crosses a pixel in one frame of twelve
+changes it by a twelfth of their contrast. Measured on a synthetic burst made for
+it: a street of 12 frames at 960 × 640, already aligned, noise σ 2, with
+silhouettes the model takes for people (a stone statue on a pedestal, two people
+standing who sway by up to 2 px, a near walker who passes the statue and one of
+them, a faint far walker on the pavement), searched by RF-DETR-Seg Small in Node on
+ONNX Runtime Web's Wasm build. The model scored the walker 0.27 to 0.89, the people
+standing 0.07 to 0.76, the faint walker 0.05 to 0.37 and the statue 0.07 to 0.17.
+Over their pixels the burst's change was 6.3 to 7.9 levels for the walker, 4.4 to
+7.2 for the people standing and 1.5 to 5.1 for the statue, so the old test called
+all of them still and the walker was in no mask. How far a detection's own frame
+lies from the per-pixel median over its pixels (`frameDeviation`) tells them
+apart: 23.5 to 66.9 for the walker, 11.6 to 16.2 for the faint walker, 1.7 to 10.8
+for the people standing, 1.5 to 2.2 for the statue.
+
+So the search now keeps every detection above 10 % with its score, and each is
+judged on its own, ungrown, once moved onto the reference
+(`vision/pipeline/movingInstances.ts`): it moves when its own frame lies 18 levels
+or more from the median (the level that calls an area moving over the burst, so
+people who stand about, 14 to 18 on the facade series, are not turned into movers
+on average), or when the model is more than 30 % sure of it and it is under 200 px
+or its pixels change by 18 levels or more over the burst (the old test, now per
+detection: a crowd still moves, and a statue no longer rides along with the
+walker whose grown area touches it). An unsure detection that does not move is
+dropped; a sure one is still, and blurred as someone standing between 14 and 18
+levels, as before. Per figure, the share of its pixels in the movers' masks over
+the 12 frames, and in brackets the frames that mask at least half of it:
+
+| Detail | Rule | Statue | Standing, left | Standing, right | Walker | Faint walker | Background |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fast | before | 0 % | 0 % | 0 % | 0 % (0 of 12) | 0 % (0 of 12) | 0.0 % |
+| fast | per detection, above 30 % only | 3.9 % | 7.6 % | 2.7 % | 82.7 % (10 of 12) | 4.0 % (1 of 12) | 1.5 % |
+| fast | per detection, motion-confirmed from 10 % | 3.9 % | 7.9 % | 6.4 % | 100 % (12 of 12) | 4.0 % (1 of 12) | 1.8 % |
+| thorough | before | 0 % | 0 % | 0 % | 0 % (0 of 12) | 0 % (0 of 12) | 0.0 % |
+| thorough | per detection, either | 4.0 % | 6.0 % | 11.1 % | 91.3 % (11 of 12) | 7.7 % (1 of 12) | 1.9 % |
+
+The statue and the people standing are marked only under the walker's 1.2 %
+margin where it passes them; the statue's own detections are all dropped. The
+faint walker stays missed: 11.6 to 16.2 levels is as much as someone standing may
+sway, and a lower level would turn them into movers. Neither person standing is
+blurred as standing, before or after: their change, 4.4 to 7.2, is below the
+statue level, and a painted sway is not a person.
+
+On a real crowd, the cathedral burst (13 photos at 540 × 960, aligned in Node with
+the app's alignment, fast): the old rule kept 173 detections; the new one keeps
+the same 173 and 72 more, scored 0.10 to 0.30, whose frames lie 18 levels or more
+from the median. In frames 01 and 07 (6 and 3 added) every added outline is a
+person half hidden in the crowd, checked by eye. No detection the old rule kept is
+dropped. This burst has no statue low in the frame, and no real burst with one is
+in the set. Cost: judging per detection added 0.1 to 0.3 s to the 2.6 to 3.1 s of
+`movers-masks` on the synthetic burst (12 frames, 48 detections, Node, four shared
+cores, load 1.2 to 1.9; at a load of 6.7 to 8.1 the median went from 3.0 to
+3.2 s); the model's passes are unchanged. A photo's detections
+travel cut to their bounds instead of as a mask the photo's size.
+
+**Edge refinement: declined.** The candidate refined each mask against the photo
+with the guided filter of the denoising (`stack/denoise.ts`, the mask as the
+input, the photo's luma as the guide), to follow hair, bags and legs and to replace
+or shrink the 1.2 % growth. Measured on the people benchmark: the masks the app
+kept at 1600 px, stretched to the labels' 2000 px and refined there against the
+photo at its own size, then cut at a half. Scored over the people the model found
+(half of them covered or more), within 3 % of the long edge around them, so the
+people nobody found do not count against the edges; the boundary score is the
+boundary IoU within 5 px (0.25 % of the long edge) inside the outlines of the
+people and of the marks. Radii of 0.4, 0.8 and 1.6 % of the long edge and ε of
+0.001, 0.01 and 0.05 (luma 0–1) were tried; the best, 8 px and 0.01, is shown.
+Seconds per 2000 px photo in Node, on four shared cores at a load of 2 to 6:
+
+| Detail | Mask | IoU | Boundary IoU | Found people's pixels missed | Marked beside them, of their area | Seconds |
+| --- | --- | --- | --- | --- | --- | --- |
+| fast | as found | 0.849 | 0.303 | 6.5 % | 10.1 % | – |
+| fast | refined | 0.855 | 0.317 | 6.3 % | 9.6 % | 0.57 |
+| fast | grown 1.2 % | 0.512 | 0.000 | 0.0 % | 95.4 % | 0.42 |
+| fast | grown 0.4 % | 0.723 | 0.036 | 0.3 % | 37.8 % | 0.24 |
+| fast | grown 0.4 %, refined | 0.725 | 0.041 | 0.4 % | 37.5 % | 0.84 |
+| thorough | as found | 0.875 | 0.415 | 3.5 % | 10.3 % | – |
+| thorough | refined | 0.867 | 0.360 | 4.1 % | 10.5 % | 0.57 |
+| thorough | grown 1.2 % | 0.526 | 0.001 | 0.0 % | 90.1 % | 0.51 |
+| thorough | grown 0.4 % | 0.698 | 0.004 | 0.4 % | 42.8 % | 0.26 |
+| thorough | grown 0.4 %, refined | 0.695 | 0.004 | 0.4 % | 43.4 % | 0.84 |
+
+What decided it: refined, the IoU moves by +0.006 with fast and −0.008 with
+thorough, the default, and the boundary score by +0.014 and −0.055; alone it
+leaves 4 to 6 % of the found people's pixels out where a growth leaves none,
+which on a burst is a silhouette in the background; after a growth it changes
+nothing (0.723 → 0.725, 0.698 → 0.695); a radius of 1.6 % loses 0.08 to 0.11 of
+IoU. The labels' outlines are Mask R-CNN's, a little loose on hair and bags, so
+this benchmark cannot reward an outline finer than theirs; a guide in colour or a
+matting model would need hand-traced edges to show a gain. The table also says
+that a growth of 0.4 % misses 0.3 to 0.4 % of the found people's pixels for less
+than half the extra area of 1.2 %; the 1.2 % was set on a burst against the
+silhouettes the median shows, which this benchmark cannot see, so it stays until a
+burst measures a smaller one.
 
 ## Why frames are resampled bicubically, sharp or soft by their noise
 
@@ -494,7 +659,7 @@ network leaves the frames skipped as they were. XFeat (CVPR 2024, Apache-2.0)
 because it is small (about 650 000 weights, a 2.6 MB file with batch norm
 folded in) and has no custom operators, so the forward pass is a few hundred
 lines of typed-array code in `vision/features/xfeat/` with no runtime beyond what
-the app has: ONNX Runtime Web would add a second Wasm runtime of about 10 MB.
+the app had then (ONNX Runtime Web came later, for people detection in #63).
 The weights are the published `xfeat.pt` (SHA-256
 `0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b`), read as
 plain tensors with `weights_only=True` into a network written from its

@@ -8,7 +8,7 @@ const BURST = 'burst-street';
 const FRAME_COUNT = 12;
 // Twelve 640 px frames through ORB, RANSAC and the stack, on a CI runner's worker pool.
 const PIPELINE_TIMEOUT = 120_000;
-// The model (about 17 MB from the local server) and every frame through it in headless software GL.
+// The model (about 83 MB from the local server) and every frame through it on one Wasm thread.
 const MOVERS_TIMEOUT = 240_000;
 
 type App = ReturnType<typeof import('../pages').createPageTree>;
@@ -73,16 +73,7 @@ test.describe('another setting for the same photos', () => {
     await app.picker.do.selectQuality('low');
     await app.picker.do.selectMovers('blur');
     await app.picker.do.combine();
-    await expect(app.result().or(app.pipelineError())).toBeVisible({
-      timeout: MOVERS_TIMEOUT,
-    });
-    // WebKit has no WebGL in a worker: there is no search to take over.
-    if (await app.pipelineError().isVisible()) {
-      await expect(app.pipelineError()).toContainText(
-        'WebGL inside a Web Worker',
-      );
-      return;
-    }
+    await expect(app.result()).toBeVisible({ timeout: MOVERS_TIMEOUT });
 
     await app.result.do.changeSettings();
     await expect(app.picker.locators.movers).toHaveValue('blur');

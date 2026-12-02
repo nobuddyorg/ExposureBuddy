@@ -90,7 +90,9 @@ renders the fixture's known background through the reference frame's transform
 (`e2e/burst.ts`), finds that crop in the result canvas, and asserts the road
 band with ghosts off is within a tolerance of the person-free scene, and
 further from it with ghosts on. `e2e/helpers.ts` fails any spec on an
-uncaught error or a console error.
+uncaught error or a console error, and stands in for the two device APIs a
+headless browser lacks: the screen wake lock and the share sheet, each a
+recorder the spec reads back.
 
 ### The e2e coverage report
 
@@ -108,6 +110,12 @@ It only maps to `src/app/**` on a build made with
 `E2E_COVERAGE_SOURCEMAPS=true`; a build without it (the deploy) has nothing to
 map to, so its "lines" would be a few dozen minified ones. CI's
 `build_and_test` sets both; the smoke test sets neither.
+
+`page.coverage` sees the page, not its workers, yet the bundler ships a module
+whole: a component that imports one function of a `vision/` module brings
+every kernel in it into the page bundle, where the report counts them as
+never run. Import what the page needs from a module the workers' kernels do
+not share, or expect the functions figure to drop.
 
 ```bash
 E2E_COVERAGE_SOURCEMAPS=true npm run build
@@ -304,13 +312,17 @@ icon `site.webmanifest` names exists at the size it claims, and
 ## The ML assets
 
 `npm run dev` and `npm run build` first run `scripts/copy-ml-assets.mjs`, which
-copies the MediaPipe Wasm runtime (the classic-script build) from
-`node_modules/@mediapipe/tasks-vision/wasm/` into `public/ml/`. The copies are
-gitignored; the model beside them, `deeplab_v3.tflite`, is committed, and so is `xfeat-core.bin`, the 2.6 MB weights of the learned alignment (a one-off conversion of the published `xfeat.pt`, batch norm folded in; `parseXFeatWeights` reads its layout and design-decisions.md records both SHA-256 values). To change
+copies ONNX Runtime Web's WebGPU build (`ort-wasm-simd-threaded.asyncify.mjs` and
+its 28.7 MB `.wasm`) from `node_modules/onnxruntime-web/dist/` into `public/ml/`. The copies are
+gitignored; the people model beside them, `rfdetr-seg-small.q8.onnx` (54 MB), is committed, and so is `xfeat-core.bin`, the 2.6 MB weights of the learned alignment (a one-off conversion of the published `xfeat.pt`, batch norm folded in; `parseXFeatWeights` reads its layout and design-decisions.md records both SHA-256 values). To change
 the model or the runtime: replace the file or bump the package, record the new
 SHA-256, size and licence in the
-[design decision](../explanation/design-decisions.md#why-the-kernels-are-plain-typescript-and-where-wasm-and-ml-come-in),
-and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The
+[design decision](../explanation/design-decisions.md#the-people-model-rf-detr-seg-small-and-where-it-comes-from),
+and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The people
+model is reproduced with `python scripts/export-rfdetr-seg.py public/ml` in a Python
+environment with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir`; it prints the shapes,
+the size and the SHA-256 to record. `.pre-commit-config.yaml` exempts `public/ml/`
+from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
 it prints its table with the run. The benchmark on real bursts is
 `npm run benchmark:bursts` ([below](#the-burst-benchmark)).
@@ -326,8 +338,9 @@ npm run fixtures
 generator, so every run produces byte-identical files: a textured street with
 a walker seen through small rotations, translations, scale jitter and gain
 jitter, a tiny burst, two unrelated scenes for the error journey, a street with
-a standing figure and the same street empty for the single-photo mode (a figure
-with a face and clothes: DeepLab does not take plain shapes for a person), and a
+two dark walking figures and the same street empty for the single-photo mode
+(silhouettes in body proportions, which RF-DETR-Seg takes for people at above 0.8 on
+the whole photo, where a flat cartoon with a face scored under 0.1), and a
 text file that is not an image. Each burst's `meta.json` records every frame's
 transform and gain and the reference index, which the journey spec uses to
 compute the expected scene. The directory is gitignored: change the generator,
@@ -350,6 +363,25 @@ npm run benchmark:render -- http://localhost:4173/ExposureBuddy/ path/to/photo.j
 
 A build from before the preview reports the same time twice. The numbers it
 measured are in [design-decisions.md](../explanation/design-decisions.md#why-a-slider-previews-small-and-the-full-size-waits-until-it-rests).
+
+## Mover search timings
+
+`scripts/benchmark-movers.mjs` times a burst run with **Moving things** in a
+served build: it picks every photo in a folder (all but `background.png`), the Low
+size, Classic or Blur with the detail named, and prints pick to result, the
+seconds of every step the progress screen showed, and the search's seconds per
+photo after the first (the first also waits for the model). Every Blur run is
+followed by a second one through Change settings with another standing blur, which
+takes the masks over. It prints the core count, the load average and whether the
+browser had WebGPU, so state the contention with any number you quote.
+
+```bash
+cd web
+npm run fixtures && npm run build && node scripts/serve-export.mjs 4173 /ExposureBuddy &
+npm run benchmark:movers -- http://localhost:4173/ExposureBuddy/ e2e/fixtures/generated/burst-street classic fast thorough
+```
+
+The numbers it measured are in [design-decisions.md](../explanation/design-decisions.md#why-the-movers-of-a-burst-are-searched-on-two-workers-on-wasm-and-in-every-frame).
 
 ## Benchmark photos
 

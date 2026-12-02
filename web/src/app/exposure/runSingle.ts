@@ -1,7 +1,8 @@
 import {
-  DEFAULT_EFFECT_PARAMS,
-  type EffectParams,
+  DEFAULT_SINGLE_PARAMS,
+  type SingleParams,
 } from '../vision/effects/effectParams';
+import type { FoundInstances } from '../vision/effects/instances';
 import type { DetectionDetail } from '../vision/effects/tiles';
 import { wantsPreview } from '../vision/pipeline/preview';
 import { transferablesOf } from '../vision/pipeline/protocol';
@@ -44,15 +45,17 @@ export interface SingleInput {
 export interface SingleResult {
   readonly width: number;
   readonly height: number;
+  /** Everyone the model found, in reading order, at the size it looked at: what the edits in the params refer to. */
+  readonly people: FoundInstances;
   /** The effect at the params the result opens with, rendered before the run resolves, so the result screen never shows an empty canvas. */
   readonly opening: {
-    readonly params: EffectParams;
+    readonly params: SingleParams;
     readonly image: RgbaImage;
   };
   /** The effect at the output size, from the worker that prepared the photo. */
-  render(params: EffectParams): Promise<RgbaImage>;
+  render(params: SingleParams): Promise<RgbaImage>;
   /** The effect at the preview size, from a second worker, so it never waits for an output-size render; only for a large output. */
-  readonly preview?: (params: EffectParams) => Promise<RgbaImage>;
+  readonly preview?: (params: SingleParams) => Promise<RgbaImage>;
   /** The photo as it was, for comparing; named as the burst result names it, so the compare toggle serves both. */
   renderReference(): Promise<RgbaImage>;
   dispose(): void;
@@ -67,23 +70,25 @@ interface PreviewSetup {
   readonly source: WorkerPort;
   /** The worker that adopts it. */
   readonly preview: WorkerPort;
+  readonly people: FoundInstances;
   readonly longEdge: number;
   readonly nextId: () => number;
   readonly signal?: AbortSignal;
 }
 
-/** Has `preview` adopt a copy of the photo and its mask at `longEdge`; resolves once it renders. */
+/** Has `preview` adopt a copy of the photo at `longEdge` and the people found; resolves once it renders. */
 async function adoptPreview(setup: PreviewSetup): Promise<WorkerPort> {
-  const { source, preview, longEdge, nextId, signal } = setup;
-  const { image, mask } = await request<Downscaled>(
+  const { source, preview, longEdge, people, nextId, signal } = setup;
+  const { image } = await request<Downscaled>(
     source,
     { type: 'single-downscale', id: nextId(), longEdge },
     { signal },
   );
+  // The people are copied, not moved: this side keeps them for the overlay.
   await request(
     preview,
-    { type: 'single-adopt', id: nextId(), image, mask },
-    { signal, transfer: transferablesOf({ image, mask }) },
+    { type: 'single-adopt', id: nextId(), image, people },
+    { signal, transfer: transferablesOf({ image }) },
   );
   return preview;
 }
@@ -95,7 +100,7 @@ const renderOn = async (
     ...message
   }: {
     readonly id: number;
-    readonly params: EffectParams;
+    readonly params: SingleParams;
     readonly signal?: AbortSignal;
   },
 ) =>
@@ -145,13 +150,14 @@ export async function runSinglePhoto(
     onProgress({ stage: 'render', done: 0, total: 1 });
     const opening = await request<Rendered>(
       port,
-      { type: 'single-render', id: nextId(), params: DEFAULT_EFFECT_PARAMS },
+      { type: 'single-render', id: nextId(), params: DEFAULT_SINGLE_PARAMS },
       { signal },
     );
     const result: SingleResult = {
       width: prepared.width,
       height: prepared.height,
-      opening: { params: DEFAULT_EFFECT_PARAMS, image: opening.image },
+      people: prepared.people,
+      opening: { params: DEFAULT_SINGLE_PARAMS, image: opening.image },
       render: (params) => renderOn(port, { id: nextId(), params, signal }),
       renderReference: async () =>
         (
@@ -173,6 +179,7 @@ export async function runSinglePhoto(
       source: port,
       preview,
       longEdge: input.previewLongEdge,
+      people: prepared.people,
       nextId,
       signal,
     });

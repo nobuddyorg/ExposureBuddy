@@ -49,14 +49,33 @@ function differenceFromFrame(
 }
 
 test.describe('choosing the photos', () => {
-  test('a removed photo stays out and the chosen reference sets the framing', async ({
+  test('photos come from the chooser and by drag and drop, a removed one stays out and the chosen reference sets the framing', async ({
     on,
     page,
   }) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
     const app = on(page);
     await app.picker.do.open();
-    await app.picker.do.addPhotos(listBurst(BURST).slice(0, 6));
+    // Four from the chooser behind the button, two dragged in: held over the picker it lights up, taken away it does not.
+    const burst = listBurst(BURST);
+    await app.picker.do.choosePhotos(burst.slice(0, 4));
+    await expect(app.picker.locators.tiles).toHaveCount(4);
+    await app.picker.do.dragOver(burst.slice(4, 6));
+    await expect(app.picker.locators.dropzone).toHaveAttribute(
+      'data-dragging',
+      'true',
+    );
+    await app.picker.do.dragAway();
+    await expect(app.picker.locators.dropzone).toHaveAttribute(
+      'data-dragging',
+      'false',
+    );
+    await expect(app.picker.locators.tiles).toHaveCount(4);
+    await app.picker.do.dropPhotos(burst.slice(4, 6));
+    await expect(app.picker.locators.dropzone).toHaveAttribute(
+      'data-dragging',
+      'false',
+    );
     await expect(app.picker.locators.tiles).toHaveCount(6);
     // The middle of six is the third.
     await expect(app.picker.locators.referenceTile).toHaveCount(1);

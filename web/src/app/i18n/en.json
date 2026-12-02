@@ -50,7 +50,7 @@
     "reference_hint": "The others are aligned to the photo marked Reference, so the result keeps its framing. Tap another photo to use that one instead, or × to leave a photo out.",
     "single_title": "Only one photo?",
     "single_body": "Turn the people in it into motion blur, a smear, liquid or smoke. The rest of the scene stays sharp.",
-    "single_note": "People are found on this device. The first time, a detection model of about 17 MB is downloaded once and kept for offline use.",
+    "single_note": "People are found on this device. The first time, a detection model and its runtime of about 83 MB are downloaded once and kept for offline use.",
     "movers": "Moving things",
     "movers_classic": "Classic",
     "movers_blur": "Blur",
@@ -61,12 +61,12 @@
     "standing_keep": "Unchanged",
     "standing_soft": "Blur a little",
     "standing_strong": "Blur a lot",
-    "movers_help": "With Blur, people, vehicles and animals that pass are searched for in every photo and drawn as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. Blur takes longer. The model is downloaded once (about 17 MB); expect a minute or more.",
+    "movers_help": "With Blur, people, vehicles and animals that pass are searched for in every photo and drawn as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. Blur takes longer: on a laptop the search needs about 1.5 to 3 seconds per photo with Fast, five times that or more with Thorough, and longer on a phone. The model is downloaded once (about 83 MB).",
     "single_detail": "Detection",
     "single_detail_fast": "Fast",
     "single_detail_thorough": "Thorough",
     "single_limited": "Smaller than the size chosen: this device does not have the memory for this photo at that size.",
-    "single_detail_help": "Thorough also searches small sections of the photo for people far away: about 40 seconds on a laptop, longer on a phone.",
+    "single_detail_help": "Thorough also searches the photo section by section for people far away: up to a minute on a laptop, longer on a phone.",
     "single_action": "Turn people into ghosts"
   },
   "progress": {
@@ -190,7 +190,7 @@
     "copied": "Copied. Paste it into a bug report.",
     "copy_failed": "Could not copy. Open Diagnostic info and copy the text by hand.",
     "no_people": "No people were found in this photo. Try a photo where people are larger and clearer, or combine a burst instead.",
-    "detection_unsupported": "This browser cannot run the people detection: it needs WebGL inside a Web Worker. Try a current Chrome or Edge, or combine a burst instead."
+    "detection_unsupported": "This browser cannot run the people detection: it needs WebAssembly with SIMD inside a Web Worker. Try a current Chrome, Edge, Firefox or Safari, or combine a burst instead."
   },
   "help": {
     "title": "How ExposureBuddy works",
@@ -225,7 +225,7 @@
     "photos_title": "Your photos",
     "photos_body": "Photos are read into this browser tab's memory, combined there and shown. They are not uploaded, not stored and not shared; reloading or closing the page forgets them. What one run works out about them, how they line up and where the people are, stays in the same memory for the next run until you pick new photos. The app could not send them anywhere even by mistake: its security policy only lets it connect to its own address.",
     "stored_title": "What stays on your device",
-    "stored_body": "Your choice of language, theme and output size, in the browser's local storage, and a copy of the app itself, in the browser's cache, so it opens offline. If you use the single-photo mode or the moving-things setting, the detection model and its runtime (about 17 MB) are kept in the same cache, so people can be found offline too. If a photo of a burst cannot be lined up the usual way, a second small network (about 3 MB) is kept there as well. There are no cookies and nothing else. Clearing this site's data in your browser removes all of it.",
+    "stored_body": "Your choice of language, theme and output size, in the browser's local storage, and a copy of the app itself, in the browser's cache, so it opens offline. If you use the single-photo mode or the moving-things setting, the detection model and its runtime (about 83 MB) are kept in the same cache, so people can be found offline too. If a photo of a burst cannot be lined up the usual way, a second small network (about 3 MB) is kept there as well. There are no cookies and nothing else. Clearing this site's data in your browser removes all of it.",
     "saved_title": "The image you save",
     "saved_body": "The JPEG you save or share carries the date and time the reference photo was taken, so your gallery sorts it next to the burst. Nothing else from your photos goes into it: no location, no camera model, no serial number.",
     "reports_title": "Bug reports",
@@ -253,6 +253,14 @@
     "grow_help": "Widens the cut-out around the people, for edges the detection left out; the picture behind them is filled in again",
     "angle": "Direction",
     "angle_help": "Direction of the blur or smear in degrees: 0 is to the right, 90 is down",
+    "people_title": "Who the effect covers",
+    "people_help": "The detection can miss someone or take a statue for a person. Show what it found: tap a marked person, or press their button below, to leave them out or bring them back, and paint over what it missed or took wrongly.",
+    "people_toggle": "Show who was found",
+    "people_caption": "Tap a marked person to leave them out or bring them back; switch the view off to open the picture full screen",
+    "person_included": "Person {number}, included",
+    "person_excluded": "Person {number}, left out",
+    "brush_in": "Add to the effect",
+    "brush_out": "Keep as photographed",
     "alt": "Photo with the people turned into ghosts"
   }
 }

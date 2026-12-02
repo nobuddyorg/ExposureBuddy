@@ -1,24 +1,25 @@
 import { identityHomography, scaleHomography } from '../geometry/homography';
 import { dilateMask } from '../effects/mask';
+import type { FoundInstances } from '../effects/instances';
 import type { DetectionDetail } from '../effects/tiles';
-import { warpMask } from '../effects/warpMask';
 import { emptySmearSum } from '../effects/smear';
 import { toRgba } from '../image/banded';
 import { warpRgba } from '../warp/warp';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import { spreadOut } from './blurFrames';
+import { sortInstances } from './movingInstances';
 import {
+  frameDeviation,
+  medianFrame,
   standingAreas,
   temporalDeviation,
-  withoutStaticAreas,
 } from './staticMovers';
 import { addTrailFrame, MAX_TRAIL_FRAMES, type TrailSettings } from './trail';
 import { trackAreas } from './trackAreas';
 import type { Served } from './protocol';
 import { transferablesOf } from './protocol';
 import type {
-  MoversPhase,
   MoversTrail,
   SingleWorkerRequest,
   SingleWorkerResponse,
@@ -32,7 +33,7 @@ export interface MoversSteps {
   decode(file: Blob, longEdge: number): Promise<RgbaImage>;
   /** The photo at exactly `size`. */
   decodeAt(file: Blob, size: Size): Promise<RgbaImage>;
-  /** One mask per image of everything that moves (people, vehicles, animals), 255 on it; the model is loaded once for all. */
+  /** Per image, every detection of what can move (people, vehicles, animals) with its score; the model is loaded once for all. */
   segmentMovers(
     images: readonly RgbaImage[],
     options: {
@@ -40,7 +41,7 @@ export interface MoversSteps {
       readonly detail: DetectionDetail;
       readonly onFrame: (done: number) => void;
     },
-  ): Promise<GrayImage[]>;
+  ): Promise<FoundInstances[]>;
 }
 
 type MoversItems = Extract<
@@ -49,7 +50,7 @@ type MoversItems = Extract<
 >['items'];
 
 /** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
-function alignedTo(
+export function alignedTo(
   image: RgbaImage,
   homography: Homography,
   size: Size,
@@ -130,61 +131,87 @@ export function createMoversService(
     );
   };
 
-  const findMovers = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
+  // The model's pass over some photos of the burst; another worker may search the others at the same time.
+  const search = async (
+    request: Extract<SingleWorkerRequest, { type: 'movers-search' }>,
   ) => {
-    const { id, items, working } = request;
+    const { id, files, working } = request;
     const longEdge = Math.min(
       ALIGNMENT_LONG_EDGE,
       Math.max(working.width, working.height),
     );
-    const progress = (phase: MoversPhase, done: number, total: number) =>
-      postProgress({ type: 'movers-progress', id, phase, done, total });
-    const frame = (done: number) => progress('search', done, items.length);
+    const frame = (done: number) =>
+      postProgress({
+        type: 'movers-progress',
+        id,
+        phase: 'search',
+        done,
+        total: files.length,
+      });
     frame(0);
     const images: RgbaImage[] = [];
-    for (const item of items)
-      images.push(await steps.decode(item.file, longEdge));
+    for (const file of files) images.push(await steps.decode(file, longEdge));
     const found = await steps.segmentMovers(images, {
       assetBase: request.assetBase,
       detail: request.detail,
       onFrame: frame,
     });
-    const moved = found.map((mask, index) =>
+    return served(
+      { type: 'movers-searched', id, images, found },
+      transferablesOf({ images, found }),
+    );
+  };
+
+  const findMovers = async (
+    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
+  ) => {
+    const { id, items, working } = request;
+    const { images, found } = request.searched;
+    const onReference = (index: number) =>
+      scaleHomography(
+        items[index].homography,
+        images[index].width / working.width,
+      );
+    const aligned = images.map((image, index) =>
+      alignedTo(image, onReference(index), image),
+    );
+    const median = medianFrame(aligned);
+    const change = temporalDeviation(aligned, median);
+    // Each detection is judged on its own before any growing: a statue next to a walker stays out, a faint walker that moves comes in.
+    const sorted = found.map((instances, index) =>
+      sortInstances(instances, {
+        homography: onReference(index),
+        motion: frameDeviation(aligned[index], median),
+        change,
+      }),
+    );
+    const grow = (mask: GrayImage) =>
       dilateMask(
-        warpMask(
-          mask,
-          scaleHomography(
-            items[index].homography,
-            images[index].width / working.width,
-          ),
-        ),
+        mask,
         Math.max(
           1,
           Math.round(MOVER_MARGIN_SHARE * Math.max(mask.width, mask.height)),
         ),
-      ),
-    );
-    // The model also takes statues and reliefs for people in some frames; what does not change between the frames is not a mover.
-    const deviation = temporalDeviation(
-      images.map((image, index) =>
-        alignedTo(
-          image,
-          scaleHomography(items[index].homography, image.width / working.width),
-          image,
-        ),
-      ),
-    );
-    const masks = moved.map((mask) => withoutStaticAreas(mask, deviation));
+      );
+    const masks = sorted.map(({ moving }) => grow(moving));
     // Still, but livelier than a statue: people who stand about, which the trails may blur; statues are left alone.
-    const standing = moved.map((mask) => standingAreas(mask, deviation));
+    const standing = sorted.map(({ still }) =>
+      standingAreas(grow(still), change),
+    );
     const { trail } = request;
     const trailed =
       trail &&
       (await smearedTrails(
         { items, working, trail },
         { moving: masks, standing },
-        (done, total) => progress('trail', done, total),
+        (done, total) =>
+          postProgress({
+            type: 'movers-progress',
+            id,
+            phase: 'trail',
+            done,
+            total,
+          }),
       ));
     return served(
       {
@@ -198,5 +225,5 @@ export function createMoversService(
     );
   };
 
-  return { findMovers, trailAgain };
+  return { search, findMovers, trailAgain };
 }

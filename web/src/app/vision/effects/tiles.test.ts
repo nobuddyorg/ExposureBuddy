@@ -1,162 +1,103 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { grayOf } from './effects.test-support';
-import {
-  addTileVotes,
-  agreedMask,
-  cropImage,
-  DETECTION_DETAILS,
-  emptyVotes,
-  segmentationTiles,
-  type DetectionDetail,
-} from './tiles';
+import { DETECTION_DETAILS, detectionRegions, planTiles } from './tiles';
 
-const tilesOf = (width: number, height: number, detail: DetectionDetail) =>
-  segmentationTiles({ width, height }, detail).slice(1);
-const sidesOf = (tiles: readonly { width: number }[]) =>
-  new Set(tiles.map((tile) => tile.width));
+const startsOf = (
+  tiles: readonly { x: number; y: number }[],
+  axis: 'x' | 'y',
+) => [...new Set(tiles.map((tile) => tile[axis]))];
 
-describe('segmentationTiles', () => {
-  it('is the whole photo alone when no tile would be smaller than the photo', () => {
-    for (const detail of DETECTION_DETAILS) {
-      expect(segmentationTiles({ width: 90, height: 90 }, detail)).toEqual([
-        { x: 0, y: 0, width: 90, height: 90 },
-      ]);
-      expect(segmentationTiles({ width: 96, height: 500 }, detail)).toEqual([
-        { x: 0, y: 0, width: 96, height: 500 },
-      ]);
-    }
+describe('planTiles', () => {
+  it('covers a 1600 × 900 photo with 6 × 3 squares of 384, a quarter overlapping, the last flush with the edge', () => {
+    const tiles = planTiles({ width: 1600, height: 900 }, 384);
+    expect(tiles).toHaveLength(18);
+    expect(startsOf(tiles, 'x')).toEqual([0, 243, 486, 730, 973, 1216]);
+    expect(startsOf(tiles, 'y')).toEqual([0, 258, 516]);
+    expect(
+      new Set(tiles.map((tile) => `${tile.width}×${tile.height}`)),
+    ).toEqual(new Set(['384×384']));
   });
 
-  it('starts with the whole photo', () => {
-    expect(segmentationTiles({ width: 900, height: 1600 }, 'fast')[0]).toEqual({
-      x: 0,
-      y: 0,
-      width: 900,
-      height: 1600,
-    });
-  });
-
-  it('reads tiles of half and of 30 % of the shorter side when fast', () => {
-    const tiles = tilesOf(900, 1600, 'fast');
-    expect(tiles[0]).toEqual({ x: 0, y: 0, width: 450, height: 450 });
-    expect(sidesOf(tiles)).toEqual(new Set([450, 270]));
-    expect(tiles.filter((tile) => tile.width === 450)).toHaveLength(21);
-    expect(tiles.filter((tile) => tile.width === 270)).toHaveLength(66);
-  });
-
-  it('also reads tiles of 20 % and of 14 % when thorough', () => {
-    const tiles = tilesOf(900, 1600, 'thorough');
-    expect(sidesOf(tiles)).toEqual(new Set([450, 270, 180, 126]));
-    expect(tiles.filter((tile) => tile.width === 180)).toHaveLength(153);
-    expect(tiles.filter((tile) => tile.width === 126)).toHaveLength(350);
-  });
-
-  it('puts a tile every half tile along each side, the last flush with the end', () => {
-    const tiles = tilesOf(900, 1600, 'fast').filter(
-      (tile) => tile.width === 270,
-    );
-    expect([...new Set(tiles.map((tile) => tile.x))]).toEqual([
-      0, 126, 252, 378, 504, 630,
-    ]);
-    expect([...new Set(tiles.map((tile) => tile.y))]).toEqual([
-      0, 133, 266, 399, 532, 665, 798, 931, 1064, 1197, 1330,
+  it('goes row by row', () => {
+    const tiles = planTiles({ width: 640, height: 480 }, 384);
+    expect(tiles).toEqual([
+      { x: 0, y: 0, width: 384, height: 384 },
+      { x: 256, y: 0, width: 384, height: 384 },
+      { x: 0, y: 96, width: 384, height: 384 },
+      { x: 256, y: 96, width: 384, height: 384 },
     ]);
   });
 
-  it('never makes a tile smaller than 96 pixels, and merges sizes that come out equal', () => {
-    expect(sidesOf(tilesOf(400, 400, 'thorough'))).toEqual(
-      new Set([200, 120, 96]),
-    );
-    expect(sidesOf(tilesOf(300, 700, 'thorough'))).toEqual(new Set([150, 96]));
-    expect(sidesOf(tilesOf(300, 700, 'fast'))).toEqual(new Set([150, 96]));
+  it('puts a tile three quarters of a tile after the last when the photo is that much longer', () => {
+    expect(startsOf(planTiles({ width: 672, height: 384 }, 384), 'x')).toEqual([
+      0, 288,
+    ]);
+    expect(startsOf(planTiles({ width: 673, height: 384 }, 384), 'x')).toEqual([
+      0, 145, 289,
+    ]);
   });
 
-  it('covers every pixel, stays inside the photo and overlaps its neighbours', () => {
+  it('takes a side no longer than a tile in one window of its own length', () => {
+    expect(planTiles({ width: 384, height: 200 }, 384)).toEqual([
+      { x: 0, y: 0, width: 384, height: 200 },
+    ]);
+    expect(planTiles({ width: 300, height: 500 }, 384)).toEqual([
+      { x: 0, y: 0, width: 300, height: 384 },
+      { x: 0, y: 116, width: 300, height: 384 },
+    ]);
+  });
+
+  it('covers every pixel, stays inside the photo, and overlaps a neighbour by a quarter, give or take a rounded pixel', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom(...DETECTION_DETAILS),
-        fc.integer({ min: 300, max: 1700 }),
-        fc.integer({ min: 300, max: 1700 }),
-        (detail, width, height) => {
+        fc.integer({ min: 50, max: 1700 }),
+        fc.integer({ min: 50, max: 1700 }),
+        fc.integer({ min: 64, max: 512 }),
+        (width, height, tile) => {
           const covered = new Uint8Array(width * height);
-          for (const tile of tilesOf(width, height, detail)) {
-            expect(tile.x).toBeGreaterThanOrEqual(0);
-            expect(tile.y).toBeGreaterThanOrEqual(0);
-            expect(tile.x + tile.width).toBeLessThanOrEqual(width);
-            expect(tile.y + tile.height).toBeLessThanOrEqual(height);
-            for (let y = tile.y; y < tile.y + tile.height; y += 1)
-              covered.fill(
-                1,
-                y * width + tile.x,
-                y * width + tile.x + tile.width,
-              );
+          const tiles = planTiles({ width, height }, tile);
+          for (const one of tiles) {
+            expect(one.x).toBeGreaterThanOrEqual(0);
+            expect(one.y).toBeGreaterThanOrEqual(0);
+            expect(one.x + one.width).toBeLessThanOrEqual(width);
+            expect(one.y + one.height).toBeLessThanOrEqual(height);
+            for (let y = one.y; y < one.y + one.height; y += 1)
+              covered.fill(1, y * width + one.x, y * width + one.x + one.width);
           }
           expect(covered.every((value) => value === 1)).toBe(true);
+          const columns = startsOf(tiles, 'x');
+          for (const [index, start] of columns.slice(1).entries())
+            expect(start - columns[index]).toBeLessThanOrEqual(tile * 0.75 + 1);
         },
       ),
-      { numRuns: 20 },
+      { numRuns: 40 },
     );
   });
 });
 
-describe('cropImage', () => {
-  it('cuts the rows and columns of the rectangle', () => {
-    const data = Uint8ClampedArray.from({ length: 4 * 4 * 4 }, (_, i) => i);
-    const cut = cropImage(
-      { width: 4, height: 4, data },
-      { x: 1, y: 1, width: 2, height: 3 },
-    );
-    expect([cut.width, cut.height]).toEqual([2, 3]);
-    expect(Array.from(cut.data)).toEqual([
-      ...[20, 21, 22, 23, 24, 25, 26, 27],
-      ...[36, 37, 38, 39, 40, 41, 42, 43],
-      ...[52, 53, 54, 55, 56, 57, 58, 59],
+describe('detectionRegions', () => {
+  const size = { width: 1600, height: 900 };
+
+  it('is the whole photo alone when fast', () => {
+    expect(detectionRegions(size, { detail: 'fast', tile: 384 })).toEqual([
+      { x: 0, y: 0, width: 1600, height: 900 },
     ]);
   });
-});
 
-describe('tile votes', () => {
-  const rect = (x: number, y: number, width: number, height: number) => ({
-    x,
-    y,
-    width,
-    height,
+  it('is the whole photo, then its tiles, when thorough: 19 passes over a 16:9 photo at 1600 px', () => {
+    const regions = detectionRegions(size, { detail: 'thorough', tile: 384 });
+    expect(regions).toHaveLength(19);
+    expect(regions[0]).toEqual({ x: 0, y: 0, width: 1600, height: 900 });
+    expect(regions.slice(1)).toEqual(planTiles(size, 384));
   });
 
-  it('keeps a pixel that a quarter of the tiles seeing it found a person in', () => {
-    const votes = emptyVotes({ width: 2, height: 1 });
-    for (const set of [255, 0, 0, 0]) {
-      addTileVotes(votes, grayOf(1, 1, [set]), rect(0, 0, 1, 1));
-    }
-    addTileVotes(votes, grayOf(1, 1, [255]), rect(1, 0, 1, 1));
-    expect(Array.from(votes.seen)).toEqual([4, 1]);
-    expect(Array.from(votes.people)).toEqual([1, 1]);
-    expect(Array.from(agreedMask(votes, 'fast').data)).toEqual([255, 255]);
-  });
-
-  it('outvotes a pixel only a few of the many tiles saw as a person', () => {
-    const votes = emptyVotes({ width: 1, height: 1 });
-    for (const set of [255, 0, 0, 0, 0]) {
-      addTileVotes(votes, grayOf(1, 1, [set]), rect(0, 0, 1, 1));
-    }
-    expect(Array.from(agreedMask(votes, 'fast').data)).toEqual([0]);
-  });
-
-  it('never marks a pixel no tile found, and counts a mask value of 128 as found and 127 as not', () => {
-    const votes = emptyVotes({ width: 3, height: 1 });
-    addTileVotes(votes, grayOf(3, 1, [0, 128, 127]), rect(0, 0, 3, 1));
-    expect(Array.from(agreedMask(votes, 'fast').data)).toEqual([0, 255, 0]);
-  });
-
-  it('adds a tile at its own position, and leaves the pixels no tile saw out', () => {
-    const votes = emptyVotes({ width: 3, height: 3 });
-    addTileVotes(votes, grayOf(2, 2, [255, 0, 0, 255]), rect(1, 1, 2, 2));
-    expect(Array.from(votes.seen)).toEqual([0, 0, 0, 0, 1, 1, 0, 1, 1]);
-    expect(Array.from(votes.people)).toEqual([0, 0, 0, 0, 1, 0, 0, 0, 1]);
-    expect(Array.from(agreedMask(votes, 'fast').data)).toEqual([
-      0, 0, 0, 0, 255, 0, 0, 0, 255,
-    ]);
+  it('starts with the whole photo whatever the detail', () => {
+    for (const detail of DETECTION_DETAILS)
+      expect(detectionRegions(size, { detail, tile: 384 })[0]).toEqual({
+        x: 0,
+        y: 0,
+        ...size,
+      });
   });
 });

@@ -1,18 +1,19 @@
-import type { EffectParams } from '../effects/effectParams';
+import type { SingleParams } from '../effects/effectParams';
+import type { FoundInstances } from '../effects/instances';
 import type { SmearSum } from '../effects/smear';
 import type { DetectionDetail } from '../effects/tiles';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import type { TrailSettings } from './trail';
 
-/** What the detection worker says when its browser has no WebGL off the main thread; the coordinator maps it to its own failure. */
+/** What the detection worker says when its browser cannot run WebAssembly with SIMD; the coordinator maps it to its own failure. */
 export const DETECTION_UNSUPPORTED_MESSAGE =
-  'This browser has no WebGL inside a Web Worker, which the people detection needs.';
+  'This browser has no WebAssembly with SIMD inside a Web Worker, which the people detection needs.';
 
 /** The steps a single photo goes through before it can be rendered, in order. */
 export type SingleStage = 'decode' | 'model' | 'detect' | 'prepare';
 
 /** The two passes over a burst's photos when its movers are looked for. */
-export type MoversPhase = 'search' | 'trail';
+type MoversPhase = 'search' | 'trail';
 
 export type SingleWorkerRequest =
   | {
@@ -31,21 +32,32 @@ export type SingleWorkerRequest =
   | {
       readonly type: 'single-render';
       readonly id: number;
-      readonly params: EffectParams;
+      /** The effect, and the edit of who it covers; the worker rebuilds the mask when the edit is not the last one's. */
+      readonly params: SingleParams;
     }
   | { readonly type: 'single-render-original'; readonly id: number }
   | {
       readonly type: 'single-downscale';
       readonly id: number;
-      /** The prepared photo and its people's mask fitted to this long edge, for a preview worker to adopt. */
+      /** The prepared photo fitted to this long edge, for a preview worker to adopt. */
       readonly longEdge: number;
     }
   | {
       readonly type: 'single-adopt';
       readonly id: number;
-      /** What a `single-downscaled` answered: this worker renders previews from them, as if it had prepared the photo itself. */
+      /** What a `single-downscaled` answered: this worker renders previews from it, as if it had prepared the photo itself. */
       readonly image: RgbaImage;
-      readonly mask: GrayImage;
+      /** What `single-prepared` answered: the people found, at the size they were looked for at. */
+      readonly people: FoundInstances;
+    }
+  | {
+      readonly type: 'movers-search';
+      readonly id: number;
+      /** Some photos of a burst, searched fitted to the alignment size, at most the long edge of `working`. */
+      readonly files: readonly Blob[];
+      readonly working: Size;
+      readonly assetBase: string;
+      readonly detail: DetectionDetail;
     }
   | {
       readonly type: 'movers-masks';
@@ -56,8 +68,8 @@ export type SingleWorkerRequest =
         readonly homography: Homography;
       }[];
       readonly working: Size;
-      readonly assetBase: string;
-      readonly detail: DetectionDetail;
+      /** What `movers-searched` answered for these items, in their order, from one worker or several. */
+      readonly searched: MoversSearch;
       /** When set, a few frames also get their movers smeared along their paths at the working size; see `trail` in the answer. */
       readonly trail?: TrailSettings;
     }
@@ -92,6 +104,8 @@ export type SingleWorkerResponse =
       readonly height: number;
       /** Whether anyone was found; when not, nothing can be rendered. */
       readonly found: boolean;
+      /** A copy of everyone found, at the size they were looked for at, in reading order; the edits number them so. */
+      readonly people: FoundInstances;
     }
   | {
       readonly type: 'single-rendered';
@@ -102,18 +116,18 @@ export type SingleWorkerResponse =
       readonly type: 'single-downscaled';
       readonly id: number;
       readonly image: RgbaImage;
-      readonly mask: GrayImage;
     }
   | { readonly type: 'single-adopted'; readonly id: number }
   | {
       readonly type: 'movers-progress';
       readonly id: number;
-      /** `search`: photos searched for movers; then, with trails asked for, `trail`: photos whose movers are smeared. */
+      /** `search`: photos searched for movers, of those this worker was given; then, with trails asked for, `trail`: photos smeared. */
       readonly phase: MoversPhase;
       /** Photos done so far in this phase, of `total`. */
       readonly done: number;
       readonly total: number;
     }
+  | ({ readonly type: 'movers-searched'; readonly id: number } & MoversSearch)
   | {
       readonly type: 'movers-masked';
       readonly id: number;
@@ -129,6 +143,12 @@ export type SingleWorkerResponse =
       readonly id: number;
       readonly trail: MoversTrail;
     };
+
+/** Photos searched for movers: each as it was searched, and every detection the model outlined there, with its score. */
+export interface MoversSearch {
+  readonly images: readonly RgbaImage[];
+  readonly found: readonly FoundInstances[];
+}
 
 /** The smeared movers of `frames` sampled frames added up, at the working size. */
 export interface MoversTrail {

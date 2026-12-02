@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SingleResult as Result } from '../../exposure/runSingle';
 import { I18nProvider } from '../../i18n/I18nProvider';
-import { DEFAULT_EFFECT_PARAMS } from '../../vision/effects/effectParams';
+import { DEFAULT_SINGLE_PARAMS } from '../../vision/effects/effectParams';
 import type { RgbaImage } from '../../vision/types';
 import {
   deferred,
@@ -31,7 +31,8 @@ function renderWithPreview() {
   const result: Result = {
     width: 8,
     height: 6,
-    opening: { params: DEFAULT_EFFECT_PARAMS, image: rgbaImage(8, 6, 50) },
+    people: { width: 8, height: 6, instances: [] },
+    opening: { params: DEFAULT_SINGLE_PARAMS, image: rgbaImage(8, 6, 50) },
     render: renderFull,
     preview: renderPreview,
     renderReference: vi.fn(async () => rgbaImage(8, 6, 200)),
@@ -59,7 +60,7 @@ describe('SingleResult with a preview', () => {
     fireEvent.change(screen.getByTestId('strength-slider'), {
       target: { value: '80' },
     });
-    const moved = { ...DEFAULT_EFFECT_PARAMS, strength: 0.8 };
+    const moved = { ...DEFAULT_SINGLE_PARAMS, strength: 0.8 };
     expect(renderPreview).toHaveBeenCalledExactlyOnceWith(moved);
     await waitFor(() => expect(stubs.context.drawImage).toHaveBeenCalled());
     expect(canvas()).toHaveAttribute('width', '8');

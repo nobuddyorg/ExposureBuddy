@@ -4,7 +4,7 @@ import { fixturePath } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
-// The model (about 17 MB from the local server), then every section of the photo through it in headless software GL.
+// The model (about 83 MB from the local server), then every section of the photo through it on one Wasm thread.
 const SINGLE_TIMEOUT = 120_000;
 const ESTIMATE = /^About (\d+) (s|min) left for this step$/;
 
@@ -33,16 +33,7 @@ test.describe('the slow steps say how far and how long', () => {
     const detecting = app.progress.locators.stage.filter({
       hasText: 'Finding people',
     });
-    await expect(detecting.or(app.pipelineError())).toBeVisible({
-      timeout: SINGLE_TIMEOUT,
-    });
-    // WebKit has no WebGL in a worker: it says so, and there is no search to count.
-    if (await app.pipelineError().isVisible()) {
-      await expect(app.pipelineError()).toContainText(
-        'WebGL inside a Web Worker',
-      );
-      return;
-    }
+    await expect(detecting).toBeVisible({ timeout: SINGLE_TIMEOUT });
 
     await expect(app.progress.locators.count).toHaveText(
       /^\d+ of \d+ sections$/,
@@ -50,10 +41,14 @@ test.describe('the slow steps say how far and how long', () => {
     const first = await app.progress.do.readCount();
     expect(first?.total).toBeGreaterThan(1);
     await expect
-      .poll(async () => (await app.progress.do.readCount())?.done ?? -1)
+      .poll(async () => (await app.progress.do.readCount())?.done ?? -1, {
+        timeout: SINGLE_TIMEOUT,
+      })
       .toBeGreaterThan(first?.done ?? Infinity);
 
-    await expect(app.progress.locators.timeLeft).toHaveText(ESTIMATE);
+    await expect(app.progress.locators.timeLeft).toHaveText(ESTIMATE, {
+      timeout: SINGLE_TIMEOUT,
+    });
     const estimate = secondsIn(await app.progress.do.readTimeLeft());
     expect(estimate).toBeGreaterThan(0);
     // An estimate that went away does not count as one that came down.

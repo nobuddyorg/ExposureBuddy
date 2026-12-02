@@ -35,7 +35,7 @@ _Unchanged_, _Blur a little_ or _Blur a lot_. Statues and reliefs that the
 model takes for people are never blurred; someone who stands perfectly
 still is treated like one. **Search** is how hard they are looked for: _Fast_
 misses small, far-away people, _Thorough_ takes several times longer. The first
-use downloads the model (about 17 MB) once; everything runs on your device.
+use downloads the model and its runtime (about 83 MB) once; everything runs on your device.
 Expect a minute or more for a dozen photos, longer on a phone.
 
 ## Turn the people in one photo into ghosts
@@ -45,13 +45,16 @@ card appears in place of the burst settings: **Turn people into ghosts**. The ap
 motion blur, a smear, liquid or smoke, while the rest of the scene stays
 sharp.
 
-- **First time:** a detection model of about 17 MB is downloaded once, with a
-  progress bar, and kept on your device. After that the mode also works
-  offline.
+- **First time:** a detection model and its runtime, about 83 MB, are downloaded
+  once, with a progress bar, and kept on your device. After that the mode also
+  works offline.
 - **Detection** has two settings on the card: _thorough_ (the default) also
-  searches small sections of the photo for people far away and takes about
-  a minute on a laptop, longer on a phone; _fast_ takes about a quarter of
-  that and finds the nearer people.
+  searches the photo section by section for people far away and takes up to
+  a minute on a laptop, longer on a phone; _fast_ looks at the whole photo
+  once, takes a few seconds, and finds the nearer people.
+- **Browsers:** any current Chrome, Edge, Firefox or Safari runs it. Where the
+  browser offers WebGPU it uses the graphics card; elsewhere it runs on the
+  processor, which is slower.
 - **Output size** works as for a burst, up to the photo's own size: the card
   opens on the largest size your device's memory holds, or on the size you
   chose last, and the line under it says what the photo will come out at.
@@ -69,6 +72,16 @@ sharp.
   down); a smear trails behind the movement. The outline slider widens the
   cut-out around the people: use it when the detection left out an edge or
   a hand; the picture behind them is filled in again each time.
+- **If the detection got someone wrong**, open **Who the effect covers**
+  under the sliders. **Show who was found** outlines and numbers every person
+  it marked on the picture; tap one, a statue for instance, to leave them as
+  photographed, and tap again to bring them back. The same people are listed
+  as buttons ("Person 3, included"), in reading order, which a keyboard
+  reaches with Tab and toggles with Space. For what it missed or took only in
+  part, **Paint on the picture** with **Add to the effect**, or paint
+  **Keep as photographed** over what it took wrongly; **Undo** takes strokes
+  back. The picture is drawn again each time; the detection does not run
+  again.
 - **Compare** and the full-screen view work as for a burst: hold the picture
   or press the compare button to see the original, tap it to zoom in.
 - **If nobody is found** you get a message that says so, never the photo

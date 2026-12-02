@@ -10,8 +10,8 @@ function cacheNameFor(search) {
 
 const CACHE_NAME = cacheNameFor(self.location.search);
 
-// 17 MB that change rarely outlive builds in a cache of their own; bump the number when public/ml/ changes.
-const ML_CACHE_NAME = `${CACHE_PREFIX}ml-1`;
+// 85 MB that change rarely outlive builds in a cache of their own; bump the number when public/ml/ changes.
+const ML_CACHE_NAME = `${CACHE_PREFIX}ml-2`;
 
 // The prefix spares other sites' caches: every project page of an account shares one github.io origin.
 function isStaleCache(key, current) {

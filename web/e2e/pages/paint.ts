@@ -1,5 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { opensBrowserMenu } from './menu';
+import { redrawnAfter } from './redraw';
+
 type Brush = 'keep' | 'empty';
 type BrushSize = 'small' | 'medium' | 'large';
 type Preset = 'everywhere' | 'nowhere' | 'top' | 'bottom';
@@ -14,6 +17,7 @@ interface Paint {
   (): Locator;
   do: {
     applyPresetByKeyboard(preset: Preset): Promise<void>;
+    opensBrowserMenu(): Promise<boolean>;
     selectBrush(brush: Brush): Promise<void>;
     selectBrushSize(size: BrushSize): Promise<void>;
     start(): Promise<void>;
@@ -62,30 +66,9 @@ export function initPaint(page: Page): Paint {
     )
       await bar.click();
   };
-  const digest = () =>
-    canvas.evaluate((element) => {
-      const context = (element as HTMLCanvasElement).getContext('2d');
-      if (!context) throw new Error('result canvas has no 2d context');
-      const { width, height } = element as HTMLCanvasElement;
-      const { data } = context.getImageData(0, 0, width, height);
-      let hash = 2166136261;
-      for (let index = 0; index < data.length; index += 1)
-        hash = Math.imul(hash ^ data[index], 16777619);
-      return hash >>> 0;
-    });
-  // Every change here redraws the picture in the worker: wait for it to change, for the full size, then for it to hold still.
-  const redrawnAfter = async (change: () => Promise<void>) => {
-    const before = await digest();
-    await change();
-    await expect.poll(digest, { timeout: 15_000 }).not.toBe(before);
-    await expect(canvas).toHaveAttribute('aria-busy', 'false', {
-      timeout: 60_000,
-    });
-    await expect
-      .poll(async () => (await digest()) === (await digest()))
-      .toBe(true);
-  };
+  const redrawn = (change: () => Promise<void>) => redrawnAfter(canvas, change);
   const interactions = {
+    opensBrowserMenu: () => opensBrowserMenu(locators.surface),
     start: async () => {
       await openControls();
       if ((await locators.toggle.getAttribute('aria-pressed')) === 'false')
@@ -117,7 +100,7 @@ export function initPaint(page: Page): Paint {
       });
       const start = onScreen(from);
       const end = onScreen(to);
-      await redrawnAfter(async () => {
+      await redrawn(async () => {
         await page.mouse.move(start.x, start.y);
         await page.mouse.down();
         await page.mouse.move(end.x, end.y, { steps: STROKE_STEPS });
@@ -126,13 +109,13 @@ export function initPaint(page: Page): Paint {
     },
     // Returns once the picture is drawn without the last stroke or preset, so that must have changed it.
     undo: async () => {
-      await redrawnAfter(() => locators.undo.click());
+      await redrawn(() => locators.undo.click());
     },
     // The keyboard's way to a mask: focus the preset's button and press Enter; the preset must change the picture.
     applyPresetByKeyboard: async (preset: Preset) => {
       await openControls();
       await locators.presets[preset].focus();
-      await redrawnAfter(() => page.keyboard.press('Enter'));
+      await redrawn(() => page.keyboard.press('Enter'));
     },
   };
   return Object.assign(() => page.getByTestId('paint-toggle'), {

@@ -7,7 +7,8 @@ import {
   invertHomography,
 } from '../geometry/homography';
 import type { GrayImage, Homography } from '../types';
-import { warpMask } from './warpMask';
+import { unionMask, type InstanceMask } from './instances';
+import { placedPixels, warpMask } from './warpMask';
 
 function maskOf(
   width: number,
@@ -119,5 +120,137 @@ describe('warpMask', () => {
     expect(() => warpMask(maskOf(2, 2, []), new Float64Array(9))).toThrow(
       /singular/,
     );
+  });
+});
+
+describe('placedPixels', () => {
+  const W = 30;
+  const H = 20;
+  /** An instance over `bounds` with every third pixel left out, so the holes show too. */
+  const instanceOver = (bounds: InstanceMask['bounds']): InstanceMask => ({
+    bounds,
+    data: Uint8Array.from({ length: bounds.width * bounds.height }, (_, at) =>
+      at % 3 === 1 ? 0 : 255,
+    ),
+    score: 0.5,
+  });
+  const warped = (instance: InstanceMask, homography: Homography) =>
+    [
+      ...warpMask(
+        unionMask({ width: W, height: H, instances: [instance] }),
+        homography,
+      ).data.entries(),
+    ]
+      .filter(([, value]) => value > 0)
+      .map(([pixel]) => pixel);
+
+  it('is the identity for the identity: the set pixels of the instance, in reading order', () => {
+    const instance = instanceOver({ x: 2, y: 3, width: 3, height: 2 });
+    expect(
+      placedPixels(instance, identityHomography(), { width: W, height: H }),
+    ).toEqual([3 * W + 2, 3 * W + 4, 4 * W + 2, 4 * W + 4]);
+  });
+
+  it('moves by a translation and leaves out what falls off the image', () => {
+    const instance = instanceOver({ x: 0, y: 0, width: 3, height: 1 });
+    expect(
+      placedPixels(instance, translation(W - 2, 1), { width: W, height: H }),
+    ).toEqual([1 * W + W - 2]);
+  });
+
+  const centre = 24;
+  const size = { width: 2 * centre, height: 2 * centre };
+  // Turned and scaled about the image's centre, so a small instance near it stays inside and every edge of it counts.
+  const turned = ({ angle = 0, scale = 1, tiltX = 0, tiltY = 0 }) => {
+    const cos = scale * Math.cos(angle);
+    const sin = scale * Math.sin(angle);
+    return Float64Array.from([
+      cos,
+      -sin,
+      centre - cos * centre + sin * centre,
+      sin,
+      cos,
+      centre - sin * centre - cos * centre,
+      tiltX,
+      tiltY,
+      1,
+    ]);
+  };
+  const warpedIn = (placed: InstanceMask, move: Homography) =>
+    [
+      ...warpMask(
+        unionMask({ ...size, instances: [placed] }),
+        move,
+      ).data.entries(),
+    ]
+      .filter(([, value]) => value > 0)
+      .map(([pixel]) => pixel);
+
+  it('reaches every target an enlarged, turned instance rounds onto, at each corner of its box', () => {
+    const square: InstanceMask = {
+      bounds: { x: 22, y: 22, width: 2, height: 2 },
+      data: new Uint8Array(4).fill(255),
+      score: 0.5,
+    };
+    for (const angle of [-2.6, -2.2]) {
+      const move = turned({ angle, scale: 2.5 });
+      expect(placedPixels(square, move, size)).toEqual(warpedIn(square, move));
+    }
+  });
+
+  it('marks exactly the pixels warpMask marks, under any sane camera move', () => {
+    const homography = fc
+      .record({
+        angle: fc.double({ min: -Math.PI, max: Math.PI, noNaN: true }),
+        scale: fc.double({ min: 0.6, max: 2.5, noNaN: true }),
+        tiltX: fc.double({ min: -0.002, max: 0.002, noNaN: true }),
+        tiltY: fc.double({ min: -0.002, max: 0.002, noNaN: true }),
+      })
+      .map(turned);
+    const instance = fc
+      .record({
+        x: fc.integer({ min: 18, max: 24 }),
+        y: fc.integer({ min: 18, max: 24 }),
+        width: fc.integer({ min: 1, max: 5 }),
+        height: fc.integer({ min: 1, max: 5 }),
+        solid: fc.boolean(),
+      })
+      .map(({ solid, ...bounds }) =>
+        solid
+          ? {
+              bounds,
+              data: new Uint8Array(bounds.width * bounds.height).fill(255),
+              score: 0.5,
+            }
+          : instanceOver(bounds),
+      );
+    fc.assert(
+      fc.property(instance, homography, (placed, move) => {
+        expect(placedPixels(placed, move, size)).toEqual(
+          warpedIn(placed, move),
+        );
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it('leaves out what a move takes off the image, on every side', () => {
+    const instance = instanceOver({ x: 0, y: 0, width: 3, height: 3 });
+    expect(warped(instance, translation(-1, -1))).toEqual(
+      placedPixels(instance, translation(-1, -1), { width: W, height: H }),
+    );
+    expect(
+      placedPixels(instance, translation(W - 1, H - 1), {
+        width: W,
+        height: H,
+      }),
+    ).toEqual([(H - 1) * W + W - 1]);
+  });
+
+  it('throws for a singular homography', () => {
+    const instance = instanceOver({ x: 0, y: 0, width: 1, height: 1 });
+    expect(() =>
+      placedPixels(instance, new Float64Array(9), { width: W, height: H }),
+    ).toThrow('singular');
   });
 });

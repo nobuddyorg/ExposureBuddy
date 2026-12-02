@@ -97,3 +97,43 @@ export function leaveIsGuarded(page: Page): Promise<boolean> {
     return event.defaultPrevented;
   });
 }
+
+/** What one call of the share sheet was handed: its title and each file's name and type. */
+export interface ShareRecord {
+  readonly title: string;
+  readonly files: readonly { name: string; type: string }[];
+}
+
+/** Call before the first navigation: a share sheet, which headless browsers lack, that records what it is handed, or turns it down. */
+export async function recordShares(
+  page: Page,
+  outcome: 'accept' | 'fail' = 'accept',
+): Promise<void> {
+  await page.addInitScript((fails) => {
+    const record: ShareRecord[] = [];
+    Object.defineProperty(window, '__shares', { value: record });
+    Object.defineProperty(navigator, 'canShare', {
+      configurable: true,
+      value: (data: ShareData) => (data.files ?? []).length > 0,
+    });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: (data: ShareData) => {
+        record.push({
+          title: data.title ?? '',
+          files: (data.files ?? []).map(({ name, type }) => ({ name, type })),
+        });
+        return fails
+          ? Promise.reject(new Error('No app took the image.'))
+          : Promise.resolve();
+      },
+    });
+  }, outcome === 'fail');
+}
+
+/** Everything the share sheet was handed so far, oldest first. */
+export function shares(page: Page): Promise<ShareRecord[]> {
+  return page.evaluate(
+    () => (window as unknown as { __shares: ShareRecord[] }).__shares,
+  );
+}

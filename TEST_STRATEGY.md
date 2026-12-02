@@ -221,6 +221,7 @@ arithmetic a unit test could have settled in milliseconds.
 | File inputs | A Blob in memory | **Real**, through the input element |
 | Randomness | Injected, seeded | Seeded through the same parameter |
 | Clocks, timers | Injected or faked | Real |
+| The people model and its runtime | Faked at the `exposure/ml/` seam: a model that answers with outputs of known shape; the decoding of those outputs is a real kernel | **Real**, on fixtures generated to be found |
 | The static host | Absent | **Real**: the export served under its base path, then the deployed origin |
 | The network | Absent | Real, and expected to carry nothing but the shell |
 
@@ -601,6 +602,14 @@ their measures are kernels in `vision/quality/`, unit-tested on synthetic images
 and masks with known answers like any
 other.
 
+**What only the browser runs is timed in the browser.** The model's passes and the
+workers that hold it exist only in a browser, so their cost is measured on the built
+export in headless Chromium: `npm run benchmark:render` times the single-photo
+result's answer to a change, `npm run benchmark:movers` a burst's search for movers,
+per step and per photo searched. Both print the core count, and a number quoted
+from them names the resolution, the frame count and the load the machine had.
+Neither is a gate, for the reason above.
+
 **Memory is arithmetic.** The working size comes from a budget function that
 takes the frame count, the source size and a byte budget; it is tested as
 arithmetic (the formula never exceeds the budget, the size never exceeds the
@@ -731,7 +740,7 @@ input channel appears (a camera stream, a shared link, a file from another
 app); a §5 verdict changes (record the reasoning); a gate moves (a changed
 number is a changed justification); a kernel moves to WASM or the GPU (the
 unit layer for that kernel changes shape); a model joins the app (it is faked
-only at the worker boundary, in Node, with a mask of known shape; the browser
+only at the `exposure/ml/` seam, in Node, with outputs of known shape; the browser
 suite runs the real one, on fixtures generated to be found, or not found); a named gap closes (delete it); or
 an incident happens — add it to the risk model and name the level that should
 have caught it.

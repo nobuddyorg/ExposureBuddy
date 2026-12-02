@@ -1,6 +1,7 @@
-import { maskCoverage, resizeMask } from '../effects/mask';
+import { unionMask, type FoundInstances } from '../effects/instances';
+import { maskCoverage } from '../effects/mask';
 import type { DetectionDetail } from '../effects/tiles';
-import type { GrayImage, RgbaImage } from '../types';
+import type { RgbaImage } from '../types';
 import { PREVIEW_SCENES } from './preview';
 import type { Served } from './protocol';
 import { transferablesOf, unexpectedRequest } from './protocol';
@@ -25,7 +26,7 @@ const OUTPUT_SCENES = 1;
 
 /** The browser-only steps, injected so the service runs in Node under test. */
 export interface SingleSteps extends MoversSteps {
-  /** The mask of the people in `image`, 255 on a person; reports each stage with its progress as it goes. */
+  /** The people in `image`, one mask each, in reading order; reports each stage with its progress as it goes. */
   segmentPeople(
     image: RgbaImage,
     options: {
@@ -37,7 +38,7 @@ export interface SingleSteps extends MoversSteps {
         total: number,
       ) => void;
     },
-  ): Promise<GrayImage>;
+  ): Promise<FoundInstances>;
 }
 
 export type SingleService = (
@@ -50,8 +51,8 @@ type Request<Type extends SingleWorkerRequest['type']> = Extract<
 >;
 
 /**
- * Answers the single-photo worker's requests: prepares one photo, then renders it with any effect, as often as asked. A second
- * worker adopts a smaller copy of the photo and its mask and renders the previews from it, while the first renders the output.
+ * Answers the single-photo worker's requests: prepares one photo, then renders it with any effect and edit, as often as asked. A
+ * second worker adopts a smaller copy of the photo and the people found and renders the previews, while the first renders the output.
  */
 export function createSingleService(
   steps: SingleSteps,
@@ -76,13 +77,13 @@ export function createSingleService(
   // The effect and the export run at the output size: the photo decoded again unless it already is, the mask stretched onto it.
   const atOutputSize = async (
     request: Request<'single-prepare'>,
-    detected: { readonly seen: RgbaImage; readonly found: GrayImage },
-  ): Promise<Stage | null> => {
+    detected: { readonly seen: RgbaImage; readonly found: FoundInstances },
+  ): Promise<Stage> => {
     const image =
       request.longEdge === request.detectionLongEdge
         ? detected.seen
         : await steps.decode(request.file, request.longEdge);
-    return createStage(image, resizeMask(detected.found, image), OUTPUT_SCENES);
+    return createStage(image, detected.found, OUTPUT_SCENES);
   };
 
   const prepare = async (request: Request<'single-prepare'>) => {
@@ -99,7 +100,7 @@ export function createSingleService(
     });
     progress('prepare', 0, 1);
     prepared =
-      maskCoverage(found) < MIN_PERSON_COVERAGE
+      maskCoverage(unionMask(found)) < MIN_PERSON_COVERAGE
         ? null
         : await atOutputSize(request, { seen, found });
     const { width, height } = prepared?.image ?? seen;
@@ -109,27 +110,28 @@ export function createSingleService(
       width,
       height,
       found: prepared !== null,
+      people: found,
     });
   };
 
-  // The preview's worker gets copies: this one keeps rendering the output from its own.
+  // The preview's worker gets a copy: this one keeps rendering the output from its own.
   const downscale = ({ id, longEdge }: Request<'single-downscale'>) => {
-    const { image, mask } = downscaled(preparedOrThrow(), longEdge);
+    const image = downscaled(preparedOrThrow(), longEdge);
     return served(
-      { type: 'single-downscaled', id, image, mask },
-      transferablesOf({ image, mask }),
+      { type: 'single-downscaled', id, image },
+      transferablesOf({ image }),
     );
   };
 
-  const adopt = ({ id, image, mask }: Request<'single-adopt'>) => {
-    const stage = createStage(image, mask, PREVIEW_SCENES);
-    if (!stage) throw new Error('The copy for the preview shows nobody.');
-    prepared = stage;
+  const adopt = ({ id, image, people }: Request<'single-adopt'>) => {
+    prepared = createStage(image, people, PREVIEW_SCENES);
     return served({ type: 'single-adopted', id });
   };
 
   return async (request) => {
     switch (request.type) {
+      case 'movers-search':
+        return movers.search(request);
       case 'movers-masks':
         return movers.findMovers(request);
       case 'movers-trail':

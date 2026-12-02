@@ -67,6 +67,15 @@ const config = {
       },
     },
     {
+      name: 'ml-runtime-in-one-place',
+      severity: 'error',
+      comment:
+        'ONNX Runtime Web is loaded by src/app/exposure/ml/onnxModel.ts alone, which only the single-photo worker imports: ' +
+        'vision/ never reaches it, and the page and the burst workers never carry it.',
+      from: { pathNot: '^src/app/exposure/ml/onnxModel\\.ts$' },
+      to: { path: '^node_modules/onnxruntime-' },
+    },
+    {
       name: 'i18n-no-app-deps',
       severity: 'error',
       comment:
@@ -104,6 +113,11 @@ const config = {
     // Type-only imports are erased at runtime but are real coupling; without this most sibling `types.ts` files misreport as orphans.
     tsPreCompilationDeps: true,
     doNotFollow: { path: 'node_modules' },
+    // Resolves subpath exports such as `onnxruntime-web/webgpu`, as TypeScript and Turbopack do.
+    enhancedResolveOptions: {
+      exportsFields: ['exports'],
+      conditionNames: ['import', 'require', 'types', 'default'],
+    },
     progress: { type: 'none' },
   },
 };

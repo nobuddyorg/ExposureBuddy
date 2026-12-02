@@ -1,13 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  foundIn,
   rectMask,
   solidImage,
   withRect,
 } from '../effects/effects.test-support';
-import { dilateMask } from '../effects/mask';
+import type { FoundInstances } from '../effects/instances';
+import { dilateMask, resizeMask } from '../effects/mask';
+import {
+  NO_EDIT,
+  PAINTED_IN,
+  toggleInstance,
+  UNPAINTED,
+} from '../effects/peopleEdit';
 import { growRadius, prepareScene, renderScene } from '../effects/render';
-import { resizeGray, resizeRgba } from '../image/resize';
+import { resizeRgba } from '../image/resize';
 import {
   createStage,
   downscaled,
@@ -22,36 +30,66 @@ vi.mock('../effects/render', async (importOriginal) => {
 });
 
 const PERSON = { x: 40, y: 10, width: 12, height: 24 };
-const photo = withRect(solidImage(120, 60, [90, 90, 90]), PERSON, [250, 0, 0]);
+const STATUE = { x: 90, y: 20, width: 10, height: 30 };
+const photo = withRect(
+  withRect(solidImage(120, 60, [90, 90, 90]), PERSON, [250, 0, 0]),
+  STATUE,
+  [0, 0, 250],
+);
 const mask = rectMask(120, 60, PERSON);
-const PARAMS = { effect: 'smear', strength: 0.7, angle: 20, grow: 0 } as const;
+const PARAMS = {
+  effect: 'smear',
+  strength: 0.7,
+  angle: 20,
+  grow: 0,
+  people: NO_EDIT,
+} as const;
 
-function stageOf(capacity: number): Stage {
-  const stage = createStage(photo, mask, capacity);
-  if (!stage) throw new Error('the photo should have a person');
-  return stage;
-}
+// Found at half the photo's size: the person first, the statue second, each cut to its bounds.
+const twoFound: FoundInstances = {
+  width: 60,
+  height: 30,
+  instances: [
+    {
+      score: 0.9,
+      bounds: { x: 20, y: 5, width: 6, height: 12 },
+      data: new Uint8Array(72).fill(255),
+    },
+    {
+      score: 0.9,
+      bounds: { x: 45, y: 10, width: 5, height: 15 },
+      data: new Uint8Array(75).fill(255),
+    },
+  ],
+};
+
+const stageOf = (capacity: number): Stage =>
+  createStage(photo, foundIn(mask), capacity);
 
 const builds = () => vi.mocked(prepareScene).mock.calls.length;
 
 describe('createStage', () => {
-  it('builds the scene at the outline the result opens with, and keeps the photo, the mask and the capacity', () => {
-    const stage = stageOf(2);
+  it('builds the scene at the outline the result opens with, and keeps the photo, what was found and the capacity', () => {
+    const found = foundIn(mask);
+    const stage = createStage(photo, found, 2);
     expect(stage.image).toBe(photo);
-    expect(stage.mask).toBe(mask);
+    expect(stage.found).toBe(found);
+    expect(stage.mask).toEqual(mask);
+    expect(stage.edit).toBe(NO_EDIT);
     expect(stage.capacity).toBe(2);
     expect(stage.scenes.map((kept) => kept.grow)).toEqual([0]);
     expect(stage.scenes[0].scene).toEqual(prepareScene(photo, mask));
   });
 
-  it('is null for a mask with nobody on it', () => {
-    expect(
-      createStage(
-        photo,
-        rectMask(120, 60, { x: 0, y: 0, width: 0, height: 0 }),
-        1,
+  it('stretches what was found at a smaller size onto the photo', () => {
+    const stage = createStage(photo, twoFound, 1);
+    const both = rectMask(60, 30, { x: 20, y: 5, width: 6, height: 12 });
+    both.data.set(
+      rectMask(60, 30, { x: 45, y: 10, width: 5, height: 15 }).data.map(
+        (value, at) => Math.max(value, both.data[at]),
       ),
-    ).toBeNull();
+    );
+    expect(stage.mask).toEqual(resizeMask(both, photo));
   });
 });
 
@@ -94,13 +132,6 @@ describe('sceneAt', () => {
     sceneAt(stage, 1);
     expect(stage.scenes.map((kept) => kept.grow)).toEqual([1]);
   });
-
-  it('keeps the newest scene it has when a grown mask yields none', () => {
-    const stage = stageOf(2);
-    const opening = sceneAt(stage, 0);
-    vi.mocked(prepareScene).mockReturnValueOnce(null);
-    expect(sceneAt(stage, 1)).toBe(opening);
-  });
 });
 
 describe('renderStage', () => {
@@ -112,23 +143,82 @@ describe('renderStage', () => {
       renderScene(grown, { ...PARAMS, grow: 1 }).data,
     );
   });
+
+  it('leaves an instance left out as photographed, and renders it again once it is back', () => {
+    const stage = createStage(photo, twoFound, 2);
+    const both = renderStage(stage, PARAMS);
+    const withoutStatue = toggleInstance(NO_EDIT, 1);
+    const personOnly = renderStage(stage, { ...PARAMS, people: withoutStatue });
+    expect(stage.edit).toBe(withoutStatue);
+    expect(stage.scenes.map((kept) => kept.grow)).toEqual([0]);
+    const personScene = prepareScene(
+      photo,
+      resizeMask(
+        rectMask(60, 30, { x: 20, y: 5, width: 6, height: 12 }),
+        photo,
+      ),
+    );
+    if (!personScene) throw new Error('the person should be there');
+    expect(personOnly).toEqual(renderScene(personScene, PARAMS));
+    expect(personOnly).not.toEqual(both);
+    expect(renderStage(stage, PARAMS)).toEqual(both);
+  });
+
+  it('builds nothing again for an edit that gives the same mask', () => {
+    const stage = createStage(photo, twoFound, 2);
+    renderStage(stage, { ...PARAMS, people: toggleInstance(NO_EDIT, 1) });
+    const before = builds();
+    renderStage(stage, {
+      ...PARAMS,
+      people: toggleInstance(toggleInstance(NO_EDIT, 1), 1),
+    });
+    renderStage(stage, PARAMS);
+    expect(builds()).toBe(before + 1);
+  });
+
+  it('renders the photo as photographed, as a copy, once everyone is left out', () => {
+    const stage = createStage(photo, twoFound, 1);
+    const edit = toggleInstance(toggleInstance(NO_EDIT, 0), 1);
+    const nobody = renderStage(stage, { ...PARAMS, people: edit });
+    expect(nobody).toEqual(photo);
+    expect(nobody.data).not.toBe(photo.data);
+  });
+
+  it('adds what the brush painted in, at the size the people were found at', () => {
+    const stage = stageOf(1);
+    // A 2 × 1 grid: the right half of the photo painted in, the left half left to the model.
+    const painted = {
+      width: 2,
+      height: 1,
+      data: Uint8Array.of(UNPAINTED, PAINTED_IN),
+    };
+    const rendered = renderStage(stage, {
+      ...PARAMS,
+      people: { excluded: [], painted },
+    });
+    const expected = rectMask(120, 60, { x: 60, y: 0, width: 60, height: 60 });
+    mask.data.forEach((value, at) => {
+      expected.data[at] = Math.max(expected.data[at], value);
+    });
+    expect(stage.mask).toEqual(expected);
+    const scene = prepareScene(photo, expected);
+    if (!scene) throw new Error('the painted area should be under the effect');
+    expect(rendered).toEqual(renderScene(scene, PARAMS));
+  });
 });
 
 describe('downscaled', () => {
-  it('is the photo and the mask area-averaged to the long edge asked for, as copies', () => {
+  it('is the photo area-averaged to the long edge asked for, as a copy', () => {
     const stage = stageOf(1);
-    const { image, mask: small } = downscaled(stage, 30);
+    const image = downscaled(stage, 30);
     expect([image.width, image.height]).toEqual([30, 15]);
     expect(image).toEqual(resizeRgba(photo, { width: 30, height: 15 }));
-    expect(small).toEqual(resizeGray(mask, { width: 30, height: 15 }));
     expect(image.data.buffer).not.toBe(photo.data.buffer);
   });
 
   it('copies at the same size when asked for no smaller', () => {
-    const { image, mask: copy } = downscaled(stageOf(1), 500);
+    const image = downscaled(stageOf(1), 500);
     expect(image).toEqual(photo);
     expect(image.data).not.toBe(photo.data);
-    expect(copy).toEqual(mask);
-    expect(copy.data).not.toBe(mask.data);
   });
 });

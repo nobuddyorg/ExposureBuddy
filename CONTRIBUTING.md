@@ -33,10 +33,13 @@ npm run dev          # http://localhost:3000
 (or a custom domain's root), which the e2e suite and Lighthouse reproduce by
 serving the export under that path.
 
-Both `npm run dev` and `npm run build` first copy the MediaPipe Wasm runtime
+Both `npm run dev` and `npm run build` first copy ONNX Runtime Web's Wasm runtime
 from `node_modules` into `web/public/ml/` (`scripts/copy-ml-assets.mjs`,
-git-ignored). The DeepLab model next to it is committed. Both load lazily, only
-for the single-photo mode, and the service worker caches them for offline use.
+git-ignored). The people model next to it (RF-DETR-Seg Small, 54 MB) is committed.
+Both load lazily, only for the single-photo mode and the movers search, and the
+service worker caches them for offline use. To refresh the model, run
+`scripts/export-rfdetr-seg.py` as the [developer guide](docs/how-to/developer-guide.md)
+describes and bump `ML_CACHE_NAME` in `public/sw.js`.
 
 ## Commit hooks
 

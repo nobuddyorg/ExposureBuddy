@@ -10,6 +10,7 @@ import { PipelineError } from './failure';
 import {
   createFakeFactory,
   rgba,
+  fakeSearch,
   type FakeHandler,
 } from './fakeWorkers.test-support';
 import type { KeptWork } from './keptWork';
@@ -29,6 +30,7 @@ const TRAIL = { sum: emptySmearSum(WORKING), frames: 2 };
 const movers = (detail: 'fast' | 'thorough', standingBlur = 0) => ({
   assetBase: 'https://example.test/ml',
   detail,
+  finders: 1,
   trail: { standingBlur },
 });
 
@@ -130,6 +132,7 @@ const answer = (request: Record<string, unknown> & { id: number }) => ({
 });
 
 const single: FakeHandler = (request, post) => {
+  if (request.type === 'movers-search') return fakeSearch(request, post);
   if (request.type === 'movers-trail')
     post({
       type: 'movers-progress',
@@ -323,7 +326,10 @@ describe('runPipeline, taking kept work over', () => {
     );
     await result;
     expect(typesSent(workers.aligners[0])).toContain('align');
-    expect(typesSent(workers.singles[0])).toEqual(['movers-masks']);
+    expect(typesSent(workers.singles[0])).toEqual([
+      'movers-search',
+      'movers-masks',
+    ]);
     const [work] = onKeep.mock.calls[0];
     expect(Object.keys(work)).toEqual(['alignment']);
     expect(work.alignment?.sizing.maxLongEdge).toBe(2400);
@@ -386,7 +392,10 @@ describe('runPipeline, taking kept work over', () => {
       kept,
     );
     await result;
-    expect(typesSent(workers.singles[0])).toEqual(['movers-masks']);
+    expect(typesSent(workers.singles[0])).toEqual([
+      'movers-search',
+      'movers-masks',
+    ]);
     expect(progress[0].reused).toEqual(['aligning']);
     expect(onKeep).toHaveBeenCalledOnce();
     const [work] = onKeep.mock.calls[0];

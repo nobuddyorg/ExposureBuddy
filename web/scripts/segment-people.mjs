@@ -51,25 +51,21 @@ function watchSingleWorkers() {
   };
 }
 
-// Runs in the page once the result or the error shows: the prepared worker hands out its mask at full size, as for a preview.
-async function collectMask() {
+// Runs in the page once the result or the error shows: the prepared worker's answer holds every instance it found, at the
+// detection size; their union is the mask the effect covers before any correction.
+function collectMask() {
   const run = window.benchmarkRuns.find((each) => each.prepared);
   if (!run) throw new Error('No single-photo worker answered its request.');
-  const { width, height, found } = run.prepared;
-  let mask = new Uint8Array(width * height);
+  const { found, people } = run.prepared;
+  const { width, height } = people;
+  const mask = new Uint8Array(width * height);
   if (found)
-    mask = await new Promise((resolve) => {
-      const id = 1_000_000;
-      run.worker.addEventListener('message', ({ data }) => {
-        if (data?.type === 'single-downscaled' && data.id === id)
-          resolve(data.mask.data);
-      });
-      run.worker.postMessage({
-        type: 'single-downscale',
-        id,
-        longEdge: Math.max(width, height),
-      });
-    });
+    for (const { bounds, data } of people.instances)
+      for (let row = 0; row < bounds.height; row += 1)
+        for (let column = 0; column < bounds.width; column += 1) {
+          const at = (bounds.y + row) * width + bounds.x + column;
+          mask[at] = Math.max(mask[at], data[row * bounds.width + column]);
+        }
   let binary = '';
   for (let at = 0; at < mask.length; at += 0x8000)
     binary += String.fromCharCode(...mask.subarray(at, at + 0x8000));

@@ -46,7 +46,7 @@ function setup() {
 describe('allowOnlyOwnOrigin: fetch', () => {
   it('passes a request to the app itself through, absolute or relative', async () => {
     const { scope, fetchSpy } = setup();
-    await scope.fetch(`${ORIGIN}/ExposureBuddy/ml/deeplab_v3.tflite`);
+    await scope.fetch(`${ORIGIN}/ExposureBuddy/ml/rfdetr-seg-small.q8.onnx`);
     await scope.fetch('../ml/model.bin', { method: 'GET' });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy).toHaveBeenLastCalledWith('../ml/model.bin', {

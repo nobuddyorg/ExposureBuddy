@@ -17,7 +17,7 @@ function refusal(url: URL): Error {
   );
 }
 
-/** Makes `scope` refuse every request to another origin (`blob:` and `data:` stay local): MediaPipe phones home otherwise. */
+/** Makes `scope` refuse every request to another origin (`blob:` and `data:` stay local), whatever a library in the worker tries. */
 export function allowOnlyOwnOrigin(scope: NetworkScope): void {
   const check = (target: string | URL | Request): void => {
     const raw = target instanceof Request ? target.url : target;

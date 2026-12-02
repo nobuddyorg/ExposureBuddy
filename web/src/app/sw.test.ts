@@ -6,6 +6,13 @@ const source = readFileSync(
   'utf8',
 );
 
+/** The line of sw.js that declares `name`. */
+function extractConstant(name: string): string {
+  const start = source.indexOf(`\nconst ${name} = `);
+  if (start < 0) throw new Error(`${name} not found in sw.js`);
+  return source.slice(start + 1, source.indexOf('\n', start + 1) + 1);
+}
+
 // sw.js is a plain script with no import path, so its decision functions are evaluated from raw source.
 function extractFunction(name: string): string {
   const start = [`\nfunction ${name}(`, `\nasync function ${name}(`]
@@ -50,8 +57,10 @@ describe('isMlAsset', () => {
   const isMlAsset = load<(pathname: string) => boolean>('isMlAsset');
 
   it('matches the model and the Wasm runtime under ml/', () => {
-    expect(isMlAsset('/ExposureBuddy/ml/deeplab_v3.tflite')).toBe(true);
-    expect(isMlAsset('/ExposureBuddy/ml/vision_wasm_internal.wasm')).toBe(true);
+    expect(isMlAsset('/ExposureBuddy/ml/rfdetr-seg-small.q8.onnx')).toBe(true);
+    expect(
+      isMlAsset('/ExposureBuddy/ml/ort-wasm-simd-threaded.asyncify.wasm'),
+    ).toBe(true);
   });
 
   it('does not match the shell, a hashed chunk or a name that only contains ml', () => {
@@ -117,7 +126,7 @@ describe('cacheNameFor', () => {
 describe('isStaleCache', () => {
   const isStaleCache = load<(key: string, current: string) => boolean>(
     'isStaleCache',
-    "const CACHE_PREFIX = 'exposurebuddy-'; const ML_CACHE_NAME = 'exposurebuddy-ml-1';",
+    extractConstant('CACHE_PREFIX') + extractConstant('ML_CACHE_NAME'),
   );
 
   it("marks an earlier build's cache, and the pre-versioning one, for deletion", () => {
@@ -132,11 +141,11 @@ describe('isStaleCache', () => {
   });
 
   it('keeps the model cache across builds', () => {
-    expect(isStaleCache('exposurebuddy-ml-1', 'exposurebuddy-new')).toBe(false);
+    expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(false);
   });
 
-  it('deletes the model cache of an earlier version of the model', () => {
-    expect(isStaleCache('exposurebuddy-ml-0', 'exposurebuddy-new')).toBe(true);
+  it("deletes the model cache of an earlier version of the model: ml-1 held MediaPipe's 17 MB", () => {
+    expect(isStaleCache('exposurebuddy-ml-1', 'exposurebuddy-new')).toBe(true);
   });
 
   // Every project page of a GitHub account shares one origin, and with it Cache Storage.

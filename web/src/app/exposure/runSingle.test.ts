@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_EFFECT_PARAMS } from '../vision/effects/effectParams';
+import { DEFAULT_SINGLE_PARAMS } from '../vision/effects/effectParams';
+import type { FoundInstances } from '../vision/effects/instances';
+import { NO_EDIT } from '../vision/effects/peopleEdit';
 import type { SingleWorkerResponse } from '../vision/pipeline/singleProtocol';
 import {
   createFakeFactory,
@@ -15,7 +17,21 @@ const PREVIEWED = {
   strength: 0.9,
   angle: 0,
   grow: 0.4,
+  people: NO_EDIT,
 } as const;
+
+// One person in a 4 × 3 detection: what the worker found, which the result and the preview's worker are handed.
+const PEOPLE: FoundInstances = {
+  width: 4,
+  height: 3,
+  instances: [
+    {
+      score: 0.9,
+      bounds: { x: 1, y: 0, width: 1, height: 2 },
+      data: Uint8Array.of(255, 255),
+    },
+  ],
+};
 
 const unused: FakeHandler = () => {
   throw new Error('not a burst worker');
@@ -42,7 +58,6 @@ function setup(
             type: 'single-downscaled',
             id,
             image: rgba(4, 3, 1),
-            mask: { width: 4, height: 3, data: new Uint8Array(12) },
           } as SingleWorkerResponse,
           transfer: [],
         };
@@ -67,6 +82,7 @@ function setup(
             width: 8,
             height: 6,
             found,
+            people: PEOPLE,
           } as SingleWorkerResponse,
           transfer: [],
         };
@@ -128,21 +144,23 @@ describe('runSinglePhoto', () => {
     ]);
   });
 
-  it('resolves with the photo size and renders effects and the original through the worker', async () => {
+  it('resolves with the photo size and who was found, and renders effects and the original through the worker', async () => {
     const { workers, run } = setup(true);
     const result = await run();
     expect([result.width, result.height]).toEqual([8, 6]);
-    expect(result.opening.params).toBe(DEFAULT_EFFECT_PARAMS);
+    expect(result.people).toBe(PEOPLE);
+    expect(result.opening.params).toBe(DEFAULT_SINGLE_PARAMS);
     expect(result.opening.image.data[0]).toBe(7);
     expect(workers.singles[0].sent[1]).toMatchObject({
       type: 'single-render',
-      params: DEFAULT_EFFECT_PARAMS,
+      params: DEFAULT_SINGLE_PARAMS,
     });
     const params = {
       effect: 'smoke',
       strength: 0.3,
       angle: 10,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     expect((await result.render(params)).data[0]).toBe(7);
     expect((await result.renderReference()).data[0]).toBe(9);
@@ -192,7 +210,7 @@ describe('runSinglePhoto', () => {
   it('numbers its requests 1, 2, 3, 4 in the order they are sent', async () => {
     const { workers, run } = setup(true);
     const result = await run();
-    await result.render({ effect: 'motion', strength: 0.5, angle: 0, grow: 0 });
+    await result.render(DEFAULT_SINGLE_PARAMS);
     await result.renderReference();
     expect(workers.singles[0].sent.map((m) => m.id)).toEqual([1, 2, 3, 4]);
   });
@@ -239,12 +257,7 @@ describe('runSinglePhoto', () => {
     const { run } = setup(true, { answeredRenders: 1 });
     const controller = new AbortController();
     const result = await run(controller.signal);
-    const pending = result.render({
-      effect: 'motion',
-      strength: 0.5,
-      angle: 0,
-      grow: 0,
-    });
+    const pending = result.render(DEFAULT_SINGLE_PARAMS);
     controller.abort();
     await expect(pending).rejects.toThrow('cancelled');
   });
@@ -284,9 +297,10 @@ describe('runSinglePhoto', () => {
       ]);
       expect(preview.sent[0]).toMatchObject({
         image: rgba(4, 3, 1),
-        mask: { width: 4, height: 3 },
+        people: PEOPLE,
       });
-      expect(preview.transfers[0]).toHaveLength(2);
+      // The photo moves; the people are copied, since the result keeps them.
+      expect(preview.transfers[0]).toEqual([rgba(4, 3, 1).data.buffer]);
       expect(preview.sent[1]).toMatchObject({ params: PREVIEWED });
       // The output still renders in the photo's own worker.
       expect((await result.render(PREVIEWED)).width).toBe(4);

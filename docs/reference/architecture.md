@@ -25,6 +25,7 @@ web/src/app/
                    PhotoPicker, Progress, Result (with Paint/, the ghost brush), PipelineError, ui/ (class helpers, Dialog, useObjectUrl)
   exposure/        the pipeline as the UI sees it: runPipeline (coordinator) with burstAlignment and burstMovers (its steps),
                    keptWork (what a later run of the same photos takes over), runSingle + useSinglePhoto (one photo), decode, useExposure,
+                   useInferenceBackend (WebGPU or Wasm, for how many workers search a burst's movers),
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
                    sizePreference (the output size last chosen, kept in localStorage),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export);
@@ -39,19 +40,24 @@ web/src/app/
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
-    effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
+                   (instances: one per instance with its score, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
+                   the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
+                   displacement, render
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
-  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), mlRuntime (MediaPipe runtime and model from the app's own ml/ folder), personSegmenter
+  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
+                   (people and movers over an injected model), onnxModel (ONNX Runtime Web and the model from the app's own ml/ folder)
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
-                   ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
+                   ml/ (rfdetr-seg-small.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, segment-people, make-icons, lighthouse, summaries
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
+                   export-rfdetr-seg.py, the Python that reproduces the people model
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
                    opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
                    decoded/ (gitignored raw RGBA); segmented/ (gitignored) the masks the people benchmark found
@@ -65,7 +71,7 @@ Layer rules, checked by `dependency-cruiser` and ESLint:
   glue files it needs: `exposure/decode.ts`, `exposure/workerScope.ts` and
   `exposure/workerServe.ts`. No React, no UI, no coordinator.
 - `i18n/` imports nothing from `vision/` or `components/`.
-- The single-photo worker may also import `exposure/ml/`, the only place MediaPipe is imported.
+- The single-photo worker may also import `exposure/ml/`; `onnxruntime-web` is imported in `exposure/ml/onnxModel.ts` and nowhere else.
 - `e2e/` and `scripts/` never import `src/app/`; `src/app/` never imports them.
 
 ## The pipeline
@@ -343,14 +349,31 @@ fit and the checks are shared with the corner-based alignment (`alignFromPairs`)
 ### Moving things in a burst
 
 The picker's **Moving things** setting (`Classic`, `Blur`, and how hard to
-search; with `Blur` also what becomes of people who stand about) starts one more worker, the single-photo worker, after the frames are
-aligned. Its `movers-masks` request carries every aligned frame's file and
-transform; it decodes each at the alignment size, finds people, vehicles and
-animals (the Pascal VOC classes `person`, `car`, `bus`, `motorbike`, `bicycle`,
-`train`, `boat`, `aeroplane`, `bird`, `cat`, `cow`, `dog`, `horse`, `sheep`)
-with one model load and the same tiling and vote as the single-photo mode, moves
-each mask onto the reference (`effects/warpMask.ts`) and grows it by 1.2 % of
-the long edge. The coordinator hands the masks to the stack worker
+search; with `Blur` also what becomes of people who stand about) starts the single-photo worker after the frames are
+aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
+`movers-search` with a run of neighbouring photos (the reference and the
+stacked frames, in that order): it decodes each at the alignment size and finds people, vehicles and
+animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
+`bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
+with one model load and the same regions as the single-photo mode, keeping every
+instance the model is more than 10 % sure of with its score, and answers
+`movers-searched` with the decoded photos and those instances, moved out. How many search
+at once is `moverFinders` (`vision/pipeline/moverFinders.ts`): one where the model
+runs on WebGPU (`useInferenceBackend` asks the browser for an adapter when the
+page opens, and assumes WebGPU until it has answered), else as many as the pool
+has workers, at most two, while every model past the first fits in a quarter of
+the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memory
+(768 MiB) searches on one. The others stop once their share is searched. The first
+then gets `movers-masks` with every file and transform and what all the searches
+answered, in the order of the photos; it moves
+each instance onto the reference (`effects/warpMask.ts`) and judges it there against the
+frames laid over the reference (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
+a mover is an instance whose own frame lies at least 18 levels from the per-pixel median of
+all frames over its pixels, or one the model is more than 30 % sure of that is under 200 pixels
+or whose pixels change by 18 levels or more on average over the burst. An instance the model is
+unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
+someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into
+its mask. The coordinator hands the masks to the stack worker
 (`add-mask`, by burst index or `reference`). Once every frame has one,
 `stackRows` takes the background median over the frames that show no mover at
 a pixel; where every frame does, the pixel is a hole that the session fills
@@ -363,8 +386,9 @@ less than three times), decodes and aligns those frames at the working size and
 smears every mover along its step (`effects/smear.ts`): each pixel under the
 mover's soft mask is stamped at every position of the path, so the streak joins
 one sample to the next as a long exposure would. The last sample's movers
-streak back along the way they came. People who stand about (found by the model,
-but unchanged between the frames, or moving less than 0.6 % of the long edge)
+streak back along the way they came. People who stand about (the still instances,
+grown alike, whose pixels change by 14 to 18 levels over the burst, or movers that
+move less than 0.6 % of the long edge)
 are blurred sideways by the choice in the picker, or left alone. The answer is
 the masks, the standing areas and the sums of premultiplied colour and coverage
 (`pipeline/trail.ts`), moved to the coordinator, which sends them to the stack worker after the last strip as
@@ -377,8 +401,12 @@ and answers `movers-trailed` with the sums alone: the search is skipped and only
 the sampled frames are decoded and smeared. The coordinator copies the masks to
 the stack worker (`add-mask`) rather than moving them, so they can stay for the
 next run. Progress goes out as `movers-progress` with a `phase`: `search`
-(photos searched, of every aligned one), then `trail` (photos smeared, of the
+(photos searched, of those that worker was given; the coordinator adds the
+workers' counts up over every aligned photo), then `trail` (photos smeared, of the
 sampled ones), which the coordinator reports as the `movers` and `trails` stages.
+`npm run benchmark:movers` times the search in a served build
+([developer guide](../how-to/developer-guide.md#mover-search-timings); the numbers
+are in [design-decisions.md](../explanation/design-decisions.md#why-the-movers-of-a-burst-are-searched-on-two-workers-on-wasm-and-in-every-frame)).
 
 ## The single-photo mode
 
@@ -386,18 +414,23 @@ With exactly one photo picked, the picker offers this mode's action instead
 of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` starts `single.worker.ts`, which
 runs `createSingleService` over three requests: `single-prepare` (decode to
 the detection long edge, 1600, or 1024 below the default memory budget and
-never above the output; segment with DeepLab v3 through MediaPipe on the CPU, over the whole photo and over
-overlapping tiles of it (`effects/tiles.ts`; the request's `detail`, `fast` or
-`thorough`, picks the tile sizes), a pixel being a person when enough of the
-tiles that saw it say so;
-reject a mask under 0.2 % of the photo; decode the photo again at the output
+never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebGPU where the device has
+it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
+`thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
+for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person is marked where its
+mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds; an
+instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
+person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
+reject the photo when their union is under 0.2 % of it; decode the photo again at the output
 long edge, unless the two are the same, stretch the mask onto it bilinearly,
 lift the people into a layer and fill the plate behind them),
-`single-render` (one effect with strength, direction and outline width; a new
-outline width rebuilds the scene from the grown mask) and
-`single-render-original` (the photo, for compare). The photo, its mask and the
+`single-render` (one effect with strength, direction and outline width, and the
+corrections below; a new outline width rebuilds the scene from the grown mask) and
+`single-render-original` (the photo, for compare). The photo, the instances found, the
+corrections the mask was built from, that mask and the
 scenes it was rendered from are a `Stage` (`vision/pipeline/singleStage.ts`),
-which keeps the scene of the last outline width asked for. Progress goes out as
+which keeps the scene of the last outline width asked for. `single-prepared` answers
+with a copy of the instances (`people`), which the result screen draws and toggles. Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
 during `model`, `done` and `total` are bytes of the model and the runtime,
 during `detect` the sections of the photo (the whole photo and its tiles) the
@@ -406,10 +439,10 @@ model has seen. The mask found so far is not shown while the search runs.
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
 Unless the output is small, `runSinglePhoto` then starts a second worker from the
-same script for the previews: `single-downscale` has the first hand out copies of
-the photo and its mask area-averaged to the preview's long edge (the window's
+same script for the previews: `single-downscale` has the first hand out a copy of
+the photo area-averaged to the preview's long edge (the window's
 shorter side, between 480 and 960 px, `vision/pipeline/preview.ts`), and
-`single-adopt` makes them the second worker's stage, which keeps the scenes of
+`single-adopt` makes it and a copy of the instances the second worker's stage, which keeps the scenes of
 three outline widths. While a slider moves, every change renders in the preview
 worker at once; once the settings rest for 250 ms the first worker renders the
 full size. The two never wait for each other, and each renders one request at a
@@ -424,13 +457,54 @@ smoke's three more layers and the answer while it renders), so 4000 × 2252
 peaks near 720 MB and a 2 GiB budget holds a 12 MP photo whole. The preview
 worker's peak is set aside first: 121 bytes per pixel of the largest preview
 (the photo, the mask, three scenes and a smoke render), 84 MB for a 4:3 photo. Measured in
-headless Chromium on four shared cores, one 2000 px street photo upscaled to
+headless Chromium on four shared cores, with DeepLab before #63, one 2000 px street photo upscaled to
 4000 × 2252, fast detection: the result opened after 26.5 s (12.0 s at
 1600 × 901), and a change of effect took 8.8 s for smear, 2.7 s for liquid,
 20.8 s for smoke and 9.1 s for motion (1.6, 0.6, 3.5 and 1.7 s at 1600 px). Since
 the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
-(`npm run benchmark:render`; the numbers are in design-decisions.md). Segmentation of a 640 × 480 photo took about 0.2 s on a
-laptop CPU in headless Chromium; a phone has not been measured.
+(`npm run benchmark:render`; the numbers are in design-decisions.md). One pass of RF-DETR-Seg at 384² takes 3.0 to 3.3 s on Wasm,
+one thread, in headless Chromium on four shared cores, contended; a 640 × 480 photo searched `thorough` (5 passes) took about
+18 s in the e2e suite, the 83 MB download from the local server and the session included. A phone has not been measured.
+
+### Correcting who the effect covers
+
+The model can miss someone or take a statue for a person, so the single-photo
+result lets the user correct it (`components/Single/PeoplePanel.tsx`). **Show who
+was found** lays `DetectionLayer` over the picture: every instance outlined
+(`components/Single/peopleOverlay.ts`, an outline 1/320 of the long edge wide, at
+least a pixel) and numbered, in the accent while the effect covers it, in grey
+once left out. A tap on an instance (`instancesAt`, by its own pixels, not its
+bounds) leaves it out of the effect, a second brings it back; the same instances
+are buttons in the card, in reading order, named "Person 3, included" or "Person 3,
+left out", which Space or Enter toggles. The ghost brush of the burst
+(`components/Result/Paint/`: `usePaint`, `PaintSurface`, `BrushControls`) paints
+what the model missed in (**Add to the effect**, the keep value 255) or what it took
+wrongly out (**Keep as photographed**, the empty value 0), on a grid of one cell
+per 4 × 4 pixels of the detection size; a cell nobody painted holds 128 and leaves
+the pixel to the model. Undo goes back over the strokes, as for a burst.
+
+The corrections are a `PeopleEdit` (`vision/effects/peopleEdit.ts`): the indices
+left out and the painted grid. They are part of the render params
+(`SingleParams.people`), so they travel with every `single-render`, as the ghost
+mask does, and never pair with the look of another change. A worker whose stage
+was built for another edit (`sameEdit`) rebuilds its mask: the instances left in,
+added up at the detection size, the painted cells stretched over them by their
+nearest cell (`editedMask`), then stretched bilinearly onto its own size, as the
+first mask was; every scene it kept is dropped and the one asked for is built.
+The model never runs again. With everyone left out or painted out, the render is
+the photo as it is.
+
+Memory: each instance is kept at the detection size, one byte per pixel of its
+bounding box, never at the output size; a person 100 × 250 px in a 1600 × 901 photo
+is 25 kB, and ten such are 250 kB. The prepared worker, the preview worker and the
+screen each hold one copy. The painted grid is a sixteenth of a byte per detection
+pixel, 90 kB at 1600 × 901 (400 × 226 cells); one copy goes with every render, and
+the screen keeps up to 20 for Undo, 1.8 MB. A new edit costs the worker two
+transient bytes per detection pixel (the union and the stretched grid, 2.9 MB at
+1600 × 901) before the mask at its own size replaces the old one, which the
+80 bytes per output pixel already count. While shown, the overlay is a canvas of
+the detection size: 4 bytes per detection pixel for its pixels and as much for
+its backing store, 11.5 MB at 1600 × 901.
 
 ## The screen
 
@@ -440,15 +514,16 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                       | Test ids                                                                                                                                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Picking photos | `PhotoPicker`                                                                   | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
-| Combining      | `Progress`                                                                      | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
-| Result         | `Result`                                                                        | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                       |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                    | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`       | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
-| Failed         | `PipelineError`                                                                 | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice`                                             |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                   |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                   |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                    |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                         |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                    |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                            |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

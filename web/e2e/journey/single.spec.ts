@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
-import { fixturePath } from '../helpers';
+import { fixturePath, recordShares, shares } from '../helpers';
 import { jpegSize } from '../jpeg';
 
 test.use({ locale: 'en-GB' });
@@ -11,9 +11,15 @@ test.use({ locale: 'en-GB' });
 // Reduced motion: axe otherwise samples a fading screen mid-transition and reports blended colours as a contrast failure.
 test.use({ reducedMotion: 'reduce' });
 
-// The first run downloads about 17 MB from the local server and starts the Wasm runtime on a CI runner.
+// The first run downloads about 83 MB from the local server and runs the model on one Wasm thread on a CI runner.
 const SINGLE_TIMEOUT = 120_000;
 const CACHE_PREFIX = 'exposurebuddy-ml';
+// The model, and ONNX Runtime Web's loader and binary, all served from ml/ and kept for offline use.
+const ML_FILES = [
+  'ort-wasm-simd-threaded.asyncify.mjs',
+  'ort-wasm-simd-threaded.asyncify.wasm',
+  'rfdetr-seg-small.q8.onnx',
+];
 
 type Page = import('@playwright/test').Page;
 
@@ -26,56 +32,27 @@ async function openWith(app: App, photo: string) {
   await expect(app.picker.locators.thumbnails).toHaveCount(1);
 }
 
-type Outcome = 'result' | 'error' | 'unsupported';
-
-/**
- * Starts the single-photo mode and says how it ended: a result, an error screen, or the clear "no WebGL in a worker" error.
- * The last must leave nothing downloaded, and Chromium, whose workers have WebGL, must never end on it.
- * (A probe on the page cannot tell: WebKit has offscreen WebGL on the main thread and none in a worker.)
- */
+/** Starts the single-photo mode and waits for its end: the result, or the error screen. Every engine runs the model on Wasm. */
 async function startDetection(
   app: App,
-  page: Page,
   detail: 'fast' | 'thorough' = 'fast',
-): Promise<Outcome> {
-  const engine = page.context().browser()?.browserType().name();
-  const mlRequests: string[] = [];
-  page.on('request', (request) => {
-    if (request.url().includes('/ml/')) mlRequests.push(request.url());
-  });
+): Promise<void> {
   await app.picker.do.singlePhoto(detail);
   await expect(app.result.locators.canvas.or(app.pipelineError())).toBeVisible({
     timeout: SINGLE_TIMEOUT,
   });
-  if (!(await app.pipelineError().isVisible())) return 'result';
-  const message = (await app.pipelineError().textContent()) ?? '';
-  if (!message.includes('needs WebGL inside a Web Worker')) return 'error';
-  expect(engine, 'Chromium has WebGL in its workers and must run it').not.toBe(
-    'chromium',
-  );
-  await app.pipelineError.do.openDiagnostics();
-  await expect(app.pipelineError.locators.diagnosticsText).toContainText(
-    'Failure: detection_unsupported',
-  );
-  expect(
-    mlRequests,
-    'nothing is downloaded for a browser that cannot run it',
-  ).toEqual([]);
-  return 'unsupported';
 }
 
-/** Runs the detection on a photo with a person: true when it found them, false where the browser clearly says it cannot look. */
-async function findsThePerson(
+/** Runs the detection on a photo with people, which must end on the result. */
+async function findThePeople(
   app: App,
-  page: Page,
   detail: 'fast' | 'thorough' = 'fast',
-): Promise<boolean> {
-  const outcome = await startDetection(app, page, detail);
-  expect(
-    outcome,
-    'the person is found, or the browser says it cannot look',
-  ).not.toBe('error');
-  return outcome === 'result';
+): Promise<void> {
+  await startDetection(app, detail);
+  await expect(
+    app.result.locators.canvas,
+    'the people are found',
+  ).toBeVisible();
 }
 
 function mlCachedUrls(page: Page) {
@@ -125,6 +102,7 @@ test.describe('one photo, no burst', () => {
     page,
   }) => {
     test.setTimeout(SINGLE_TIMEOUT * 2);
+    await recordShares(page, 'fail');
     const app = on(page);
     await openWith(app, 'single/person.png');
     await expect(app.picker.locators.buttons.singlePhoto).toBeEnabled();
@@ -132,7 +110,7 @@ test.describe('one photo, no burst', () => {
     await expect(app.picker.locators.buttons.combine).toHaveCount(0);
 
     await app.result.do.watchCanvasArrival();
-    if (!(await findsThePerson(app, page, 'thorough'))) return;
+    await findThePeople(app, 'thorough');
     await expect(app.result.locators.canvas).toBeVisible();
     await expect(app.result.locators.stats).toHaveText('640 × 480 px');
     // The effect is drawn the moment the result screen opens, never an empty canvas first.
@@ -144,9 +122,19 @@ test.describe('one photo, no burst', () => {
     expect(smoke).not.toBe(motion);
     await app.result.do.selectEffect('liquid');
     await expect(app.result.locators.angle).toHaveCount(0);
+    // Unsure what a slider does, its info button says so beneath it.
+    await expect(app.result.locators.strengthHelp).toBeHidden();
+    await app.result.do.showStrengthHelp();
+    await expect(app.result.locators.strengthHelp).toHaveText(
+      'How far the effect reaches',
+    );
     await app.result.do.setStrength(1);
     await app.result.do.selectEffect('smear');
     await expect(app.result.locators.angle).toBeVisible();
+    // The smear runs along a direction of its own: turned a quarter, the streaks and so the picture change.
+    const along = await app.result.do.canvasDigest();
+    await app.result.do.setAngle(0.25);
+    expect(await app.result.do.canvasDigest()).not.toBe(along);
 
     // A wider outline takes more of the edges with the people, so the picture changes; back at 0 it is the first one again.
     const narrow = await app.result.do.canvasDigest();
@@ -176,6 +164,19 @@ test.describe('one photo, no burst', () => {
     const download = await app.result.do.download();
     expect(download.suggestedFilename()).toMatch(/\.jpe?g$/);
 
+    // A share sheet that turns the image down leaves it saved instead, and says so.
+    const saved = await app.result.do.shareSavingInstead();
+    expect(saved.suggestedFilename()).toMatch(/\.jpe?g$/);
+    expect(await shares(page)).toEqual([
+      {
+        title: 'Your ghosted photo',
+        files: [{ name: saved.suggestedFilename(), type: 'image/jpeg' }],
+      },
+    ]);
+    await expect(app.result.locators.status).toHaveText(
+      'Sharing did not work, so the image was saved instead.',
+    );
+
     await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
@@ -199,7 +200,7 @@ test.describe('one photo, no burst', () => {
     );
     await app.picker.do.selectQuality('original');
 
-    if (!(await findsThePerson(app, page))) return;
+    await findThePeople(app);
     await expect(app.result.locators.stats).toHaveText('1,920 × 1,440 px');
 
     // A change shows a smaller preview first; once it settles the canvas holds the full-size picture, pixel for pixel.
@@ -232,9 +233,7 @@ test.describe('one photo, no burst', () => {
     test.setTimeout(SINGLE_TIMEOUT * 2);
     const app = on(page);
     await openWith(app, 'single/empty.png');
-    const outcome = await startDetection(app, page);
-    if (outcome === 'unsupported') return;
-    expect(outcome, 'nobody is in the photo, and that is said').toBe('error');
+    await startDetection(app);
     await expect(app.pipelineError()).toContainText(
       'No people were found in this photo',
     );
@@ -267,7 +266,7 @@ test.describe('one photo, no burst', () => {
     );
     const app = on(page);
     await openWith(app, 'single/person.png');
-    if (!(await findsThePerson(app, page))) return;
+    await findThePeople(app);
     await expect(app.result.locators.canvas).toBeVisible({
       timeout: SINGLE_TIMEOUT,
     });
@@ -286,14 +285,11 @@ test.describe('one photo, no burst', () => {
       ),
     ).toEqual([]);
     // The model and the runtime came from the app's own ml/ folder.
-    expect(
-      requests.some((request) => request.url.endsWith('/ml/deeplab_v3.tflite')),
-    ).toBe(true);
-    expect(
-      requests.some((request) =>
-        request.url.endsWith('/ml/vision_wasm_internal.wasm'),
-      ),
-    ).toBe(true);
+    for (const file of ML_FILES)
+      expect(
+        requests.some((request) => request.url.endsWith(`/ml/${file}`)),
+        file,
+      ).toBe(true);
   });
 
   test('works offline once the model has been loaded', async ({
@@ -307,7 +303,7 @@ test.describe('one photo, no burst', () => {
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
     );
-    if (!(await findsThePerson(app, page))) return;
+    await findThePeople(app);
     await expect(app.result.locators.canvas).toBeVisible({
       timeout: SINGLE_TIMEOUT,
     });
@@ -317,11 +313,7 @@ test.describe('one photo, no burst', () => {
           (await mlCachedUrls(page)).map((url) => url.split('/').pop()).sort(),
         { timeout: 15_000 },
       )
-      .toEqual([
-        'deeplab_v3.tflite',
-        'vision_wasm_internal.js',
-        'vision_wasm_internal.wasm',
-      ]);
+      .toEqual(ML_FILES);
 
     await context.setOffline(true);
     await page.reload();
@@ -346,10 +338,7 @@ test.describe('one photo, accessibility', () => {
     await expect(app.picker.locators.buttons.singlePhoto).toBeVisible();
     await expectNoSeriousA11yViolations(page, testInfo);
 
-    if (!(await findsThePerson(app, page))) {
-      await expectNoSeriousA11yViolations(page, testInfo);
-      return;
-    }
+    await findThePeople(app);
     await expect(app.result.locators.canvas).toBeVisible({
       timeout: SINGLE_TIMEOUT,
     });

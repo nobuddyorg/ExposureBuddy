@@ -1,11 +1,19 @@
 'use client';
 
+import { useState } from 'react';
+
 import type { ShotDate } from '../../exposure/exifDate';
 import type { SingleResult as Result } from '../../exposure/runSingle';
 import { useI18n } from '../../i18n/useI18n';
 import { useLeaveWarning } from '../../useLeaveWarning';
+import {
+  toggleInstance,
+  type PeopleEdit,
+} from '../../vision/effects/peopleEdit';
 import { ActionRow } from '../Result/ActionRow';
 import { AdjustPanel } from '../Result/AdjustPanel';
+import { PaintSurface } from '../Result/Paint/PaintSurface';
+import { usePaint } from '../Result/Paint/usePaint';
 import { ResultFigure } from '../Result/ResultFigure';
 import { ParamSlider } from '../Result/ParamSlider';
 import { useCanvasImage } from '../Result/useCanvasImage';
@@ -13,7 +21,10 @@ import { useCompare } from '../Result/useCompare';
 import { useExport, type ExportStatus } from '../Result/useExport';
 import { useLiveRender } from '../Result/useLiveRender';
 import { cardClasses } from '../ui/cardClasses';
+import { DetectionLayer } from './DetectionLayer';
 import { EffectSelect } from './EffectSelect';
+import { PeoplePanel } from './PeoplePanel';
+import { paintedTint } from './peopleOverlay';
 
 export interface SingleResultProps {
   result: Result;
@@ -28,7 +39,7 @@ export interface SingleResultProps {
 const PERCENT = 100;
 const FULL_TURN = 359;
 
-/** The result screen of the single-photo mode: the photo on a canvas, the effect and its sliders, compare, save and share. */
+/** The result screen of the single-photo mode: the photo on a canvas, the effect and its sliders, who it covers, compare, save and share. */
 export default function SingleResult({
   result,
   onChangeSettings,
@@ -48,6 +59,24 @@ export default function SingleResult({
 
   const { params } = render;
   const hasDirection = params.effect === 'motion' || params.effect === 'smear';
+
+  const { people } = result;
+  const [showingPeople, setShowingPeople] = useState(false);
+  const setPeople = (edit: PeopleEdit) =>
+    render.setParams({ ...params, people: edit });
+  // The brush paints a grid over the photo at the size the people were found at, not the output's.
+  const paint = usePaint({
+    mask: params.people.painted,
+    size: { width: people.width, height: people.height },
+    onMask: (painted) => setPeople({ ...params.people, painted }),
+  });
+  const painting = paint.active && !compare.comparing;
+  const showing = showingPeople && !compare.comparing;
+  const caption = (): string | undefined => {
+    if (painting) return t('result.paint_caption');
+    if (showing) return t('single.people_caption');
+    return undefined;
+  };
 
   const statusText = (status: ExportStatus): string => {
     switch (status.kind) {
@@ -83,55 +112,92 @@ export default function SingleResult({
         final={render.final}
         alt={showingOriginal ? t('result.single_alt') : t('single.alt')}
         compare={compare}
+        overlay={
+          <>
+            {showing && (
+              <DetectionLayer
+                found={people}
+                excluded={params.people.excluded}
+                onToggle={(index) =>
+                  setPeople(toggleInstance(params.people, index))
+                }
+              />
+            )}
+            {painting && (
+              <PaintSurface
+                mask={paint.mask}
+                grid={paint.grid}
+                radius={paint.radius}
+                value={paint.value}
+                tint={paintedTint}
+                onStroke={paint.apply}
+              />
+            )}
+          </>
+        }
+        caption={caption()}
       />
 
       <div className="space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
-          <div className={cardClasses('space-y-1 p-4 sm:p-5')}>
-            <EffectSelect
-              value={params.effect}
-              disabled={compare.comparing}
-              onChange={(effect) => render.setParams({ ...params, effect })}
-            />
-            <ParamSlider
-              testId="strength-slider"
-              label={t('single.strength')}
-              help={t('single.strength_help')}
-              infoLabel={t('result.info', { name: t('single.strength') })}
-              unit="%"
-              value={Math.round(params.strength * PERCENT)}
-              max={PERCENT}
-              disabled={compare.comparing}
-              onChange={(value) =>
-                render.setParams({ ...params, strength: value / PERCENT })
-              }
-            />
-            <ParamSlider
-              testId="grow-slider"
-              label={t('single.grow')}
-              help={t('single.grow_help')}
-              infoLabel={t('result.info', { name: t('single.grow') })}
-              unit="%"
-              value={Math.round(params.grow * PERCENT)}
-              max={PERCENT}
-              disabled={compare.comparing}
-              onChange={(value) =>
-                render.setParams({ ...params, grow: value / PERCENT })
-              }
-            />
-            {hasDirection && (
-              <ParamSlider
-                testId="angle-slider"
-                label={t('single.angle')}
-                help={t('single.angle_help')}
-                infoLabel={t('result.info', { name: t('single.angle') })}
-                unit="°"
-                value={params.angle}
-                max={FULL_TURN}
+          <div className="space-y-4">
+            <div className={cardClasses('space-y-1 p-4 sm:p-5')}>
+              <EffectSelect
+                value={params.effect}
                 disabled={compare.comparing}
-                onChange={(angle) => render.setParams({ ...params, angle })}
+                onChange={(effect) => render.setParams({ ...params, effect })}
               />
-            )}
+              <ParamSlider
+                testId="strength-slider"
+                label={t('single.strength')}
+                help={t('single.strength_help')}
+                infoLabel={t('result.info', { name: t('single.strength') })}
+                unit="%"
+                value={Math.round(params.strength * PERCENT)}
+                max={PERCENT}
+                disabled={compare.comparing}
+                onChange={(value) =>
+                  render.setParams({ ...params, strength: value / PERCENT })
+                }
+              />
+              <ParamSlider
+                testId="grow-slider"
+                label={t('single.grow')}
+                help={t('single.grow_help')}
+                infoLabel={t('result.info', { name: t('single.grow') })}
+                unit="%"
+                value={Math.round(params.grow * PERCENT)}
+                max={PERCENT}
+                disabled={compare.comparing}
+                onChange={(value) =>
+                  render.setParams({ ...params, grow: value / PERCENT })
+                }
+              />
+              {hasDirection && (
+                <ParamSlider
+                  testId="angle-slider"
+                  label={t('single.angle')}
+                  help={t('single.angle_help')}
+                  infoLabel={t('result.info', { name: t('single.angle') })}
+                  unit="°"
+                  value={params.angle}
+                  max={FULL_TURN}
+                  disabled={compare.comparing}
+                  onChange={(angle) => render.setParams({ ...params, angle })}
+                />
+              )}
+            </div>
+            <PeoplePanel
+              found={people}
+              excluded={params.people.excluded}
+              onToggle={(index) =>
+                setPeople(toggleInstance(params.people, index))
+              }
+              showing={showingPeople}
+              onShowingChange={setShowingPeople}
+              paint={paint}
+              disabled={compare.comparing}
+            />
           </div>
         </AdjustPanel>
         <ActionRow
