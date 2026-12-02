@@ -510,23 +510,30 @@ size bucket is not labelled but measured: the longer side of their area's
 bounding box against the photo's shorter side, near from a quarter, mid from a
 sixteenth, far below.
 
-The five labels committed so far (5 of the owner's 11 photos; the other six
-are not in the repository yet) were drafted with torchvision's Mask R-CNN
-(ResNet-50 FPN v2, COCO weights; a general instance segmenter that is not a
-candidate for the app), run at the photo's full size over the whole photo and
-over overlapping tiles of 800 and 400 px (on the courtyard 800 px and, over the
-band where people stand, 256 px), so that a tile is enlarged and the far people
-are found; detections across tiles were merged by mask overlap. Every photo was
-then reviewed on overlays and zoomed crops, and corrected by hand: figurines,
-dolls, a fountain statue and a hanging dress the draft took for people moved
-to `mustNot`; a flag's reflection and a few other false finds dropped; split
-people merged; people the draft missed added as boxes; the statues of the
-cathedral portal and the people's shadows added to `mustNot` (on the market
-square found by a darkness threshold on the ground and checked by eye, on the
-near person drawn as a polygon). The draft scripts are not in the repository:
-Python would need a CI step of its own for one-off work. Label a new photo the
-same way, or by hand in any tool that exports a mask, and keep the model that
-drafts the labels out of the candidates the benchmark judges.
+The eleven labels committed (six of the owner's photos, five from Wikimedia
+Commons, credited in
+[design-decisions.md](../explanation/design-decisions.md#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline))
+were drafted with torchvision's Mask R-CNN (ResNet-50 FPN v2, COCO weights; a
+general instance segmenter that is not a candidate for the app), run at the
+photo's full size over the whole photo and over overlapping tiles of 800 and
+400 px (on the courtyard 800 px and, over the band where people stand, 256 px;
+on the garden from above 800, 400 and 256 px over its lower half), so that a
+tile is enlarged and the far people are found; detections across tiles were
+merged by mask overlap. Every photo was then reviewed on overlays and zoomed
+crops, and corrected by hand: figurines, dolls, statues, a poster and a hanging
+dress the draft took for people moved to `mustNot`; a flag's reflection, a
+pelican, urns, a pushchair and other false finds dropped, and so was a second
+mask of one person; split people merged; people the draft missed added as
+boxes; statues the draft missed and the people's shadows and reflections added
+to `mustNot` (shadows on the market square found by a darkness threshold on
+the ground, reflections on the beach by a colour threshold under the walkers,
+both checked by eye; the near person's shadow and a few statues drawn as
+polygons or boxes). The draft scripts are not in the repository: Python would
+need a CI step of its own for one-off work. Label a new photo the same way, or
+by hand in any tool that exports a mask, and keep the model that drafts the
+labels out of the candidates the benchmark judges. A photo from elsewhere
+needs a licence that allows changing and sharing it (CC0, public domain, CC BY
+or CC BY-SA) and its credit beside the others.
 
 ## Deploy to GitHub Pages
 
