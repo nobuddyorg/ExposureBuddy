@@ -1,3 +1,4 @@
+import type { FoundInstances } from './instances';
 import type { GrayImage, Rect, RgbaImage } from '../types';
 
 export type Rgb = readonly [number, number, number];
@@ -46,4 +47,14 @@ export function pixelOf(image: RgbaImage, x: number, y: number): number[] {
       (y * image.width + x) * 4 + 4,
     ),
   );
+}
+
+/** `mask` as what a segmenter found: one instance over the whole photo, the mask its pixels. */
+export function foundIn(mask: GrayImage): FoundInstances {
+  const { width, height, data } = mask;
+  return {
+    width,
+    height,
+    instances: [{ bounds: { x: 0, y: 0, width, height }, data }],
+  };
 }

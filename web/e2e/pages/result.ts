@@ -6,6 +6,7 @@ import {
 } from '@playwright/test';
 
 import type { DecodedPng } from '../png';
+import { canvasDigest } from './redraw';
 
 type Slider = 'ghost' | 'blur' | 'glow' | 'people' | 'trail';
 type Background = 'median' | 'trimmed' | 'clipped' | 'mode';
@@ -58,21 +59,6 @@ interface Result {
     strength: Locator;
     trails: Locator;
   };
-}
-
-/** A cheap fingerprint of the whole canvas, for "did it change" without shipping the pixels out. */
-function canvasDigest(canvas: Locator) {
-  return canvas.evaluate((element) => {
-    const context = (element as HTMLCanvasElement).getContext('2d');
-    if (!context) throw new Error('result canvas has no 2d context');
-    const { width, height } = element as HTMLCanvasElement;
-    const { data } = context.getImageData(0, 0, width, height);
-    let hash = 2166136261;
-    for (let index = 0; index < data.length; index += 1) {
-      hash = Math.imul(hash ^ data[index], 16777619);
-    }
-    return hash >>> 0;
-  });
 }
 
 /** Where `watchCanvasArrival` leaves the share of the canvas that was drawn when it entered the page. */

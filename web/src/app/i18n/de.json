@@ -253,6 +253,14 @@
     "grow_help": "Weitet den Ausschnitt um die Personen, für Ränder, die die Erkennung ausgelassen hat; das Bild dahinter wird neu aufgefüllt",
     "angle": "Richtung",
     "angle_help": "Richtung der Unschärfe oder des Wischers in Grad: 0 ist nach rechts, 90 nach unten",
+    "people_title": "Wen der Effekt erfasst",
+    "people_help": "Die Erkennung kann jemanden übersehen oder eine Statue für einen Menschen halten. Zeig an, was sie gefunden hat: Tippe auf eine markierte Person oder drücke unten ihren Knopf, um sie auszunehmen oder zurückzuholen, und male über das, was sie übersehen oder fälschlich erkannt hat.",
+    "people_toggle": "Gefundene zeigen",
+    "people_caption": "Auf eine markierte Person tippen, um sie auszunehmen oder zurückzuholen; die Anzeige ausschalten, um das Bild im Vollbild zu öffnen",
+    "person_included": "Person {number}, dabei",
+    "person_excluded": "Person {number}, ausgenommen",
+    "brush_in": "Zum Effekt hinzufügen",
+    "brush_out": "Wie fotografiert lassen",
     "alt": "Foto, auf dem die Menschen zu Geistern geworden sind"
   }
 }

@@ -1,7 +1,12 @@
 import { toInputTensor } from '../../vision/effects/detectionInput';
 import {
-  paintInstances,
+  addInstance,
+  findInstances,
+  unionMask,
+  readingOrder,
+  type FoundInstances,
   type InstanceChoice,
+  type InstanceMask,
   type SegmentationOutputs,
 } from '../../vision/effects/instances';
 import {
@@ -38,7 +43,7 @@ const MOVERS: InstanceChoice = {
 
 type OnProgress = Parameters<SingleSteps['segmentPeople']>[1]['onProgress'];
 
-/** What `choice` marks in `image`: the model reads every region `detail` asks for, and the instances found add up. */
+/** What `choice` finds in `image`: the model reads every region `detail` asks for, and an instance seen in two merges into one. */
 async function segmentRegions(
   model: SegmentationModel,
   image: RgbaImage,
@@ -47,23 +52,24 @@ async function segmentRegions(
     readonly detail: DetectionDetail;
     readonly onSection: (done: number, total: number) => void;
   },
-): Promise<GrayImage> {
+): Promise<FoundInstances> {
   const { choice, detail, onSection } = settings;
   const regions = detectionRegions(image, { detail, tile: model.resolution });
-  const mask = {
-    width: image.width,
-    height: image.height,
-    data: new Uint8Array(image.width * image.height),
-  };
+  let instances: InstanceMask[] = [];
   for (const [index, region] of regions.entries()) {
     onSection(index, regions.length);
     const outputs = await model.run(
       toInputTensor(image, region, model.resolution),
     );
-    paintInstances(mask, outputs, { ...choice, region });
+    for (const found of findInstances(outputs, { ...choice, region }))
+      instances = addInstance(instances, found);
   }
   onSection(regions.length, regions.length);
-  return mask;
+  return {
+    width: image.width,
+    height: image.height,
+    instances: readingOrder(instances),
+  };
 }
 
 /** The people and movers steps of the single-photo worker, over the model `openModel` opens; `scope` says whether it can run. */
@@ -104,13 +110,12 @@ export function createInstanceSegmenter(
         async (model) => {
           const masks: GrayImage[] = [];
           for (const image of images) {
-            masks.push(
-              await segmentRegions(model, image, {
-                choice: MOVERS,
-                detail,
-                onSection: () => {},
-              }),
-            );
+            const found = await segmentRegions(model, image, {
+              choice: MOVERS,
+              detail,
+              onSection: () => {},
+            });
+            masks.push(unionMask(found));
             onFrame(masks.length);
           }
           return masks;

@@ -1,11 +1,19 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { GrayImage, Rect } from '../types';
+import type { Rect } from '../types';
 import {
+  addInstance,
+  findInstances,
   foundQueries,
-  paintInstances,
+  includedMask,
+  isOnInstance,
+  readingOrder,
+  SAME_INSTANCE_SHARE,
+  type FoundInstances,
+  type InstanceMask,
   type SegmentationOutputs,
+  unionMask,
 } from './instances';
 
 interface Query {
@@ -31,10 +39,10 @@ function outputsOf(
   };
 }
 
-const blank = (width: number, height: number): GrayImage => ({
-  width,
-  height,
-  data: new Uint8Array(width * height),
+/** A solid instance over `bounds`. */
+const block = (bounds: Rect): InstanceMask => ({
+  bounds,
+  data: new Uint8Array(bounds.width * bounds.height).fill(255),
 });
 const PERSON = { classes: [1], minimumProbability: 0.3 };
 const SHAPE = { slots: 4, maskSide: 2 };
@@ -94,53 +102,84 @@ describe('foundQueries', () => {
   });
 });
 
-describe('paintInstances', () => {
-  it("marks where a found instance's mask logit is positive, at the region's place, and nothing at exactly 0", () => {
-    const into = blank(4, 3);
+/** The instances `findInstances` reads off one pass over `region`, added up over a `width × height` photo. */
+function marked(
+  width: number,
+  height: number,
+  passes: readonly { outputs: SegmentationOutputs; region: Rect }[],
+): number[] {
+  const instances = passes.flatMap(({ outputs, region }) =>
+    findInstances(outputs, { ...PERSON, region }),
+  );
+  return Array.from(includedMask({ width, height, instances }, []).data);
+}
+
+describe('findInstances', () => {
+  it("marks where a found instance's mask logit is positive, cut to its bounds at the region's place, and nothing at exactly 0", () => {
     const outputs = outputsOf(
       [{ logits: { 1: 3 }, mask: [2, 0, -1, 0.5] }],
       SHAPE,
     );
-    paintInstances(into, outputs, {
-      ...PERSON,
-      region: { x: 1, y: 1, width: 2, height: 2 },
-    });
-    expect(Array.from(into.data)).toEqual([
-      ...[0, 0, 0, 0],
-      ...[0, 255, 0, 0],
-      ...[0, 0, 255, 0],
+    expect(
+      findInstances(outputs, {
+        ...PERSON,
+        region: { x: 1, y: 1, width: 2, height: 2 },
+      }),
+    ).toEqual([
+      {
+        bounds: { x: 1, y: 1, width: 2, height: 2 },
+        data: Uint8Array.of(255, 0, 0, 255),
+      },
     ]);
   });
 
-  it('leaves out an instance the model is not sure enough of', () => {
-    const into = blank(2, 2);
+  it('cuts an instance to the rows and columns it covers', () => {
+    // Inside in the top right cell only: across 4 × 4 pixels, the top two rows' right two columns.
     const outputs = outputsOf(
-      [{ logits: { 1: -3 }, mask: [5, 5, 5, 5] }],
+      [{ logits: { 1: 3 }, mask: [-1, 1, -1, -1] }],
       SHAPE,
     );
-    paintInstances(into, outputs, {
-      ...PERSON,
-      region: { x: 0, y: 0, width: 2, height: 2 },
-    });
-    expect(Array.from(into.data)).toEqual([0, 0, 0, 0]);
+    expect(
+      findInstances(outputs, {
+        ...PERSON,
+        region: { x: 10, y: 20, width: 4, height: 4 },
+      }),
+    ).toEqual([
+      {
+        bounds: { x: 12, y: 20, width: 2, height: 2 },
+        data: Uint8Array.of(255, 255, 255, 255),
+      },
+    ]);
+  });
+
+  it('leaves out an instance the model is not sure enough of, and one with no pixel inside', () => {
+    const outputs = outputsOf(
+      [
+        { logits: { 1: -3 }, mask: [5, 5, 5, 5] },
+        { logits: { 1: 3 }, mask: [-1, -1, -1, -1] },
+      ],
+      SHAPE,
+    );
+    expect(
+      findInstances(outputs, {
+        ...PERSON,
+        region: { x: 0, y: 0, width: 2, height: 2 },
+      }),
+    ).toEqual([]);
   });
 
   it('stretches the mask bilinearly onto the region', () => {
-    const into = blank(4, 2);
     // The left column inside, the right outside: across 4 pixels the logits run 1, 0.5, -0.5, -1.
     const outputs = outputsOf(
       [{ logits: { 1: 3 }, mask: [1, -1, 1, -1] }],
       SHAPE,
     );
-    paintInstances(into, outputs, {
-      ...PERSON,
-      region: { x: 0, y: 0, width: 4, height: 2 },
-    });
-    expect(Array.from(into.data)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
+    expect(
+      marked(4, 2, [{ outputs, region: { x: 0, y: 0, width: 4, height: 2 } }]),
+    ).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
   });
 
-  it('adds instances up and keeps what was marked before', () => {
-    const into = { width: 2, height: 2, data: Uint8Array.from([0, 0, 0, 255]) };
+  it('keeps every instance of a pass apart, in query order', () => {
     const outputs = outputsOf(
       [
         { logits: { 1: 3 }, mask: [1, -1, -1, -1] },
@@ -148,14 +187,18 @@ describe('paintInstances', () => {
       ],
       SHAPE,
     );
-    paintInstances(into, outputs, {
-      ...PERSON,
-      region: { x: 0, y: 0, width: 2, height: 2 },
-    });
-    expect(Array.from(into.data)).toEqual([255, 255, 0, 255]);
+    expect(
+      findInstances(outputs, {
+        ...PERSON,
+        region: { x: 0, y: 0, width: 2, height: 2 },
+      }).map((instance) => instance.bounds),
+    ).toEqual([
+      { x: 0, y: 0, width: 1, height: 1 },
+      { x: 1, y: 0, width: 1, height: 1 },
+    ]);
   });
 
-  describe('merging the passes', () => {
+  describe('over several passes', () => {
     const query = fc.record({
       logits: fc.record({ 1: fc.double({ min: -4, max: 4, noNaN: true }) }),
       mask: fc.array(fc.double({ min: -2, max: 2, noNaN: true }), {
@@ -172,43 +215,236 @@ describe('paintInstances', () => {
         height: fc.integer({ min: 1, max: 6 }),
       }),
     });
-    const painted = (passes: readonly { queries: Query[]; region: Rect }[]) => {
-      const into = blank(12, 12);
-      for (const { queries, region } of passes)
-        paintInstances(into, outputsOf(queries, { slots: 2, maskSide: 3 }), {
-          ...PERSON,
-          region,
-        });
-      return Array.from(into.data);
-    };
+    const passOf = ({
+      queries,
+      region,
+    }: {
+      queries: Query[];
+      region: Rect;
+    }) => ({
+      outputs: outputsOf(queries, { slots: 2, maskSide: 3 }),
+      region,
+    });
 
     it('of one instance is that instance, cut out at its region', () => {
       fc.assert(
         fc.property(query, pass, (one, { region }) => {
-          const whole = painted([{ queries: [one], region }]);
-          const alone = blank(region.width, region.height);
-          paintInstances(alone, outputsOf([one], { slots: 2, maskSide: 3 }), {
-            ...PERSON,
-            region: { x: 0, y: 0, width: region.width, height: region.height },
-          });
+          const whole = marked(12, 12, [passOf({ queries: [one], region })]);
+          const alone = marked(region.width, region.height, [
+            passOf({
+              queries: [one],
+              region: { ...region, x: 0, y: 0 },
+            }),
+          ]);
           whole.forEach((value, at) => {
             const x = (at % 12) - region.x;
             const y = Math.floor(at / 12) - region.y;
             const inside =
               x >= 0 && y >= 0 && x < region.width && y < region.height;
-            expect(value).toBe(inside ? alone.data[y * region.width + x] : 0);
+            expect(value).toBe(inside ? alone[y * region.width + x] : 0);
           });
         }),
       );
     });
 
-    it('is the same in any order, and painting a pass again changes nothing', () => {
+    it('adds up the same in any order, and merging keeps every pixel any pass marked', () => {
       fc.assert(
         fc.property(pass, pass, (first, second) => {
-          expect(painted([first, second])).toEqual(painted([second, first]));
-          expect(painted([first, first])).toEqual(painted([first]));
+          const passes = [passOf(first), passOf(second)];
+          expect(marked(12, 12, passes)).toEqual(
+            marked(12, 12, [...passes].reverse()),
+          );
+          const merged = passes
+            .flatMap(({ outputs, region }) =>
+              findInstances(outputs, { ...PERSON, region }),
+            )
+            .reduce<InstanceMask[]>(addInstance, []);
+          expect(
+            Array.from(
+              includedMask({ width: 12, height: 12, instances: merged }, [])
+                .data,
+            ),
+          ).toEqual(marked(12, 12, passes));
         }),
       );
     });
+  });
+});
+
+describe('addInstance', () => {
+  it('adds an instance that meets no kept one as a new one, last', () => {
+    const left = block({ x: 0, y: 0, width: 2, height: 2 });
+    const right = block({ x: 4, y: 0, width: 2, height: 2 });
+    expect(addInstance([left], right)).toEqual([left, right]);
+  });
+
+  it('merges a partial view of a kept instance into it: their union, in place of the kept one', () => {
+    const whole = block({ x: 0, y: 0, width: 4, height: 6 });
+    const cut = block({ x: 2, y: 3, width: 4, height: 3 });
+    const [merged] = addInstance([whole], cut);
+    expect(merged.bounds).toEqual({ x: 0, y: 0, width: 6, height: 6 });
+    // Rows 0–2: the kept instance's four columns; rows 3–5: all six.
+    expect(Array.from(merged.data)).toEqual([
+      ...[255, 255, 255, 255, 0, 0],
+      ...[255, 255, 255, 255, 0, 0],
+      ...[255, 255, 255, 255, 0, 0],
+      ...[255, 255, 255, 255, 255, 255],
+      ...[255, 255, 255, 255, 255, 255],
+      ...[255, 255, 255, 255, 255, 255],
+    ]);
+  });
+
+  it('merges an instance seen lower down into the one kept above it, their bounds united', () => {
+    const upper = block({ x: 3, y: 2, width: 2, height: 4 });
+    const lower = block({ x: 3, y: 4, width: 2, height: 4 });
+    const [merged] = addInstance([upper], lower);
+    expect(merged.bounds).toEqual({ x: 3, y: 2, width: 2, height: 6 });
+    expect(Array.from(merged.data)).toEqual(new Array(12).fill(255));
+  });
+
+  it('weighs the share against the pixels on the smaller instance, not its bounds', () => {
+    // An L in a 3 × 3 box, five pixels on; the found one shares four of them, under half its box but over half its pixels.
+    const bounds = { x: 0, y: 0, width: 3, height: 3 };
+    const kept = {
+      bounds,
+      data: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 255),
+    };
+    const found = {
+      bounds,
+      data: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 0),
+    };
+    expect(addInstance([kept], found)).toHaveLength(1);
+  });
+
+  it(`merges at exactly ${SAME_INSTANCE_SHARE} of the smaller instance shared, not below`, () => {
+    expect(SAME_INSTANCE_SHARE).toBe(0.5);
+    const kept = block({ x: 0, y: 0, width: 10, height: 1 });
+    // Four pixels long, two or one of them on the kept instance.
+    const half = block({ x: 8, y: 0, width: 4, height: 1 });
+    const less = block({ x: 9, y: 0, width: 4, height: 1 });
+    expect(addInstance([kept], half)).toHaveLength(1);
+    expect(addInstance([kept], less)).toHaveLength(2);
+  });
+
+  it('measures the share by pixels on both, not by the bounds they share', () => {
+    // Two diagonals in the same 2 × 2 box: the boxes are one, the pixels never meet.
+    const falling = {
+      bounds: { x: 0, y: 0, width: 2, height: 2 },
+      data: Uint8Array.of(255, 0, 0, 255),
+    };
+    const rising = {
+      bounds: { x: 0, y: 0, width: 2, height: 2 },
+      data: Uint8Array.of(0, 255, 255, 0),
+    };
+    expect(addInstance([falling], rising)).toEqual([falling, rising]);
+  });
+
+  it('never takes an empty instance for any other', () => {
+    const kept = block({ x: 0, y: 0, width: 2, height: 2 });
+    const empty = {
+      bounds: { x: 0, y: 0, width: 2, height: 2 },
+      data: new Uint8Array(4),
+    };
+    expect(addInstance([kept], empty)).toHaveLength(2);
+  });
+
+  it('joins two kept instances that one found instance bridges', () => {
+    const left = block({ x: 0, y: 0, width: 2, height: 2 });
+    const middle = block({ x: 10, y: 0, width: 2, height: 2 });
+    const right = block({ x: 4, y: 0, width: 2, height: 2 });
+    const bridge = block({ x: 0, y: 0, width: 6, height: 2 });
+    const kept = addInstance(addInstance([left], middle), right);
+    const merged = addInstance(kept, bridge);
+    expect(merged.map((instance) => instance.bounds)).toEqual([
+      { x: 10, y: 0, width: 2, height: 2 },
+      { x: 0, y: 0, width: 6, height: 2 },
+    ]);
+  });
+});
+
+describe('readingOrder', () => {
+  it('goes in lines from the top, each from the left', () => {
+    const tallRight = block({ x: 20, y: 0, width: 4, height: 20 });
+    // Its top lies above the tall one's middle: the same line, and further left.
+    const shortLeft = block({ x: 2, y: 8, width: 4, height: 12 });
+    // Below that middle: the next line.
+    const below = block({ x: 0, y: 11, width: 4, height: 6 });
+    const lower = block({ x: 30, y: 40, width: 2, height: 2 });
+    const lowerLeft = block({ x: 10, y: 41, width: 2, height: 2 });
+    expect(
+      readingOrder([lower, below, tallRight, lowerLeft, shortLeft]),
+    ).toEqual([shortLeft, tallRight, below, lowerLeft, lower]);
+  });
+
+  it('takes a top exactly at the middle into the line', () => {
+    const first = block({ x: 5, y: 0, width: 2, height: 10 });
+    const atMiddle = block({ x: 0, y: 5, width: 2, height: 2 });
+    expect(readingOrder([first, atMiddle])).toEqual([atMiddle, first]);
+  });
+
+  it('is empty for nobody, and leaves the list it was given as it was', () => {
+    expect(readingOrder([])).toEqual([]);
+    const given = [
+      block({ x: 5, y: 5, width: 1, height: 1 }),
+      block({ x: 0, y: 0, width: 1, height: 1 }),
+    ];
+    const before = [...given];
+    readingOrder(given);
+    expect(given).toEqual(before);
+  });
+});
+
+describe('unionMask and includedMask', () => {
+  const found: FoundInstances = {
+    width: 4,
+    height: 2,
+    instances: [
+      {
+        bounds: { x: 0, y: 0, width: 2, height: 1 },
+        data: Uint8Array.of(255, 100),
+      },
+      {
+        bounds: { x: 1, y: 0, width: 2, height: 2 },
+        data: Uint8Array.of(200, 255, 0, 255),
+      },
+    ],
+  };
+
+  it('adds the instances up at their places, the larger value where two overlap', () => {
+    const mask = unionMask(found);
+    expect([mask.width, mask.height]).toEqual([4, 2]);
+    expect(Array.from(mask.data)).toEqual([255, 200, 255, 0, 0, 0, 255, 0]);
+    expect(includedMask(found, [])).toEqual(mask);
+  });
+
+  it('leaves out the instances at the indices asked for', () => {
+    expect(Array.from(includedMask(found, [1]).data)).toEqual([
+      255, 100, 0, 0, 0, 0, 0, 0,
+    ]);
+    expect(Array.from(includedMask(found, [0, 1]).data)).toEqual(
+      new Array(8).fill(0),
+    );
+  });
+});
+
+describe('isOnInstance', () => {
+  // Two rows of three at (2, 1); the middle of the top row is off it.
+  const instance: InstanceMask = {
+    bounds: { x: 2, y: 1, width: 3, height: 2 },
+    data: Uint8Array.of(255, 0, 255, 255, 255, 255),
+  };
+
+  it('is true on the instance’s own pixels and false on a pixel of its bounds off it', () => {
+    expect(isOnInstance(instance, { x: 2, y: 1 })).toBe(true);
+    expect(isOnInstance(instance, { x: 4, y: 1 })).toBe(true);
+    expect(isOnInstance(instance, { x: 3, y: 2 })).toBe(true);
+    expect(isOnInstance(instance, { x: 3, y: 1 })).toBe(false);
+  });
+
+  it('is false beside the bounds, even where a row of the instance carries on into the next', () => {
+    expect(isOnInstance(instance, { x: 1, y: 2 })).toBe(false);
+    expect(isOnInstance(instance, { x: 5, y: 1 })).toBe(false);
+    expect(isOnInstance(instance, { x: 2, y: 0 })).toBe(false);
+    expect(isOnInstance(instance, { x: 2, y: 3 })).toBe(false);
   });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { NO_EDIT } from '../effects/peopleEdit';
+
 import {
+  foundIn,
   pixelOf,
   rectMask,
   solidImage,
@@ -32,7 +35,7 @@ function setup(mask: GrayImage) {
       },
       segmentPeople: async (image) => {
         segmented.push(image);
-        return mask;
+        return foundIn(mask);
       },
       decodeAt: async () => small,
       segmentMovers: async () => [],
@@ -66,6 +69,7 @@ describe('createSingleService, an output larger than detection', () => {
       width: 180,
       height: 120,
       found: true,
+      people: foundIn(rectMask(60, 40, SMALL_PERSON)),
     });
   });
 
@@ -77,6 +81,7 @@ describe('createSingleService, an output larger than detection', () => {
       strength: 0,
       angle: 0,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     const effect = await service({ type: 'single-render', id: 2, params });
     const original = await service({ type: 'single-render-original', id: 3 });

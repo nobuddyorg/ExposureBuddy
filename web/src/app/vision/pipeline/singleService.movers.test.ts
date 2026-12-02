@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { rectMask, solidImage } from '../effects/effects.test-support';
+import { foundIn, rectMask, solidImage } from '../effects/effects.test-support';
 import type { DetectionDetail } from '../effects/tiles';
 import type { GrayImage, Homography, RgbaImage } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
@@ -55,7 +55,7 @@ function setup(decoded: RgbaImage, found: GrayImage[]) {
       return decoded;
     },
     segmentPeople: async () =>
-      rectMask(1, 1, { x: 0, y: 0, width: 1, height: 1 }),
+      foundIn(rectMask(1, 1, { x: 0, y: 0, width: 1, height: 1 })),
     segmentMovers: async (images, { assetBase, detail, onFrame }) => {
       seen.push({
         longEdge: 0,
@@ -125,7 +125,7 @@ describe('createSingleService, movers', () => {
     const steps: SingleSteps = {
       decode: async (file) => imageOf(file),
       decodeAt: async (file) => imageOf(file),
-      segmentPeople: async () => point,
+      segmentPeople: async () => foundIn(point),
       segmentMovers: async (images) => images.map(() => point),
     };
     const { response } = await createSingleService(steps, () => {})(
@@ -223,7 +223,7 @@ describe('createSingleService, movers', () => {
         const steps: SingleSteps = {
           decode: async (file) => imageOf(file),
           decodeAt: async (file) => imageOf(file),
-          segmentPeople: async () => still[0],
+          segmentPeople: async () => foundIn(still[0]),
           segmentMovers: async () => still,
         };
         const { response } = await createSingleService(steps, () => {})(
@@ -339,7 +339,7 @@ describe('createSingleService, movers', () => {
       const steps: SingleSteps = {
         decode: async (file) => imageOf(file),
         decodeAt: async (file) => imageOf(file),
-        segmentPeople: async () => big,
+        segmentPeople: async () => foundIn(big),
         segmentMovers: async (images) => images.map(() => big),
       };
       const { response } = await createSingleService(steps, () => {})(

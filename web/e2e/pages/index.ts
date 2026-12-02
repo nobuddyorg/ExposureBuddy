@@ -4,6 +4,7 @@ import { initHeader } from './header';
 import { initHelp } from './help';
 import { initNotFound } from './not-found';
 import { initPaint } from './paint';
+import { initPeople } from './people';
 import { initPicker } from './picker';
 import { initPipelineError } from './pipeline-error';
 import { initPrivacy } from './privacy';
@@ -25,6 +26,9 @@ export function createPageTree(page: Page) {
     },
     get paint() {
       return initPaint(page);
+    },
+    get people() {
+      return initPeople(page);
     },
     get picker() {
       return initPicker(page);

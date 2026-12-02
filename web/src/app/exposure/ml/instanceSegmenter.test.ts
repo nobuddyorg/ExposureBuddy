@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SegmentationOutputs } from '../../vision/effects/instances';
+import {
+  unionMask,
+  type SegmentationOutputs,
+} from '../../vision/effects/instances';
 import { DETECTION_UNSUPPORTED_MESSAGE } from '../../vision/pipeline/singleProtocol';
 import type { RgbaImage } from '../../vision/types';
 import {
@@ -60,17 +63,19 @@ describe('segmentPeople', () => {
     const progress: string[] = [];
     const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
 
-    const mask = await segmentPeople(image(8, 4), {
+    const found = await segmentPeople(image(8, 4), {
       assetBase: ASSETS,
       detail: 'fast',
       onProgress: (stage, done, total) =>
         progress.push(`${stage} ${done}/${total}`),
     });
+    const mask = unionMask(found);
 
     expect(opened).toEqual([ASSETS]);
     expect(inputs).toHaveLength(1);
     expect(inputs[0]).toHaveLength(3 * RESOLUTION * RESOLUTION);
-    expect([mask.width, mask.height]).toEqual([8, 4]);
+    expect([found.width, found.height]).toEqual([8, 4]);
+    expect(found.instances).toHaveLength(1);
     expect(mask.data.every((value) => value === 255)).toBe(true);
     expect(progress).toEqual([
       'model 5/10',
@@ -89,17 +94,40 @@ describe('segmentPeople', () => {
     const progress: string[] = [];
     const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
 
-    const mask = await segmentPeople(image(8, 4), {
+    const found = await segmentPeople(image(8, 4), {
       assetBase: ASSETS,
       detail: 'thorough',
       onProgress: (stage, done, total) =>
         stage === 'detect' && progress.push(`${done}/${total}`),
     });
+    const mask = unionMask(found);
 
     expect(inputs).toHaveLength(4);
     expect(progress).toEqual(['0/4', '1/4', '2/4', '3/4', '4/4']);
     const row = Array.from(mask.data.subarray(0, 8));
     expect(row).toEqual([0, 0, 0, 0, 255, 255, 255, 255]);
+  });
+
+  it('keeps one instance per person: one seen whole and again in an overlapping tile merges, others stay apart, in reading order', async () => {
+    // 8 × 4 at a resolution of 4: the whole photo, then tiles at x = 0, 2 and 4. The whole photo sees one person on the
+    // right; the last tile sees the same one, and the first tile someone else on the left.
+    const rightHalf = {
+      ...oneInstance(1),
+      masks: Float32Array.of(-1, 1, -1, 1),
+    };
+    const { open } = fakeModel(
+      (pass) => [rightHalf, oneInstance(1), NOBODY, oneInstance(1)][pass],
+    );
+    const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
+    const found = await segmentPeople(image(8, 4), {
+      assetBase: ASSETS,
+      detail: 'thorough',
+      onProgress: () => {},
+    });
+    expect(found.instances.map((instance) => instance.bounds)).toEqual([
+      { x: 0, y: 0, width: 4, height: 4 },
+      { x: 4, y: 0, width: 4, height: 4 },
+    ]);
   });
 
   it("hands the model the photo's own region, normalised", async () => {
@@ -122,12 +150,12 @@ describe('segmentPeople', () => {
     for (const [answer, found] of cases) {
       const { open } = fakeModel(() => answer);
       const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
-      const mask = await segmentPeople(image(2, 2), {
+      const people = await segmentPeople(image(2, 2), {
         assetBase: ASSETS,
         detail: 'fast',
         onProgress: () => {},
       });
-      expect(mask.data[0]).toBe(found ? 255 : 0);
+      expect(people.instances).toHaveLength(found ? 1 : 0);
     }
   });
 

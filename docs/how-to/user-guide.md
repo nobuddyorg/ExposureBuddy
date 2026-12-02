@@ -72,6 +72,16 @@ sharp.
   down); a smear trails behind the movement. The outline slider widens the
   cut-out around the people: use it when the detection left out an edge or
   a hand; the picture behind them is filled in again each time.
+- **If the detection got someone wrong**, open **Who the effect covers**
+  under the sliders. **Show who was found** outlines and numbers every person
+  it marked on the picture; tap one, a statue for instance, to leave them as
+  photographed, and tap again to bring them back. The same people are listed
+  as buttons ("Person 3, included"), in reading order, which a keyboard
+  reaches with Tab and toggles with Space. For what it missed or took only in
+  part, **Paint on the picture** with **Add to the effect**, or paint
+  **Keep as photographed** over what it took wrongly; **Undo** takes strokes
+  back. The picture is drawn again each time; the detection does not run
+  again.
 - **Compare** and the full-screen view work as for a burst: hold the picture
   or press the compare button to see the original, tap it to zoom in.
 - **If nobody is found** you get a message that says so, never the photo

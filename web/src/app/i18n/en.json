@@ -253,6 +253,14 @@
     "grow_help": "Widens the cut-out around the people, for edges the detection left out; the picture behind them is filled in again",
     "angle": "Direction",
     "angle_help": "Direction of the blur or smear in degrees: 0 is to the right, 90 is down",
+    "people_title": "Who the effect covers",
+    "people_help": "The detection can miss someone or take a statue for a person. Show what it found: tap a marked person, or press their button below, to leave them out or bring them back, and paint over what it missed or took wrongly.",
+    "people_toggle": "Show who was found",
+    "people_caption": "Tap a marked person to leave them out or bring them back; switch the view off to open the picture full screen",
+    "person_included": "Person {number}, included",
+    "person_excluded": "Person {number}, left out",
+    "brush_in": "Add to the effect",
+    "brush_out": "Keep as photographed",
     "alt": "Photo with the people turned into ghosts"
   }
 }

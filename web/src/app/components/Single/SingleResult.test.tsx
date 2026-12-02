@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SingleResult as Result } from '../../exposure/runSingle';
 import { I18nProvider } from '../../i18n/I18nProvider';
-import { DEFAULT_EFFECT_PARAMS } from '../../vision/effects/effectParams';
+import { DEFAULT_SINGLE_PARAMS } from '../../vision/effects/effectParams';
+import type { FoundInstances } from '../../vision/effects/instances';
+import {
+  NO_EDIT,
+  PAINTED_OUT,
+  UNPAINTED,
+} from '../../vision/effects/peopleEdit';
 import {
   installCanvasStubs,
   rgbaImage,
@@ -21,9 +27,28 @@ beforeEach(() => {
   stubs = installCanvasStubs();
 });
 
-afterEach(() => stubs.restore());
+afterEach(() => {
+  stubs.restore();
+  vi.restoreAllMocks();
+});
 
 const OPENING = rgbaImage(4, 3, 50);
+
+// Found at twice the picture's size: a person on the left, a statue on the right.
+const PEOPLE: FoundInstances = {
+  width: 8,
+  height: 6,
+  instances: [
+    {
+      bounds: { x: 1, y: 1, width: 2, height: 4 },
+      data: new Uint8Array(8).fill(255),
+    },
+    {
+      bounds: { x: 6, y: 0, width: 1, height: 3 },
+      data: new Uint8Array(3).fill(255),
+    },
+  ],
+};
 
 function renderSingle(overrides: Partial<Result> = {}) {
   const renderEffect = vi.fn<Result['render']>(async () =>
@@ -35,7 +60,8 @@ function renderSingle(overrides: Partial<Result> = {}) {
   const result: Result = {
     width: 4,
     height: 3,
-    opening: { params: DEFAULT_EFFECT_PARAMS, image: OPENING },
+    people: PEOPLE,
+    opening: { params: DEFAULT_SINGLE_PARAMS, image: OPENING },
     render: renderEffect,
     renderReference: renderOriginal,
     dispose: vi.fn(),
@@ -82,7 +108,7 @@ describe('SingleResult', () => {
     fireEvent.change(slider, { target: { value: '80' } });
     await waitFor(() =>
       expect(renderEffect).toHaveBeenLastCalledWith({
-        ...DEFAULT_EFFECT_PARAMS,
+        ...DEFAULT_SINGLE_PARAMS,
         strength: 0.8,
       }),
     );
@@ -95,7 +121,7 @@ describe('SingleResult', () => {
     fireEvent.change(slider, { target: { value: '40' } });
     await waitFor(() =>
       expect(renderEffect).toHaveBeenLastCalledWith({
-        ...DEFAULT_EFFECT_PARAMS,
+        ...DEFAULT_SINGLE_PARAMS,
         grow: 0.4,
       }),
     );
@@ -109,7 +135,7 @@ describe('SingleResult', () => {
     });
     await waitFor(() =>
       expect(renderEffect).toHaveBeenLastCalledWith({
-        ...DEFAULT_EFFECT_PARAMS,
+        ...DEFAULT_SINGLE_PARAMS,
         angle: 90,
       }),
     );
@@ -124,7 +150,7 @@ describe('SingleResult', () => {
     expect(screen.queryByTestId('angle-slider')).toBeNull();
     await waitFor(() =>
       expect(renderEffect).toHaveBeenLastCalledWith({
-        ...DEFAULT_EFFECT_PARAMS,
+        ...DEFAULT_SINGLE_PARAMS,
         effect: 'smoke',
         angle: 90,
       }),
@@ -292,5 +318,158 @@ describe('SingleResult', () => {
         'Something went wrong',
       ),
     );
+  });
+
+  describe('correcting who the effect covers', () => {
+    // The picture shows 80 × 60 on screen: ten screen pixels a detection pixel, the brush's grid a cell per 40.
+    const BOX = {
+      left: 0,
+      top: 0,
+      right: 80,
+      bottom: 60,
+      width: 80,
+      height: 60,
+    };
+
+    beforeEach(() => {
+      HTMLElement.prototype.setPointerCapture = vi.fn();
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+        BOX as DOMRect,
+      );
+    });
+
+    const persons = () => screen.queryAllByTestId('person-toggle');
+    const lastPeople = (
+      renderEffect: ReturnType<typeof renderSingle>['renderEffect'],
+    ) => renderEffect.mock.lastCall?.[0].people;
+
+    it('shows nothing of the detection until asked, then outlines it over the picture and lists everyone in reading order', async () => {
+      renderSingle();
+      expect(screen.queryByTestId('people-surface')).toBeNull();
+      expect(persons()).toHaveLength(0);
+      const toggle = screen.getByTestId('people-toggle');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(toggle).toHaveAccessibleName('Show who was found');
+      await userEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('people-surface')).toHaveAttribute(
+        'width',
+        '8',
+      );
+      expect(persons().map((person) => person.textContent)).toEqual([
+        'Person 1, included',
+        'Person 2, included',
+      ]);
+      const drawn = stubs.context.putImageData.mock.calls
+        .map(([image]) => image as ImageData)
+        .filter((image) => image.width === PEOPLE.width);
+      expect(drawn).toHaveLength(1);
+      expect(screen.getByText(/Tap a marked person/)).toBeInTheDocument();
+      await userEvent.click(toggle);
+      expect(screen.queryByTestId('people-surface')).toBeNull();
+    });
+
+    it('leaves a person out with Space on their button and brings them back with a second, rendering each time', async () => {
+      const { renderEffect } = renderSingle();
+      await userEvent.click(screen.getByTestId('people-toggle'));
+      persons()[1].focus();
+      await userEvent.keyboard(' ');
+      await waitFor(() =>
+        expect(lastPeople(renderEffect)).toEqual({ ...NO_EDIT, excluded: [1] }),
+      );
+      expect(persons()[1]).toHaveAccessibleName('Person 2, left out');
+      expect(persons()[1]).toHaveFocus();
+      await userEvent.keyboard(' ');
+      await waitFor(() =>
+        expect(lastPeople(renderEffect)).toEqual({ ...NO_EDIT, excluded: [] }),
+      );
+      expect(persons()[1]).toHaveAccessibleName('Person 2, included');
+    });
+
+    it('toggles the person under a tap on the picture, and nothing beside everyone', async () => {
+      const { renderEffect } = renderSingle();
+      await userEvent.click(screen.getByTestId('people-toggle'));
+      const surface = screen.getByTestId('people-surface');
+      // (25, 35) on screen is detection pixel (2, 3): the person.
+      fireEvent.pointerUp(surface, {
+        isPrimary: true,
+        clientX: 25,
+        clientY: 35,
+      });
+      await waitFor(() =>
+        expect(lastPeople(renderEffect)).toEqual({ ...NO_EDIT, excluded: [0] }),
+      );
+      expect(persons()[0]).toHaveAccessibleName('Person 1, left out');
+      const calls = renderEffect.mock.calls.length;
+      fireEvent.pointerUp(surface, {
+        isPrimary: true,
+        clientX: 45,
+        clientY: 55,
+      });
+      fireEvent.pointerUp(surface, {
+        isPrimary: false,
+        clientX: 65,
+        clientY: 5,
+      });
+      fireEvent.contextMenu(surface);
+      expect(renderEffect).toHaveBeenCalledTimes(calls);
+    });
+
+    it('paints what the model got wrong with the shared brush, on a grid of the detection, and undoes it', async () => {
+      const { renderEffect } = renderSingle();
+      await userEvent.click(screen.getByTestId('paint-toggle'));
+      expect(screen.getByTestId('brush-keep')).toHaveAccessibleName(
+        'Add to the effect',
+      );
+      expect(screen.getByTestId('brush-empty')).toHaveAccessibleName(
+        'Keep as photographed',
+      );
+      const surface = screen.getByTestId('paint-surface');
+      // An 8 × 6 detection is a 2 × 2 grid; a dab on the centre of the top left cell.
+      fireEvent.pointerDown(surface, {
+        pointerId: 1,
+        isPrimary: true,
+        clientX: 20,
+        clientY: 15,
+      });
+      fireEvent.pointerUp(surface, {
+        pointerId: 1,
+        isPrimary: true,
+        clientX: 20,
+        clientY: 15,
+      });
+      await waitFor(() =>
+        expect(lastPeople(renderEffect)?.painted.width).toBe(2),
+      );
+      const painted = lastPeople(renderEffect)?.painted;
+      expect(painted?.height).toBe(2);
+      expect(painted?.data[0]).toBe(PAINTED_OUT);
+      expect(painted?.data[3]).toBe(UNPAINTED);
+      expect(screen.getByText(/Paint over the picture/)).toBeInTheDocument();
+      await userEvent.click(screen.getByTestId('paint-undo'));
+      await waitFor(() => expect(lastPeople(renderEffect)).toEqual(NO_EDIT));
+    });
+
+    it('still lists everyone where the browser gives the overlay no canvas to draw on', async () => {
+      renderSingle();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+      await userEvent.click(screen.getByTestId('people-toggle'));
+      expect(screen.getByTestId('people-surface')).toBeInTheDocument();
+      expect(persons()).toHaveLength(2);
+    });
+
+    it('hides the detection and the brush while comparing, and takes no correction then', async () => {
+      renderSingle();
+      await userEvent.click(screen.getByTestId('people-toggle'));
+      await userEvent.click(screen.getByTestId('paint-toggle'));
+      await userEvent.click(screen.getByTestId('compare-toggle'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('people-surface')).toBeNull(),
+      );
+      expect(screen.queryByTestId('paint-surface')).toBeNull();
+      expect(screen.getByTestId('people-toggle')).toBeDisabled();
+      expect(persons()[0]).toBeDisabled();
+      expect(screen.getByTestId('paint-toggle')).toBeDisabled();
+    });
   });
 });

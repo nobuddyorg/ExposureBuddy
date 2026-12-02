@@ -39,7 +39,9 @@ web/src/app/
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
     effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
-                   (instances, over shared bilinear taps), person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
+                   (instances: one per instance, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
+                   the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
+                   displacement, render
     pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
@@ -380,16 +382,19 @@ never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebG
 it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
 for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person is marked where its
-mask logit, stretched bilinearly onto its region, is positive, and the passes add up as a union
-(`effects/instances.ts`);
-reject a mask under 0.2 % of the photo; decode the photo again at the output
+mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds; an
+instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
+person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
+reject the photo when their union is under 0.2 % of it; decode the photo again at the output
 long edge, unless the two are the same, stretch the mask onto it bilinearly,
 lift the people into a layer and fill the plate behind them),
-`single-render` (one effect with strength, direction and outline width; a new
-outline width rebuilds the scene from the grown mask) and
-`single-render-original` (the photo, for compare). The photo, its mask and the
+`single-render` (one effect with strength, direction and outline width, and the
+corrections below; a new outline width rebuilds the scene from the grown mask) and
+`single-render-original` (the photo, for compare). The photo, the instances found, the
+corrections the mask was built from, that mask and the
 scenes it was rendered from are a `Stage` (`vision/pipeline/singleStage.ts`),
-which keeps the scene of the last outline width asked for. Progress goes out as
+which keeps the scene of the last outline width asked for. `single-prepared` answers
+with a copy of the instances (`people`), which the result screen draws and toggles. Progress goes out as
 `single-progress` with the stage (`decode`, `model`, `detect`, `prepare`);
 during `model`, `done` and `total` are bytes of the model and the runtime,
 during `detect` the sections of the photo (the whole photo and its tiles) the
@@ -398,10 +403,10 @@ model has seen. The mask found so far is not shown while the search runs.
 default params, and resolves with it (`SingleResult.opening`), so the result
 screen opens on a drawn picture.
 Unless the output is small, `runSinglePhoto` then starts a second worker from the
-same script for the previews: `single-downscale` has the first hand out copies of
-the photo and its mask area-averaged to the preview's long edge (the window's
+same script for the previews: `single-downscale` has the first hand out a copy of
+the photo area-averaged to the preview's long edge (the window's
 shorter side, between 480 and 960 px, `vision/pipeline/preview.ts`), and
-`single-adopt` makes them the second worker's stage, which keeps the scenes of
+`single-adopt` makes it and a copy of the instances the second worker's stage, which keeps the scenes of
 three outline widths. While a slider moves, every change renders in the preview
 worker at once; once the settings rest for 250 ms the first worker renders the
 full size. The two never wait for each other, and each renders one request at a
@@ -425,6 +430,46 @@ the preview, the first picture of a change follows in 0.2 to 0.6 s at either siz
 one thread, in headless Chromium on four shared cores, contended; a 640 × 480 photo searched `thorough` (5 passes) took about
 18 s in the e2e suite, the 83 MB download from the local server and the session included. A phone has not been measured.
 
+### Correcting who the effect covers
+
+The model can miss someone or take a statue for a person, so the single-photo
+result lets the user correct it (`components/Single/PeoplePanel.tsx`). **Show who
+was found** lays `DetectionLayer` over the picture: every instance outlined
+(`components/Single/peopleOverlay.ts`, an outline 1/320 of the long edge wide, at
+least a pixel) and numbered, in the accent while the effect covers it, in grey
+once left out. A tap on an instance (`instancesAt`, by its own pixels, not its
+bounds) leaves it out of the effect, a second brings it back; the same instances
+are buttons in the card, in reading order, named "Person 3, included" or "Person 3,
+left out", which Space or Enter toggles. The ghost brush of the burst
+(`components/Result/Paint/`: `usePaint`, `PaintSurface`, `BrushControls`) paints
+what the model missed in (**Add to the effect**, the keep value 255) or what it took
+wrongly out (**Keep as photographed**, the empty value 0), on a grid of one cell
+per 4 × 4 pixels of the detection size; a cell nobody painted holds 128 and leaves
+the pixel to the model. Undo goes back over the strokes, as for a burst.
+
+The corrections are a `PeopleEdit` (`vision/effects/peopleEdit.ts`): the indices
+left out and the painted grid. They are part of the render params
+(`SingleParams.people`), so they travel with every `single-render`, as the ghost
+mask does, and never pair with the look of another change. A worker whose stage
+was built for another edit (`sameEdit`) rebuilds its mask: the instances left in,
+added up at the detection size, the painted cells stretched over them by their
+nearest cell (`editedMask`), then stretched bilinearly onto its own size, as the
+first mask was; every scene it kept is dropped and the one asked for is built.
+The model never runs again. With everyone left out or painted out, the render is
+the photo as it is.
+
+Memory: each instance is kept at the detection size, one byte per pixel of its
+bounding box, never at the output size; a person 100 × 250 px in a 1600 × 901 photo
+is 25 kB, and ten such are 250 kB. The prepared worker, the preview worker and the
+screen each hold one copy. The painted grid is a sixteenth of a byte per detection
+pixel, 90 kB at 1600 × 901 (400 × 226 cells); one copy goes with every render, and
+the screen keeps up to 20 for Undo, 1.8 MB. A new edit costs the worker two
+transient bytes per detection pixel (the union and the stretched grid, 2.9 MB at
+1600 × 901) before the mask at its own size replaces the old one, which the
+80 bytes per output pixel already count. While shown, the overlay is a canvas of
+the detection size: 4 bytes per detection pixel for its pixels and as much for
+its backing store, 11.5 MB at 1600 × 901.
+
 ## The screen
 
 The app is one route: the states of one page, driven by `useExposure` for a burst and `useSinglePhoto` for one photo. A
@@ -433,15 +478,16 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                       | Test ids                                                                                                                                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Picking photos | `PhotoPicker`                                                                   | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
-| Combining      | `Progress`                                                                      | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
-| Result         | `Result`                                                                        | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                       |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                    | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`       | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
-| Failed         | `PipelineError`                                                                 | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice` |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                       |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `change-settings`, `new-photos`                                     |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                       |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                        |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                             |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                        |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

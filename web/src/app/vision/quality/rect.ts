@@ -1,4 +1,4 @@
-import type { Rect, Size } from '../types';
+import type { Point, Rect, Size } from '../types';
 
 /** Throws a RangeError unless `rect` is a non-empty rectangle of whole pixels inside `image`. */
 export function requireInside(image: Size, rect: Rect): void {
@@ -17,4 +17,14 @@ export function requireInside(image: Size, rect: Rect): void {
       `${width} × ${height} at (${x}, ${y}) is not inside the ${image.width} × ${image.height} image.`,
     );
   }
+}
+
+/** Whether `point` lies on `rect`: its left and top edges included, its right and bottom edges not. */
+export function containsPoint(rect: Rect, point: Point): boolean {
+  return (
+    point.x >= rect.x &&
+    point.y >= rect.y &&
+    point.x < rect.x + rect.width &&
+    point.y < rect.y + rect.height
+  );
 }

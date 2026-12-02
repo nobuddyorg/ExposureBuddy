@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  NO_EDIT,
+  toggleInstance,
+  type PeopleEdit,
+} from '../effects/peopleEdit';
+
 import { EFFECTS } from '../effects/effectParams';
 import { dilateMask } from '../effects/mask';
 import { growRadius, prepareScene, renderScene } from '../effects/render';
 import {
+  foundIn,
   rectMask,
   solidImage,
   withRect,
@@ -52,7 +59,7 @@ function setup(mask: GrayImage) {
       calls[0].detail = detail;
       onProgress('model', 5, 10);
       onProgress('detect', 0, 1);
-      return mask;
+      return foundIn(mask);
     },
     decodeAt: async () => photo,
     segmentMovers: async () => [],
@@ -111,8 +118,9 @@ describe('createSingleService', () => {
     });
   });
 
-  it('answers with the size of the photo and that someone was found', async () => {
-    const { service } = setup(rectMask(60, 40, PERSON));
+  it('answers with the size of the photo, that someone was found, and who, as a copy it keeps', async () => {
+    const mask = rectMask(60, 40, PERSON);
+    const { service } = setup(mask);
     const { response, transfer } = await service(PREPARE);
     expect(response).toEqual({
       type: 'single-prepared',
@@ -120,6 +128,7 @@ describe('createSingleService', () => {
       width: 60,
       height: 40,
       found: true,
+      people: foundIn(mask),
     });
     expect(transfer).toEqual([]);
   });
@@ -134,7 +143,13 @@ describe('createSingleService', () => {
       service({
         type: 'single-render',
         id: 2,
-        params: { effect: 'motion', strength: 0.5, angle: 0, grow: 0 },
+        params: {
+          effect: 'motion',
+          strength: 0.5,
+          angle: 0,
+          grow: 0,
+          people: NO_EDIT,
+        },
       }),
     ).rejects.toThrow('No photo with people has been prepared.');
   });
@@ -168,7 +183,7 @@ describe('createSingleService', () => {
         {
           decode: async () => small,
           segmentPeople: async () =>
-            rectMask(100, 50, { x: 0, y: 0, width, height: 1 }),
+            foundIn(rectMask(100, 50, { x: 0, y: 0, width, height: 1 })),
           decodeAt: async () => small,
           segmentMovers: async () => [],
         },
@@ -187,6 +202,7 @@ describe('createSingleService', () => {
       strength: 0.4,
       angle: 20,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     await expect(
       found.service({ type: 'single-render', id: 2, params }),
@@ -205,7 +221,7 @@ describe('createSingleService', () => {
       const { response, transfer } = await service({
         type: 'single-render',
         id: 5,
-        params: { effect, strength: 0.6, angle: 30, grow: 0 },
+        params: { effect, strength: 0.6, angle: 30, grow: 0, people: NO_EDIT },
       });
       if (response.type !== 'single-rendered') throw new Error('not rendered');
       expect(response.id).toBe(5);
@@ -224,6 +240,7 @@ describe('createSingleService', () => {
       strength: 0.7,
       angle: 20,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     const { response } = await service({
       type: 'single-render',
@@ -246,6 +263,7 @@ describe('createSingleService', () => {
       strength: 0.7,
       angle: 20,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     const render = async (grow: number) => {
       const { response } = await service({
@@ -276,6 +294,7 @@ describe('createSingleService', () => {
       strength: 0.7,
       angle: 20,
       grow: 0,
+      people: NO_EDIT,
     } as const;
     const calls = () => vi.mocked(prepareScene).mock.calls.length;
     const before = calls();
@@ -289,27 +308,31 @@ describe('createSingleService', () => {
     expect(calls() - before).toBe(1);
   });
 
-  it('keeps the scene it has when a grown mask yields none', async () => {
-    const { service } = setup(rectMask(60, 40, PERSON));
+  it('renders the photo as it is once the edit leaves everyone out, and the effect again once they are back, without the model', async () => {
+    const { service, calls } = setup(rectMask(60, 40, PERSON));
     await service(PREPARE);
     const base = {
       effect: 'smear',
       strength: 0.7,
       angle: 20,
       grow: 0,
+      people: NO_EDIT,
     } as const;
-    const render = async (grow: number) => {
+    const render = async (people: PeopleEdit) => {
       const { response } = await service({
         type: 'single-render',
         id: 2,
-        params: { ...base, grow },
+        params: { ...base, people },
       });
       if (response.type !== 'single-rendered') throw new Error('not rendered');
       return response.image.data;
     };
-    const plain = await render(0);
-    vi.mocked(prepareScene).mockReturnValueOnce(null);
-    expect(await render(1)).toEqual(plain);
+    const effect = await render(NO_EDIT);
+    const nobody = await render(toggleInstance(NO_EDIT, 0));
+    expect(nobody).toEqual(photo.data);
+    expect(nobody).not.toBe(photo.data);
+    expect(await render(NO_EDIT)).toEqual(effect);
+    expect(calls).toHaveLength(1);
   });
 
   it('renders the original untouched, as a copy that leaves the photo in place for the next render', async () => {

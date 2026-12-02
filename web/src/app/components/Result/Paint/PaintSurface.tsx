@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 import { paintStroke } from '../../../vision/image/brush';
 import { stretchMask } from '../../../vision/stack/ghostMask';
 import type { GrayImage, Point, Size } from '../../../vision/types';
-import { overlayPixels, toCell } from './brushModel';
+import { toCell } from './brushModel';
 
 export interface PaintSurfaceProps {
   /** The mask the picture shows now, drawn as a tint while no stroke is under way. */
@@ -14,6 +14,8 @@ export interface PaintSurfaceProps {
   grid: Size;
   radius: number;
   value: number;
+  /** The tint that shows a mask over the picture, one RGBA pixel per cell. */
+  tint: (mask: GrayImage) => Uint8ClampedArray;
   /** A finished stroke: the whole mask with it painted in. */
   onStroke: (mask: GrayImage) => void;
 }
@@ -24,10 +26,14 @@ interface Stroke {
   last: Point;
 }
 
-function drawMask(canvas: HTMLCanvasElement | null, mask: GrayImage): void {
+function drawMask(
+  canvas: HTMLCanvasElement | null,
+  mask: GrayImage,
+  tint: PaintSurfaceProps['tint'],
+): void {
   const context = canvas?.getContext('2d');
   if (!context) return;
-  const pixels = overlayPixels(mask) as Uint8ClampedArray<ArrayBuffer>;
+  const pixels = tint(mask) as Uint8ClampedArray<ArrayBuffer>;
   context.putImageData(new ImageData(pixels, mask.width, mask.height), 0, 0);
 }
 
@@ -40,6 +46,7 @@ export function PaintSurface({
   grid,
   radius,
   value,
+  tint,
   onStroke,
 }: PaintSurfaceProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -49,8 +56,8 @@ export function PaintSurface({
 
   // By the grid's numbers, not its object: a new render of the screen must not draw the mask over a stroke under way.
   useLayoutEffect(() => {
-    drawMask(canvasRef.current, stretchMask(mask, { width, height }));
-  }, [mask, width, height]);
+    drawMask(canvasRef.current, stretchMask(mask, { width, height }), tint);
+  }, [mask, width, height, tint]);
 
   const cellOf = (event: PointerEvent<HTMLCanvasElement>) =>
     toCell({
@@ -67,7 +74,7 @@ export function PaintSurface({
       value,
     });
     current.last = point;
-    drawMask(canvasRef.current, current.draft);
+    drawMask(canvasRef.current, current.draft, tint);
   };
 
   const begin = (event: PointerEvent<HTMLCanvasElement>) => {
