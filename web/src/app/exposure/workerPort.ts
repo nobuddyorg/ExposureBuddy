@@ -1,3 +1,4 @@
+import type { FillRequest } from '../vision/pipeline/fillProtocol';
 import type { WorkerMessage, WorkerRequest } from '../vision/pipeline/protocol';
 import type { SingleWorkerRequest } from '../vision/pipeline/singleProtocol';
 
@@ -16,6 +17,8 @@ export interface WorkerFactory {
   createStackWorker(): WorkerPort;
   /** The worker that finds the people in one photo; it carries the ML runtime, which the burst workers do not. */
   createSingleWorker(): WorkerPort;
+  /** The worker that invents what no photo showed, with the inpainting model; started only when the user asked for it. */
+  createFillWorker(): WorkerPort;
 }
 
 export interface RequestOptions {
@@ -35,7 +38,7 @@ export function isAbortError(error: unknown): boolean {
 /** Posts `message` and resolves with the response echoing its id; `*-progress` messages go to `onProgress`. */
 export function request<Response extends WorkerMessage>(
   port: WorkerPort,
-  message: WorkerRequest | SingleWorkerRequest,
+  message: WorkerRequest | SingleWorkerRequest | FillRequest,
   options: RequestOptions = {},
 ): Promise<Response> {
   return new Promise((resolve, reject) => {

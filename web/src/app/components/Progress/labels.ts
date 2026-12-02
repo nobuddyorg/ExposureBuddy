@@ -23,6 +23,10 @@ export function stageLabel(t: Translate, stage: PipelineStage): string {
       return t('progress.trails');
     case 'stacking':
       return t('progress.stacking');
+    case 'fill-model':
+      return t('progress.fill_model');
+    case 'filling':
+      return t('progress.filling');
     case 'compositing':
       return t('progress.compositing');
   }
@@ -61,7 +65,9 @@ export function percentDone(done: number, total: number): number {
   return Math.min(100, Math.max(0, Math.round((done / total) * 100)));
 }
 
-/** The step's count in the user's terms: photos, or a percentage while stacking; empty for a step of one item. */
+const MEBIBYTE = 1024 * 1024;
+
+/** The step's count in the user's terms: photos, a percentage while stacking, megabytes or sections for the learned fill; empty for a step of one item. */
 export function progressCount(
   t: Translate,
   { stage, done, total }: PipelineProgress,
@@ -74,6 +80,16 @@ export function progressCount(
       return t('progress.count_photos', { done, total });
     case 'stacking':
       return t('progress.count_percent', { percent: percentDone(done, total) });
+    case 'fill-model':
+      // A server that does not say how large the model is gives no total to count against.
+      return total > 0
+        ? t('progress.model_count', {
+            done: Math.round(done / MEBIBYTE),
+            total: Math.round(total / MEBIBYTE),
+          })
+        : '';
+    case 'filling':
+      return t('progress.count_sections', { done, total });
     case 'reference':
     case 'compositing':
       return '';

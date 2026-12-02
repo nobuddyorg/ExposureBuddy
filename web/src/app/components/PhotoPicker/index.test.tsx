@@ -189,6 +189,7 @@ describe('PhotoPicker, with photos', () => {
       mode: 'classic',
       detail: 'fast',
       standing: 'keep',
+      fill: 'surround',
     });
 
     await user.selectOptions(screen.getByTestId('quality-select'), 'low');
@@ -197,6 +198,7 @@ describe('PhotoPicker, with photos', () => {
       mode: 'classic',
       detail: 'fast',
       standing: 'keep',
+      fill: 'surround',
     });
   });
 
@@ -205,7 +207,12 @@ describe('PhotoPicker, with photos', () => {
     const { onCombine } = renderPicker({
       photos: picked(['a.jpg', 'b.jpg']),
       initialSettings: {
-        movers: { mode: 'blur', detail: 'thorough', standing: 'strong' },
+        movers: {
+          mode: 'blur',
+          detail: 'thorough',
+          standing: 'strong',
+          fill: 'surround',
+        },
       },
       initialSize: 'low',
     });
@@ -218,6 +225,7 @@ describe('PhotoPicker, with photos', () => {
       mode: 'blur',
       detail: 'thorough',
       standing: 'strong',
+      fill: 'surround',
     });
   });
 
@@ -263,6 +271,7 @@ describe('PhotoPicker, with photos', () => {
       mode: 'blur',
       detail: 'thorough',
       standing: 'soft',
+      fill: 'surround',
     });
 
     // Only the blur has anything to do with people who stand about; Remove searches as hard as asked.
@@ -276,6 +285,7 @@ describe('PhotoPicker, with photos', () => {
       mode: 'remove',
       detail: 'thorough',
       standing: 'soft',
+      fill: 'surround',
     });
     await user.selectOptions(select, 'classic');
     expect(screen.queryByTestId('standing-select')).toBeNull();

@@ -28,6 +28,8 @@ describe('stageLabel', () => {
     ['movers', 'progress.movers'],
     ['trails', 'progress.trails'],
     ['stacking', 'progress.stacking'],
+    ['fill-model', 'progress.fill_model'],
+    ['filling', 'progress.filling'],
     ['compositing', 'progress.compositing'],
   ] as const)('names the %s stage', (stage, key) => {
     expect(stageLabel(t, stage)).toBe(key);
@@ -116,6 +118,22 @@ describe('progressCount', () => {
   it('gives the share stacked as a percentage', () => {
     expect(progressCount(t, at('stacking', 1, 3))).toBe(
       'progress.count_percent{"percent":33}',
+    );
+  });
+
+  it('counts the fill model in whole megabytes, rounded, once the server says how large it is', () => {
+    expect(progressCount(t, at('fill-model', 1572864, 58515620))).toBe(
+      'progress.model_count{"done":2,"total":56}',
+    );
+    expect(progressCount(t, at('fill-model', 1048576, 1048576))).toBe(
+      'progress.model_count{"done":1,"total":1}',
+    );
+    expect(progressCount(t, at('fill-model', 0, 0))).toBe('');
+  });
+
+  it('counts the sections the learned fill has painted', () => {
+    expect(progressCount(t, at('filling', 2, 5))).toBe(
+      'progress.count_sections{"done":2,"total":5}',
     );
   });
 

@@ -34,6 +34,8 @@ export function createExposureService(
       case 'add-rows':
       case 'render':
       case 'render-reference':
+      case 'take-unseen':
+      case 'adopt-fill':
         return stack(request);
       default:
         // `satisfies never`: a request type added to the protocol but not routed here fails to compile.

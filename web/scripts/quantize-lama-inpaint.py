@@ -1,5 +1,5 @@
-# Reproduces the 8-bit LaMa inpainting model that #71 measured (declined for now, see design-decisions.md): big-lama
-# (Apache-2.0) as Carve's ONNX port, lama_fp32.onnx (fixed 512² input, opset 17), with every Conv and ConvTranspose
+# Reproduces public/ml/lama-inpaint.q8.onnx, the model of the learned fill (#71): big-lama (Apache-2.0)
+# as Carve's ONNX port, lama_fp32.onnx (fixed 512² input, opset 17), with every Conv and ConvTranspose
 # weight stored as int8 with one scale per output channel and dequantized in the graph, so it still computes in float.
 # The first and last convolutions (4 channels in, 3 out) stay float: quantizing them tints the fill.
 # Run once, with Python that has `onnx`, on the downloaded port (its SHA-256 is checked before anything is written):

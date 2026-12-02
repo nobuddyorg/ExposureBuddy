@@ -88,7 +88,7 @@ const config = {
       name: 'ml-runtime-in-one-place',
       severity: 'error',
       comment:
-        'ONNX Runtime Web is loaded by src/app/exposure/ml/onnxModel.ts alone, which only the single-photo worker imports: ' +
+        'ONNX Runtime Web is loaded by src/app/exposure/ml/onnxModel.ts alone, which only the single-photo and fill workers import: ' +
         'vision/ never reaches it, and the page and the burst workers never carry it.',
       from: { pathNot: '^src/app/exposure/ml/onnxModel\\.ts$' },
       to: { path: '^node_modules/onnxruntime-' },

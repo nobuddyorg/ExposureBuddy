@@ -11,6 +11,7 @@ import {
   type MoversChoice,
   type MoversMode,
   type StandingPeople,
+  type UnseenFillChoice,
 } from '../../exposure/moversChoice';
 import {
   resolveQuality,
@@ -30,6 +31,7 @@ import type { DetectionDetail } from '../../vision/effects/detectionDetail';
 import { buttonClasses } from '../ui/buttonClasses';
 import { cardClasses } from '../ui/cardClasses';
 import { fieldClasses, labelClasses } from '../ui/fieldClasses';
+import { Switch } from '../ui/Switch';
 import { OutputSizeField } from './OutputSizeField';
 
 export interface CombineControlsProps {
@@ -74,6 +76,7 @@ export function CombineControls({
   const [standing, setStanding] = useState<StandingPeople>(
     initial.movers.standing,
   );
+  const [fill, setFill] = useState<UnseenFillChoice>(initial.movers.fill);
   const moversId = useId();
   const detailId = useId();
   const standingId = useId();
@@ -162,6 +165,17 @@ export function CombineControls({
             </select>
           )}
         </div>
+        {mode === 'remove' && (
+          <div className="mt-2">
+            <Switch
+              checked={fill === 'learned'}
+              label={t('picker.learned_fill')}
+              help={t('picker.learned_fill_help')}
+              testId="learned-fill-toggle"
+              onChange={(learned) => setFill(learned ? 'learned' : 'surround')}
+            />
+          </div>
+        )}
         {mode === 'blur' && (
           <div className="mt-2">
             <label htmlFor={standingId} className={labelClasses('mb-1.5')}>
@@ -195,7 +209,7 @@ export function CombineControls({
         type="button"
         data-testid="combine"
         disabled={unsupported}
-        onClick={() => onCombine(quality, { mode, detail, standing })}
+        onClick={() => onCombine(quality, { mode, detail, standing, fill })}
         // Sticky in the picker's column, above what scrolls past it: WebKit otherwise may paint a native select over it.
         className={buttonClasses({
           className:

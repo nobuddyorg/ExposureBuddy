@@ -167,6 +167,74 @@ describe('createStackSession, masks', () => {
     expect(session.unseenPixels()).toBe(1);
   });
 
+  describe('the unseen area', () => {
+    const oneSpot = (): GrayImage => {
+      const spot: GrayImage = { ...SIZE, data: new Uint8Array(16) };
+      spot.data[1 * 4 + 1] = 255;
+      return spot;
+    };
+    function stackedWithHole() {
+      const session = createStackSession();
+      session.addReference(reference(), 4);
+      session.addFrame(1, frame(PERSON));
+      session.addMask('reference', oneSpot());
+      session.addMask(1, oneSpot());
+      session.crop();
+      session.stackRows(ALL_ROWS);
+      return session;
+    }
+
+    it('is handed over filled from its surroundings, with where it is, as the first render would fill it', () => {
+      const session = stackedWithHole();
+      const { image, holes } = session.takeUnseen();
+      expect(holes).toEqual(oneSpot());
+      const rendered = stackedWithHole().render(MEDIAN);
+      expect(image).toEqual(rendered);
+      expect(session.render(MEDIAN)).toEqual(rendered);
+    });
+
+    it('is handed over once, and not without masks', () => {
+      const session = stackedWithHole();
+      session.takeUnseen();
+      expect(() => session.takeUnseen()).toThrow(
+        'There is no unseen area left to take.',
+      );
+      const plain = burst();
+      plain.crop();
+      plain.stackRows(ALL_ROWS);
+      expect(() => plain.takeUnseen()).toThrow(
+        'There is no unseen area left to take.',
+      );
+    });
+
+    it('takes a fill made elsewhere as its median background', () => {
+      const session = stackedWithHole();
+      const { image } = session.takeUnseen();
+      // Flat, so the smoothing of a noisy stack at the first render leaves it as it is.
+      const filled = {
+        ...image,
+        data: image.data.map((value, at) => (at % 4 === 3 ? value : 7)),
+      };
+      session.adoptFill(filled);
+      expect(session.render(MEDIAN)).toEqual(filled);
+    });
+
+    it('takes a fill only after handing the area over, and only of the size of the crop', () => {
+      const session = stackedWithHole();
+      const image = session.render(MEDIAN);
+      const early = stackedWithHole();
+      expect(() => early.adoptFill(image)).toThrow(
+        'The unseen area must be taken before a fill.',
+      );
+      expect(() =>
+        session.adoptFill({ ...image, width: image.width - 1 }),
+      ).toThrow('A fill must have the size of the crop.');
+      expect(() =>
+        session.adoptFill({ ...image, height: image.height - 1 }),
+      ).toThrow('A fill must have the size of the crop.');
+    });
+  });
+
   it('counts no unseen pixel without masks', () => {
     const session = burst();
     session.crop();

@@ -36,6 +36,11 @@ function fakeSession() {
     }),
     addRows: vi.fn(() => session.calls.push('rows')),
     unseenPixels: vi.fn(() => 17),
+    takeUnseen: vi.fn(() => ({
+      image: image(9),
+      holes: { width: 2, height: 1, data: Uint8Array.of(0, 255) },
+    })),
+    adoptFill: vi.fn(() => session.calls.push('fill')),
     render: vi.fn(() => image(5)),
     renderReference: vi.fn(() => image(7)),
     dispose: vi.fn(),
@@ -132,6 +137,29 @@ describe('createStackService', () => {
     ).image;
     expect(referenceImage.data[0]).toBe(7);
     expect(reference.transfer).toEqual([referenceImage.data.buffer]);
+  });
+
+  it('hands the unseen area over, moving its buffers, and takes a fill back', async () => {
+    const session = fakeSession();
+    const serve = createStackService(session, () => {});
+    const taken = await serve({ type: 'take-unseen', id: 8 });
+    expect(taken.response).toEqual({
+      type: 'unseen',
+      id: 8,
+      image: image(9),
+      holes: { width: 2, height: 1, data: Uint8Array.of(0, 255) },
+    });
+    const { image: area, holes } = taken.response as {
+      image: { data: Uint8ClampedArray };
+      holes: { data: Uint8Array };
+    };
+    expect(taken.transfer).toEqual([area.data.buffer, holes.data.buffer]);
+
+    const filled = image(3);
+    await expect(
+      serve({ type: 'adopt-fill', id: 9, image: filled }),
+    ).resolves.toEqual({ response: { type: 'added', id: 9 }, transfer: [] });
+    expect(session.adoptFill).toHaveBeenCalledWith(filled);
   });
 
   it('rejects a request meant for another worker, naming it', async () => {
