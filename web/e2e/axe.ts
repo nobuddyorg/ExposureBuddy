@@ -14,6 +14,21 @@ function axeOn(page: Page) {
     .disableRules(['image-alt', 'aria-valid-attr-value', 'aria-allowed-attr']);
 }
 
+// WebKit under load can still report a pressed button's background mid-transition despite reduced motion; finite ones only, so a spinner does not block.
+function settleTransitions(page: Page) {
+  return page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+}
+
 function describeViolation(violation: Result) {
   return `${violation.id} (${violation.impact}): ${violation.help} -- ${violation.nodes.length} node(s)`;
 }
@@ -41,6 +56,7 @@ export async function expectNoSeriousA11yViolations(
   page: Page,
   testInfo: TestInfo,
 ) {
+  await settleTransitions(page);
   const results = await axeOn(page).analyze();
 
   if (results.violations.length > 0) {
