@@ -1,9 +1,11 @@
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { xfeatDetector } from '../../vision/features/xfeat/detect';
 import { parseXFeatWeights } from '../../vision/features/xfeat/net';
 import { resizeRgba } from '../../vision/image/resize';
+import { fitWithin } from '../../vision/image/fitWithin';
 import { createAlignService } from '../../vision/pipeline/alignService';
 import {
   chooseWorkingSize,
@@ -15,12 +17,20 @@ import type {
   Served,
   StackWorkerRequest,
   StackWorkerResponse,
+  WorkerMessage,
   WorkerRequest,
   WorkerResponse,
 } from '../../vision/pipeline/protocol';
+import type {
+  SingleWorkerRequest,
+  SingleWorkerResponse,
+} from '../../vision/pipeline/singleProtocol';
+import { createSingleService } from '../../vision/pipeline/singleService';
 import { createStackService } from '../../vision/pipeline/stackService';
 import { createStackSession } from '../../vision/pipeline/stackSession';
 import type { RgbaImage, Size } from '../../vision/types';
+import { createInstanceSegmenter } from '../ml/instanceSegmenter';
+import { openOnnxModel } from '../ml/onnxModel';
 import type { WorkerFactory, WorkerPort } from '../workerPort';
 
 // The burst benchmark's workers: the app's own services, run in this process on photos Chromium decoded beforehand.
@@ -93,13 +103,41 @@ function rawDecoders(onPlan: (plan: WorkingPlan) => void): Decoders {
 
 type Handler = (
   request: WorkerRequest,
-  post: (message: WorkerResponse) => void,
-) => Promise<Served<WorkerResponse>>;
+  post: (message: WorkerMessage) => void,
+) => Promise<Served<WorkerMessage>>;
+
+/** Lets the app's own model loader, which fetches, read `file:` URLs (Node's fetch does not): the model and its runtime from public/ml. */
+function fetchLocalFiles(): void {
+  const network = globalThis.fetch;
+  // The loader asks for a URL string; anything else goes to the network as before.
+  globalThis.fetch = async (input, init) =>
+    typeof input === 'string' && input.startsWith('file:')
+      ? new Response(await readFile(fileURLToPath(input)))
+      : network(input, init);
+}
+
+/** The single-photo worker's service over raw frames, with the app's segmenter and ONNX Runtime Web's Wasm build in Node. */
+function singleService(
+  post: (message: SingleWorkerResponse) => void,
+): (request: SingleWorkerRequest) => Promise<Served<SingleWorkerResponse>> {
+  return createSingleService(
+    {
+      decode: async (file, longEdge) => {
+        const image = await readRawFrame(await file.text());
+        return atSize(image, fitWithin(image, longEdge));
+      },
+      decodeAt: async (file, target) =>
+        atSize(await readRawFrame(await file.text()), target),
+      ...createInstanceSegmenter(openOnnxModel, globalThis),
+    },
+    post,
+  );
+}
 
 /** A worker in this process: answers on a later tick, as a real one would, and keeps nothing it was sent. */
 function inProcessPort(handle: Handler): WorkerPort {
   const listeners = new Set<(message: unknown) => void>();
-  const post = (message: WorkerResponse) =>
+  const post = (message: WorkerMessage) =>
     listeners.forEach((listener) => listener(message));
   let terminated = false;
   return {
@@ -114,7 +152,7 @@ function inProcessPort(handle: Handler): WorkerPort {
               type: 'error',
               id: request.id,
               message: error instanceof Error ? error.message : String(error),
-            }),
+            } as WorkerResponse),
         );
       });
     },
@@ -135,11 +173,16 @@ export interface StackObserver {
   onResponse(response: StackWorkerResponse): void;
 }
 
-/** The app's worker factory, in this process: the align workers decode raw frames, the stack worker is watched by `observer`. */
+/**
+ * The app's worker factory, in this process: the align workers decode raw frames, the stack worker is watched by `observer`, and
+ * the single-photo worker searches movers with the app's model; `shadows: false` hands the coordinator no shadows, for comparison.
+ */
 export function inProcessWorkers(options: {
   readonly observer: StackObserver;
   readonly onPlan: (plan: WorkingPlan) => void;
+  readonly shadows?: boolean;
 }): WorkerFactory {
+  fetchLocalFiles();
   const align = createAlignService(rawDecoders(options.onPlan), () => false, {
     load: async (assetBase) => {
       const bytes = await readFile(join(assetBase, 'xfeat-core.bin'));
@@ -169,8 +212,19 @@ export function inProcessWorkers(options: {
         return served;
       });
     },
-    createSingleWorker: () => {
-      throw new Error('The burst benchmark runs no single-photo worker.');
-    },
+    createSingleWorker: () =>
+      inProcessPort(async (request, post) => {
+        const served = await singleService(post)(
+          request as unknown as SingleWorkerRequest,
+        );
+        const { response } = served;
+        if (response.type !== 'movers-masked' || options.shadows !== false)
+          return served;
+        const shadows = response.shadows.map((mask) => ({
+          ...mask,
+          data: new Uint8Array(mask.data.length),
+        }));
+        return { ...served, response: { ...response, shadows } };
+      }),
   };
 }

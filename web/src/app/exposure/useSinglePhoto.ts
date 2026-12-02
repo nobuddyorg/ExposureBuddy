@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 import type { OutputQuality } from '../vision/pipeline/budget';
 import { detectionLongEdge, singleOutput } from '../vision/pipeline/outputSize';
 import { previewLongEdge } from '../vision/pipeline/preview';

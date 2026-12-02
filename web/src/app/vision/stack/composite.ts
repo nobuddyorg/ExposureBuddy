@@ -1,7 +1,7 @@
 import { rowOf } from '../image/banded';
 import type { CompositeParams, RgbaImage, StackResult } from '../types';
 import { boxBlurInPlace } from './boxBlur';
-import { maskRows } from './ghostMask';
+import { maskRows } from './ghostMaskRows';
 
 const GLOW_SCALE = 1.5;
 const GLOW_BLUR_MARGIN = 6;

@@ -1,9 +1,13 @@
-import type { DetectionDetail } from '../vision/effects/tiles';
+import type { DetectionDetail } from '../vision/effects/detectionDetail';
 
-/** What happens to what moves between the shots: the classic ghosts, or its movement drawn as a blur along its path. */
-export type MoversMode = 'classic' | 'blur';
+/** What happens to what moves between the shots: the classic ghosts, left out of the picture with its shadows, or its movement drawn as a blur along its path. */
+export type MoversMode = 'classic' | 'remove' | 'blur';
 
-export const MOVERS_MODES: readonly MoversMode[] = ['classic', 'blur'];
+export const MOVERS_MODES: readonly MoversMode[] = [
+  'classic',
+  'remove',
+  'blur',
+];
 
 export const DETECTION_DETAILS_IN_ORDER: readonly DetectionDetail[] = [
   'fast',
@@ -33,21 +37,22 @@ export interface MoversChoice {
   readonly standing: StandingPeople;
 }
 
-/** What a burst is started with: set only for the blur, the one mode that looks for movers. */
-export interface BurstMovers {
-  readonly detail: DetectionDetail;
-  /** How far people who stand about are blurred, as a share of the long edge; 0 leaves them. */
-  readonly standingBlur: number;
-}
+/** What a burst is started with when it looks for movers: to remove them, or to blur them. */
+export type BurstMovers =
+  | { readonly look: 'remove'; readonly detail: DetectionDetail }
+  | {
+      readonly look: 'blur';
+      readonly detail: DetectionDetail;
+      /** How far people who stand about are blurred, as a share of the long edge; 0 leaves them. */
+      readonly standingBlur: number;
+    };
 
 /** The movers a burst runs with, or nothing for the classic look. */
 export function moversOf(choice: MoversChoice): BurstMovers | undefined {
-  return choice.mode === 'classic'
-    ? undefined
-    : {
-        detail: choice.detail,
-        standingBlur: STANDING_BLUR[choice.standing],
-      };
+  const { mode, detail } = choice;
+  if (mode === 'classic') return undefined;
+  if (mode === 'remove') return { look: mode, detail };
+  return { look: mode, detail, standingBlur: STANDING_BLUR[choice.standing] };
 }
 
 /** What the picker combines a burst with besides its size; the page keeps the last one used, so going back to change one setting keeps the others. */

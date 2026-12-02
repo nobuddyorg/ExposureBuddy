@@ -110,6 +110,7 @@ const moversAnswer = (request: WorkerMessage & Record<string, unknown>) => ({
         id: request.id,
         masks: oneMaskPerItem(request),
         standing: oneMaskPerItem(request),
+        shadows: oneMaskPerItem(request),
       }) as unknown as WorkerMessage,
   transfer: [],
 });
@@ -129,7 +130,7 @@ const stackHandler: FakeHandler = (request) => {
     };
   }
   if (request.type === 'stack-rows')
-    return { response: { type: 'stacked', id }, transfer: [] };
+    return { response: { type: 'stacked', id, unseen: 0 }, transfer: [] };
   return { response: { type: 'added', id }, transfer: [] };
 };
 
@@ -199,7 +200,7 @@ describe('useExposure', () => {
       result.current.start(
         {
           ...burst([file('ok'), file('ok')]),
-          movers: { detail: 'fast', standingBlur: 0 },
+          movers: { look: 'blur', detail: 'fast', standingBlur: 0 },
         },
         'low',
       ),
@@ -227,7 +228,7 @@ describe('useExposure', () => {
         result.current.start(
           {
             ...burst([file('ok'), file('ok')]),
-            movers: { detail: 'fast', standingBlur: 0 },
+            movers: { look: 'blur', detail: 'fast', standingBlur: 0 },
           },
           'low',
         ),
@@ -270,7 +271,7 @@ describe('useExposure', () => {
       result.current.start(
         {
           ...burst([file('ok'), file('ok')]),
-          movers: { detail: 'thorough', standingBlur: 0.04 },
+          movers: { look: 'blur', detail: 'thorough', standingBlur: 0.04 },
         },
         'low',
       ),
@@ -281,6 +282,28 @@ describe('useExposure', () => {
       type: 'movers-masks',
       trail: { standingBlur: 0.04 },
     });
+  });
+
+  it('asks for no trails when the movers are to be removed', async () => {
+    const factory = createFakeFactory(
+      alignHandler(),
+      stackHandler,
+      moversHandler,
+    );
+    const { result } = renderHook(() => useExposure(factory, device(2)));
+    act(() =>
+      result.current.start(
+        {
+          ...burst([file('ok'), file('ok')]),
+          movers: { look: 'remove', detail: 'thorough' },
+        },
+        'low',
+      ),
+    );
+    await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(factory.singles[0].sent[0]).toMatchObject({ detail: 'thorough' });
+    expect(factory.singles[0].sent[1]).toMatchObject({ type: 'movers-masks' });
+    expect(factory.singles[0].sent[1]).not.toHaveProperty('trail');
   });
 
   it("gives a skipped frame a second try with the learned keypoints from the page's own model folder", async () => {
@@ -523,7 +546,10 @@ describe('useExposure', () => {
       const { result } = renderHook(() => useExposure(factory, device(1)));
       act(() =>
         result.current.start(
-          { ...burst(photos), movers: { detail: 'fast', standingBlur: 0 } },
+          {
+            ...burst(photos),
+            movers: { look: 'blur', detail: 'fast', standingBlur: 0 },
+          },
           'low',
         ),
       );
@@ -553,7 +579,7 @@ describe('useExposure', () => {
     it('keeps the movers too, so a new standing blur only draws the trails again', async () => {
       const { factory } = await runTwice((controller) => controller.reset(), {
         ...burst(photos),
-        movers: { detail: 'fast', standingBlur: 0.04 },
+        movers: { look: 'blur', detail: 'fast', standingBlur: 0.04 },
       });
       expect(factory.singles).toHaveLength(2);
       expect(factory.singles[1].sent[0]).toMatchObject({

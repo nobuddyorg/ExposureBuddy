@@ -42,7 +42,7 @@ import { useShotDate } from './exposure/useShotDate';
 import { browserWorkerFactory } from './exposure/workerFactory';
 import { useLeaveWarning } from './useLeaveWarning';
 import { useWakeLock } from './useWakeLock';
-import type { DetectionDetail } from './vision/effects/tiles';
+import type { DetectionDetail } from './vision/effects/detectionDetail';
 import type { OutputQuality } from './vision/pipeline/budget';
 
 const subscribeToNothing = () => () => {};

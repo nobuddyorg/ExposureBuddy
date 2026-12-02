@@ -53,6 +53,7 @@
     "single_note": "People are found on this device. The first time, a detection model and its runtime of about 83 MB are downloaded once and kept for offline use.",
     "movers": "Moving things",
     "movers_classic": "Classic",
+    "movers_remove": "Remove",
     "movers_blur": "Blur",
     "movers_detail": "Search",
     "movers_detail_fast": "Fast",
@@ -61,7 +62,7 @@
     "standing_keep": "Unchanged",
     "standing_soft": "Blur a little",
     "standing_strong": "Blur a lot",
-    "movers_help": "With Blur, people, vehicles and animals that pass are searched for in every photo and drawn as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. Blur takes longer: on a laptop the search needs about 1.5 to 3 seconds per photo with Fast, five times that or more with Thorough, and longer on a phone. The model is downloaded once (about 83 MB).",
+    "movers_help": "With Remove or Blur, people, vehicles and animals that pass are searched for in every photo. Remove leaves them out of the picture, their shadows with them; where someone stood in every photo the ground behind them was never seen and is filled from its surroundings, so a crowd that stands still stays. Blur draws them as streaks along the way they went, as a real long exposure would draw them; you choose what happens to people who stand about. Classic needs no model: what moves stays as a ghost. The search takes longer: on a laptop about 1.5 to 3 seconds per photo with Fast, five times that or more with Thorough, and longer on a phone. The model is downloaded once (about 83 MB).",
     "single_detail": "Detection",
     "single_detail_fast": "Fast",
     "single_detail_thorough": "Thorough",
@@ -162,6 +163,7 @@
     "skipped": "{count} photos did not line up with the others and were left out. Keep the phone as still as you can between shots.",
     "blurred_one": "{count} photo was blurred, so it was left out rather than soften the result.",
     "blurred": "{count} photos were blurred, so they were left out rather than soften the result.",
+    "unseen": "{percent} % of the picture showed something moving in every photo, so no photo showed what is behind it: that part is filled from its surroundings.",
     "share_failed": "Sharing did not work, so the image was saved instead."
   },
   "viewer": {

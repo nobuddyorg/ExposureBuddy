@@ -1,4 +1,5 @@
-import { fitWithin, resizeGray } from '../../image/resize';
+import { resizeGray } from '../../image/resize';
+import { fitWithin } from '../../image/fitWithin';
 import type { GrayImage } from '../../types';
 import { extractKeypoints, type XFeatKeypoints } from './keypoints';
 import { runXFeat, type XFeatWeights } from './net';

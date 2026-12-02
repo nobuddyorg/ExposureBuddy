@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { foundIn, rectMask, solidImage } from '../effects/effects.test-support';
-import type { DetectionDetail } from '../effects/tiles';
-import type { FoundInstances } from '../effects/instances';
+import {
+  foundIn,
+  rectMask,
+  solidImage,
+  withRect,
+} from '../effects/effects.test-support';
+import type { DetectionDetail } from '../effects/detectionDetail';
+import type { FoundInstances } from '../effects/instanceMask';
 import type { Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import type {
@@ -222,9 +227,10 @@ describe('createSingleService, movers', () => {
     const { service } = setup(decoded, found);
     const { transfer, response } = await findMovers(service);
     if (response.type !== 'movers-masked') throw new Error('wrong response');
-    expect(transfer).toHaveLength(4);
+    expect(transfer).toHaveLength(6);
     expect(transfer).toContain(response.masks[0].data.buffer);
     expect(transfer).toContain(response.standing[1].data.buffer);
+    expect(transfer).toContain(response.shadows[1].data.buffer);
   });
 
   it('answers with one standing area per photo, at the size of its mask', async () => {
@@ -233,6 +239,41 @@ describe('createSingleService, movers', () => {
     if (response.type !== 'movers-masked') throw new Error('wrong response');
     expect(response.standing).toHaveLength(2);
     expect(response.standing[0]).toMatchObject({ width: 100, height: 50 });
+  });
+
+  it('finds each mover’s shadow beside its grown mask, in its own frame only, as far as the reach', async () => {
+    const lit = solidImage(200, 100, [150, 150, 150]);
+    const walker = { x: 40, y: 40, width: 10, height: 20 };
+    // Dark beside the walker's feet, from x = 50 to 79; the walker's mask grows by 2 px to x = 51.
+    const shadowed = withRect(
+      withRect(lit, walker, [240, 10, 10]),
+      { x: 50, y: 55, width: 30, height: 5 },
+      [60, 60, 60],
+    );
+    const imageOf = (file: Blob) => (file === FIRST ? shadowed : lit);
+    const steps: SingleSteps = {
+      decode: async (file) => imageOf(file),
+      decodeAt: async (file) => imageOf(file),
+      segmentPeople: async () => foundIn(rectMask(1, 1, walker)),
+      segmentMovers: async () => [
+        foundIn(rectMask(200, 100, walker)),
+        foundIn(rectMask(200, 100, { x: 0, y: 0, width: 0, height: 0 })),
+      ],
+    };
+    const { response } = await findMovers(
+      createSingleService(steps, () => {}),
+      { working: { width: 200, height: 100 } },
+    );
+    if (response.type !== 'movers-masked') throw new Error('wrong response');
+    const marked = (row: Uint8Array) =>
+      [...row.entries()].filter(([, value]) => value === 255).map(([x]) => x);
+    // Twelve steps, 6 % of the 200 px long edge, from the grown mask's edge at x = 51.
+    const row = (y: number) =>
+      marked(response.shadows[0].data.subarray(y * 200, (y + 1) * 200));
+    expect(row(57)).toEqual(Array.from({ length: 12 }, (_, step) => 52 + step));
+    expect(row(54)).toEqual([]);
+    expect(marked(response.shadows[1].data)).toEqual([]);
+    expect(response.masks[0].data[57 * 200 + 52]).toBe(0);
   });
 
   describe('with the trails asked for', () => {
@@ -316,7 +357,7 @@ describe('createSingleService, movers', () => {
       if (response.type !== 'movers-masked') throw new Error('wrong response');
       expect(transfer).toContain(response.trail?.sum.colour.buffer);
       expect(transfer).toContain(response.trail?.sum.coverage.buffer);
-      expect(transfer).toHaveLength(6);
+      expect(transfer).toHaveLength(8);
     });
 
     it('answers without a trail when none was asked for', async () => {

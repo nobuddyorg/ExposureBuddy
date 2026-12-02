@@ -2,7 +2,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { solidImage, withRect } from '../effects/effects.test-support';
-import { unionMask, type FoundInstances } from '../effects/instances';
+import { unionMask } from '../effects/instances';
+import type { FoundInstances } from '../effects/instanceMask';
 import { identityHomography } from '../geometry/homography';
 import type { Homography, Rect } from '../types';
 import {

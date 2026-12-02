@@ -1,4 +1,4 @@
-import type { FoundInstances } from './instances';
+import type { FoundInstances } from './instanceMask';
 import type { GrayImage, Rect, RgbaImage } from '../types';
 
 export type Rgb = readonly [number, number, number];

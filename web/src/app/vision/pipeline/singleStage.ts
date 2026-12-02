@@ -1,19 +1,17 @@
+import { editedMask, sameEdit } from '../effects/editedMask';
 import type { SingleParams } from '../effects/effectParams';
-import type { FoundInstances } from '../effects/instances';
-import { dilateMask, resizeMask } from '../effects/mask';
-import {
-  editedMask,
-  NO_EDIT,
-  sameEdit,
-  type PeopleEdit,
-} from '../effects/peopleEdit';
+import type { FoundInstances } from '../effects/instanceMask';
+import { resizeMask } from '../effects/mask';
+import { dilateMask } from '../effects/dilateMask';
+import { NO_EDIT, type PeopleEdit } from '../effects/peopleEdit';
 import {
   growRadius,
   prepareScene,
   renderScene,
   type Scene,
 } from '../effects/render';
-import { fitWithin, resizeRgba } from '../image/resize';
+import { resizeRgba } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import type { GrayImage, RgbaImage } from '../types';
 
 interface KeptScene {

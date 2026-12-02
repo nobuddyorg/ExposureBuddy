@@ -1,4 +1,4 @@
-import { fitWithin } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import type { Size } from '../types';
 
 /** The preview's long edge follows the window, within these bounds: sharp enough to judge a slider by, small enough to answer at once. */

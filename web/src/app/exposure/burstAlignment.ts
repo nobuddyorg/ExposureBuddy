@@ -1,5 +1,8 @@
 import { blurredFrames, misalignedFrames } from '../vision/pipeline/blurred';
-import type { AlignWorkerResponse } from '../vision/pipeline/protocol';
+import type {
+  AlignWorkerResponse,
+  WorkingSizing,
+} from '../vision/pipeline/protocol';
 import { transferablesOf } from '../vision/pipeline/protocol';
 import type {
   AlignedFrame,
@@ -28,6 +31,41 @@ export interface AlignmentRun {
     done: number,
     total: number,
   ) => void;
+}
+
+type ReferenceDecoded = Extract<
+  AlignWorkerResponse,
+  { type: 'reference-decoded' }
+>;
+
+/** The reference decoded on the first align worker: the working size, the strips and the pool follow from it and `sizing`. */
+export async function decodeReference(
+  run: AlignmentRun,
+  sizing: WorkingSizing,
+): Promise<ReferenceDecoded> {
+  const { reference } = run;
+  const response = await request<AlignWorkerResponse>(
+    run.aligners[0],
+    {
+      type: 'decode-reference',
+      id: run.nextId(),
+      file: run.files[reference],
+      sizing,
+    },
+    { signal: run.signal },
+  );
+  if (response.type === 'unreadable') {
+    throw new PipelineError({
+      kind: 'decode_failed',
+      name: run.names[reference],
+    });
+  }
+  if (response.type !== 'reference-decoded') {
+    throw new Error(
+      `Unexpected ${response.type} while decoding the reference.`,
+    );
+  }
+  return response;
 }
 
 /** Runs `task` on every item, each port taking the next item as soon as it is free; resolves when all are done. */

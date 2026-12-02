@@ -16,12 +16,12 @@ import type {
 } from '../types';
 import { indices } from '../indices';
 import { ROBUST_MODE_COUNT, robustBackgrounds } from './backgrounds';
-import { cleanMedian } from './cleanBackground';
+import { cleanPixel } from './cleanBackground';
+import { hiddenFlagsOfRow, pixelColors } from './hiddenFrames';
 
 const RGB = 3;
 const OPAQUE = 255;
 const PROGRESS_STEP = 0.02;
-const HIDDEN_FROM = 128;
 const HOLE = 255;
 
 /** An empty result the size of `rect`: every layer's bands unallocated until stackRows reaches them. */
@@ -46,7 +46,7 @@ interface StackRowsOptions {
   readonly rect: Rect;
   /** Which rows of the frames to stack; the part inside `rect` is. */
   readonly rows: RowRange;
-  /** Per frame, in frame order, a mask of the people in it (any size, 128 and up is a person): the median is taken over the frames that do not show one. */
+  /** Per frame, in frame order, a mask of the movers in it (any size, 128 and up is one): the median background is taken over the frames that do not show one (`cleanPixel`). */
   readonly hidden?: readonly GrayImage[];
   /** The size of `rect`; set to 255 where every frame shows a mover, so no sample of the scene was left for the median. */
   readonly holes?: GrayImage;
@@ -89,8 +89,9 @@ export function stackRows(
     frameCount,
     channels: [0, 1, 2].map(() => new Uint8Array(frameCount)),
     scratch: new Uint8Array(frameCount),
-    samples: new Uint8Array(frameCount),
+    colors: new Uint8Array(frameCount * RGB),
     flags: new Uint8Array(frameCount),
+    color: new Uint8Array(RGB),
     estimates: new Uint8Array(ROBUST_MODE_COUNT),
   };
   const { bandRows } = mean;
@@ -136,22 +137,9 @@ function stackRow(
   const { y, rect, layers, hidden, holes, noise } = row;
   const sourceRows = frames.map((frame) => rowOf(frame.image, rect.y + y));
   const outputs = layers.map((layer) => rowOf(layer, y));
-  const masks = hidden && {
-    hidden,
-    maskRows: hidden.map((mask, frame) =>
-      maskRowOffset(mask, frames[frame].image, rect.y + y),
-    ),
-    flags: work.flags,
-  };
+  const flagHidden =
+    hidden && hiddenFlagsOfRow(hidden, frames[0].image, rect.y + y);
   for (const x of indices(rect.width)) {
-    if (masks) {
-      // Every frame has the working size, so one width places the pixel in every mask.
-      const shown = flagHiddenFrames(
-        masks,
-        (rect.x + x + 0.5) / frames[0].image.width,
-      );
-      if (holes && !shown) holes.data[y * rect.width + x] = HOLE;
-    }
     for (let channel = 0; channel < RGB; channel += 1) {
       stackSample(work, {
         sourceRows,
@@ -161,10 +149,24 @@ function stackRow(
           target: x * RGB + channel,
         },
         channel,
-        masked: hidden !== undefined,
         noise: isNoiseSample(x, y, channel) ? noise : undefined,
       });
     }
+    if (!flagHidden) continue;
+    // Where every frame hides the pixel the plain median stays, marked as a hole for the fill.
+    if (!flagHidden(rect.x + x, work.flags)) {
+      if (holes) holes.data[y * rect.width + x] = HOLE;
+      continue;
+    }
+    cleanPixel(
+      {
+        colors: pixelColors(sourceRows, rect.x + x, work.colors),
+        hidden: work.flags,
+        count: work.frameCount,
+      },
+      { scratch: work.scratch, color: work.color },
+    );
+    outputs[0].set(work.color, x * RGB);
   }
 }
 
@@ -173,10 +175,12 @@ interface Workspace {
   /** One buffer of the frames' values per colour channel. */
   readonly channels: readonly Uint8Array[];
   readonly scratch: Uint8Array;
-  /** The frames' values in frame order, kept intact for the median that leaves the movers out. */
-  readonly samples: Uint8Array;
+  /** Every frame's colour at one pixel, for the background that leaves the movers out. */
+  readonly colors: Uint8Array;
   /** 1 for the frames whose mask hides the pixel. */
   readonly flags: Uint8Array;
+  /** The colour cleanPixel found. */
+  readonly color: Uint8Array;
   readonly estimates: Uint8Array;
 }
 
@@ -205,11 +209,10 @@ function stackSample(
     readonly outputs: readonly Uint8ClampedArray[];
     readonly offset: { readonly source: number; readonly target: number };
     readonly channel: number;
-    readonly masked: boolean;
     readonly noise?: Uint32Array;
   },
 ): void {
-  const { frameCount, samples, flags, scratch, estimates } = work;
+  const { frameCount, scratch, estimates } = work;
   const values = work.channels[at.channel];
   const { source, target } = at.offset;
   const [medianRow, trimmedRow, clippedRow, modeRow, meanRow, brightestRow] =
@@ -218,54 +221,18 @@ function stackSample(
   let highest = 0;
   for (let frame = 0; frame < frameCount; frame += 1) {
     values[frame] = at.sourceRows[frame][source];
-    samples[frame] = values[frame];
     sum += values[frame];
     highest = Math.max(highest, values[frame]);
   }
   brightestRow[target] = highest;
   const median = selectMedian(values, frameCount);
-  medianRow[target] = at.masked
-    ? cleanMedian(
-        { values: samples, hidden: flags, count: frameCount, fallback: median },
-        scratch,
-      )
-    : median;
+  medianRow[target] = median;
   meanRow[target] = Math.round(sum / frameCount);
   robustBackgrounds({ values, count: frameCount, median }, scratch, estimates);
   if (at.noise) at.noise[deviationOf(values, median, scratch, frameCount)] += 1;
   trimmedRow[target] = estimates[0];
   clippedRow[target] = estimates[1];
   modeRow[target] = estimates[2];
-}
-
-/** Sets `flags[frame]` to 1 where the frame's mask hides the pixel at `across` (0–1) of the row; returns whether any frame shows it. */
-function flagHiddenFrames(
-  masks: {
-    readonly hidden: readonly GrayImage[];
-    readonly maskRows: readonly number[];
-    readonly flags: Uint8Array;
-  },
-  across: number,
-): boolean {
-  masks.hidden.forEach((mask, frame) => {
-    masks.flags[frame] = isHidden(mask, masks.maskRows[frame], across) ? 1 : 0;
-  });
-  // One flag per frame: stackRows sizes `flags` to the frame count and the masks to match it.
-  return masks.flags.includes(0);
-}
-
-// Where row `y` of a frame starts in a mask of any size laid over it; a pixel centre lies below the far edge, so no clamp is needed.
-function maskRowOffset(
-  mask: GrayImage,
-  image: { height: number },
-  y: number,
-): number {
-  return Math.floor(((y + 0.5) / image.height) * mask.height) * mask.width;
-}
-
-function isHidden(mask: GrayImage, rowOffset: number, across: number): boolean {
-  const column = Math.floor(across * mask.width);
-  return mask.data[rowOffset + column] >= HIDDEN_FROM;
 }
 
 /** Returns the rounded median of `values[0, count)`, permuting them; an even count averages the two middle values. */

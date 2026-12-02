@@ -1,7 +1,7 @@
 import type { SingleParams } from '../effects/effectParams';
-import type { FoundInstances } from '../effects/instances';
+import type { FoundInstances } from '../effects/instanceMask';
 import type { SmearSum } from '../effects/smear';
-import type { DetectionDetail } from '../effects/tiles';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import type { TrailSettings } from './trail';
 
@@ -135,6 +135,8 @@ export type SingleWorkerResponse =
       readonly masks: readonly GrayImage[];
       /** One per item, in order: where people stand about, which the trails may blur. */
       readonly standing: readonly GrayImage[];
+      /** One per item, in order: the shadows beside that item's movers, darker than the background in that photo only. */
+      readonly shadows: readonly GrayImage[];
       /** With `trail` asked for: the smeared movers of those frames added up, at the working size. */
       readonly trail?: MoversTrail;
     }

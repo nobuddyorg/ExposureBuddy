@@ -3,7 +3,7 @@
 import { useId } from 'react';
 
 import { useI18n } from '../../i18n/useI18n';
-import type { FoundInstances } from '../../vision/effects/instances';
+import type { FoundInstances } from '../../vision/effects/instanceMask';
 import { BrushControls } from '../Result/Paint/BrushControls';
 import type { PaintController } from '../Result/Paint/usePaint';
 import { buttonClasses } from '../ui/buttonClasses';

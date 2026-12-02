@@ -14,6 +14,7 @@ import {
 import { deviceBudgetBytes } from '../../vision/pipeline/deviceBudget';
 import type { StackWorkerResponse } from '../../vision/pipeline/protocol';
 import type { GrayImage, Rect, RgbaImage, Size } from '../../vision/types';
+import type { MoversOptions } from '../burstMovers';
 import {
   runPipeline,
   type ExposureResult,
@@ -66,6 +67,8 @@ export interface BurstRun {
   readonly referenceWindows: readonly GrayImage[];
   /** Per frame index, the same windows of the frame as it was warped onto the reference. */
   readonly frameWindows: ReadonlyMap<number, readonly GrayImage[]>;
+  /** The movers' masks the stack worker was given, one per stacked photo; none without movers. */
+  readonly masks: readonly GrayImage[];
 }
 
 function grayWindow(image: RgbaImage, rect: Rect): GrayImage {
@@ -96,6 +99,10 @@ export async function runBurst(input: {
   readonly quality: OutputQuality;
   /** The app's public/ml folder, which the learned second try reads its weights from. */
   readonly mlFolder: string;
+  /** When set, the movers are searched with the app's model from `mlFolder` and removed or blurred as these options say. */
+  readonly movers?: MoversOptions;
+  /** False hands the stack the movers without their shadows, to measure what the shadows add. */
+  readonly shadows?: boolean;
 }): Promise<BurstRun> {
   const { directory, regions, quality } = input;
   const frames = await framesOf(directory);
@@ -111,7 +118,9 @@ export async function runBurst(input: {
   let windowsAt: Rect[] = [];
   let referenceWindows: GrayImage[] = [];
   const frameWindows = new Map<number, GrayImage[]>();
+  const masks: GrayImage[] = [];
   const workers = inProcessWorkers({
+    shadows: input.shadows,
     onPlan: (plan) => {
       seen.plan = plan;
     },
@@ -128,6 +137,7 @@ export async function runBurst(input: {
             grayWindow(request.image, at),
           );
         }
+        if (request.type === 'add-mask') masks.push(request.mask);
         if (request.type === 'add-frame')
           frameWindows.set(
             request.index,
@@ -155,6 +165,7 @@ export async function runBurst(input: {
       poolSize,
       budgetBytes: BENCHMARK_BUDGET,
       learned: { assetBase: input.mlFolder },
+      ...(input.movers && { movers: input.movers }),
     },
     workers,
     onProgress: ({ stage }) => {
@@ -195,5 +206,6 @@ export async function runBurst(input: {
     },
     referenceWindows,
     frameWindows,
+    masks,
   };
 }

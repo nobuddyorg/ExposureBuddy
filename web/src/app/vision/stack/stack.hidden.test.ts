@@ -62,6 +62,14 @@ describe('stackFrames with people masks', () => {
     expect(backgroundAt(crowd(standing), masks(), 3, 3)).toEqual([...SCENE]);
   });
 
+  it('takes the background from one visible frame’s colour, never one channel from each', () => {
+    // The two clear frames disagree; the per-channel median would mix them into (150, 150, 100), which neither shows.
+    const frames = crowd(standing);
+    paintRect(frames[3].image, PERSON_AT, [200, 100, 100]);
+    paintRect(frames[4].image, PERSON_AT, [100, 200, 100]);
+    expect(backgroundAt(frames, masks(), 3, 3)).toEqual([200, 100, 100]);
+  });
+
   it('does not change a pixel no mask covers', () => {
     expect(backgroundAt(crowd(standing), masks(), 0, 0)).toEqual([...SCENE]);
     expect(backgroundAt(crowd(standing), masks(), 6, 6)).toEqual([...SCENE]);

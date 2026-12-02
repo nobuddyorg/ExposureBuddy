@@ -114,8 +114,16 @@ map to, so its "lines" would be a few dozen minified ones. CI's
 `page.coverage` sees the page, not its workers, yet the bundler ships a module
 whole: a component that imports one function of a `vision/` module brings
 every kernel in it into the page bundle, where the report counts them as
-never run. Import what the page needs from a module the workers' kernels do
-not share, or expect the functions figure to drop.
+never run. So what the main thread runs from `vision/` lives in small modules
+that hold nothing a worker alone runs (`effects/peopleEdit.ts` beside
+`effects/editedMask.ts`, `effects/instanceMask.ts` beside
+`effects/instances.ts`, `stack/ghostMask.ts` beside `stack/ghostMaskRows.ts`,
+`image/fitWithin.ts` beside `image/resize.ts`, among others), and the kernels
+import from them. dependency-cruiser's `components-take-no-worker-kernels`
+lists the modules a component may take a value from (a type import goes
+anywhere); the coordinator in `exposure/` runs on the page too, so the same
+holds for what it imports. A new value the page needs goes into such a module,
+or the functions figure drops.
 
 ```bash
 E2E_COVERAGE_SOURCEMAPS=true npm run build
@@ -321,7 +329,10 @@ SHA-256, size and licence in the
 and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The people
 model is reproduced with `python scripts/export-rfdetr-seg.py public/ml` in a Python
 environment with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir`; it prints the shapes,
-the size and the SHA-256 to record. `.pre-commit-config.yaml` exempts `public/ml/`
+the size and the SHA-256 to record. The 8-bit inpainting model the app does not
+ship ([declined for now](../explanation/design-decisions.md#why-what-no-photo-showed-is-not-filled-by-a-learned-model-yet))
+is reproduced with `python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx>` from
+Carve's ONNX port of big-lama, which it checks by its SHA-256. `.pre-commit-config.yaml` exempts `public/ml/`
 from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
 it prints its table with the run. The benchmark on real bursts is
@@ -411,8 +422,9 @@ other.
 ```bash
 cd web
 npm run benchmark:photos -- decrypt   # once, and after a burst was added
-npm run benchmark:bursts              # every burst, today's pipeline, one set of tables each
+npm run benchmark:bursts              # every burst as Classic and as Remove, one set of tables each
 BENCHMARK_QUALITY=standard npm run benchmark:bursts   # another output size: low, standard, high (default: original)
+BENCHMARK_LOOKS=remove,remove-unshadowed npm run benchmark:bursts   # other looks: classic, remove, remove-unshadowed, remove-thorough
 ```
 
 `scripts/decode-bursts.mjs` first decodes every photo under `plain/bursts/`
@@ -421,9 +433,14 @@ suite), with `createImageBitmap` and the EXIF orientation applied as the align
 workers do, and writes raw RGBA to the gitignored `benchmark/decoded/`
 (about 36 MB per 9 MP photo; a photo already decoded is skipped). Then
 `bursts.benchmark.test.ts` runs: every burst goes through `runPipeline` with
-the app's own align and stack services in one Node process, as Classic at the chosen output size
-with a 2 GiB budget, and the run prints Markdown tables (time per step,
-memory, alignment residual per photo, sharpness kept, ghost residue) ready
+the app's own align and stack services in one Node process, at the chosen output size
+with a 2 GiB budget, once per look: Classic, and Remove, for which the app's
+single-photo service runs in the same process with the model from
+`public/ml/` on ONNX Runtime Web's Wasm build, which `npm run build` or `npm run dev` copies there first (one search worker, fast detail
+unless the look says `thorough`; `remove-unshadowed` leaves the shadows out of
+the masks). The run prints Markdown tables (time per step,
+memory, alignment residual per photo, sharpness kept, ghost residue, and with
+Remove the share no photo showed behind the movers) ready
 for [design-decisions.md](../explanation/design-decisions.md#why-burst-quality-is-measured-in-node-on-the-apps-own-pipeline).
 The full-size cathedral burst takes about four minutes and 0.8 GiB on four cores: 67 s of that is the pipeline, and most of the rest is the alignment residual's search.
 

@@ -40,7 +40,7 @@ type ExposureState =
 export interface Burst {
   readonly files: readonly File[];
   readonly reference: number;
-  /** When set, people, vehicles and animals are searched for in every frame and left out of the background or turned into a soft trail. */
+  /** When set, people, vehicles and animals are searched for in every frame and removed from the background or turned into trails. */
   readonly movers?: BurstMovers;
 }
 
@@ -113,7 +113,9 @@ export function useExposure(
               poolSize: device.poolSize,
               budgetBytes: device.budgetBytes,
             }),
-            trail: { standingBlur: movers.standingBlur },
+            ...(movers.look === 'blur' && {
+              trail: { standingBlur: movers.standingBlur },
+            }),
           },
         },
         workers,

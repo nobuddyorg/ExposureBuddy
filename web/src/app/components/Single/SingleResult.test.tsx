@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SingleResult as Result } from '../../exposure/runSingle';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { DEFAULT_SINGLE_PARAMS } from '../../vision/effects/effectParams';
-import type { FoundInstances } from '../../vision/effects/instances';
+import type { FoundInstances } from '../../vision/effects/instanceMask';
 import {
   NO_EDIT,
   PAINTED_OUT,

@@ -1,4 +1,4 @@
-import { fitWithin } from '../image/resize';
+import { fitWithin } from '../image/fitWithin';
 import type { Size } from '../types';
 import {
   DEFAULT_BUDGET_BYTES,

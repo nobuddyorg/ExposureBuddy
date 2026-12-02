@@ -1,13 +1,14 @@
 import { identityHomography, scaleHomography } from '../geometry/homography';
-import { dilateMask } from '../effects/mask';
-import type { FoundInstances } from '../effects/instances';
-import type { DetectionDetail } from '../effects/tiles';
+import { dilateMask } from '../effects/dilateMask';
+import type { FoundInstances } from '../effects/instanceMask';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import { emptySmearSum } from '../effects/smear';
 import { toRgba } from '../image/banded';
 import { warpRgba } from '../warp/warp';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import { spreadOut } from './blurFrames';
+import { moverShadows, SHADOW_REACH_SHARE } from './moverShadows';
 import { sortInstances } from './movingInstances';
 import {
   frameDeviation,
@@ -185,15 +186,20 @@ export function createMoversService(
         change,
       }),
     );
+    const share = (mask: GrayImage, fraction: number) =>
+      Math.max(1, Math.round(fraction * Math.max(mask.width, mask.height)));
     const grow = (mask: GrayImage) =>
-      dilateMask(
-        mask,
-        Math.max(
-          1,
-          Math.round(MOVER_MARGIN_SHARE * Math.max(mask.width, mask.height)),
-        ),
-      );
+      dilateMask(mask, share(mask, MOVER_MARGIN_SHARE));
     const masks = sorted.map(({ moving }) => grow(moving));
+    // Darker than the background beside a mover, in its own frame only: its shadow, which Remove leaves out with it.
+    const shadows = masks.map((movers, index) =>
+      moverShadows({
+        frame: aligned[index],
+        background: median,
+        movers,
+        reach: share(movers, SHADOW_REACH_SHARE),
+      }),
+    );
     // Still, but livelier than a statue: people who stand about, which the trails may blur; statues are left alone.
     const standing = sorted.map(({ still }) =>
       standingAreas(grow(still), change),
@@ -219,9 +225,10 @@ export function createMoversService(
         id,
         masks,
         standing,
+        shadows,
         ...(trailed && { trail: trailed }),
       },
-      transferablesOf({ masks, standing, trailed }),
+      transferablesOf({ masks, standing, shadows, trailed }),
     );
   };
 

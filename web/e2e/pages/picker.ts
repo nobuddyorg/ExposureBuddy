@@ -5,7 +5,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 type Quality = 'low' | 'standard' | 'high' | 'original';
 type Detail = 'fast' | 'thorough';
-type Movers = 'classic' | 'blur';
+type Movers = 'classic' | 'remove' | 'blur';
 type Standing = 'keep' | 'soft' | 'strong';
 type Box = { x: number; y: number; width: number; height: number };
 

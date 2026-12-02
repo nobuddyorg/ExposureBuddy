@@ -37,6 +37,7 @@ const MOVERS: KeptMovers = {
   detail: 'fast',
   moving: [mask(2)],
   standing: [mask(2)],
+  shadows: [mask(2)],
 };
 const WORK: KeptWork = { alignment: ALIGNMENT, movers: MOVERS };
 const RUN: RunKey = { files, reference: 1, sizing: SIZING, detail: 'fast' };
@@ -91,11 +92,15 @@ describe('reusedSteps', () => {
 });
 
 describe('moversBytes', () => {
-  it('adds up the bytes of every mask of both kinds', () => {
+  it('adds up the bytes of every mask of the three kinds', () => {
     expect(
-      moversBytes({ moving: [mask(3), mask(4)], standing: [mask(5)] }),
-    ).toBe(12);
-    expect(moversBytes({ moving: [], standing: [] })).toBe(0);
+      moversBytes({
+        moving: [mask(3), mask(4)],
+        standing: [mask(5)],
+        shadows: [mask(6)],
+      }),
+    ).toBe(18);
+    expect(moversBytes({ moving: [], standing: [], shadows: [] })).toBe(0);
   });
 });
 

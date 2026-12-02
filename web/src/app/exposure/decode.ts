@@ -1,4 +1,4 @@
-import { fitWithin } from '../vision/image/resize';
+import { fitWithin } from '../vision/image/fitWithin';
 import { chooseWorkingSize } from '../vision/pipeline/budget';
 import type {
   DecodedReference,

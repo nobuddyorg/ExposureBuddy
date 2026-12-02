@@ -1,8 +1,8 @@
 import { applyHomography, invertHomography } from '../geometry/homography';
 import { indices } from '../indices';
-import { containsPoint } from '../quality/rect';
+import { containsPoint } from '../containsPoint';
 import type { GrayImage, Homography, Point, Size } from '../types';
-import { isOnInstance, type InstanceMask } from './instances';
+import { isOnInstance, type InstanceMask } from './instanceMask';
 
 /** The inverse of `homography`; throws when it is singular. */
 function inverted(homography: Homography): Homography {

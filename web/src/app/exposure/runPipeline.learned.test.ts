@@ -92,7 +92,7 @@ const stack: FakeHandler = (request) => {
       transfer: [],
     };
   if (request.type === 'stack-rows')
-    return { response: { type: 'stacked', id }, transfer: [] };
+    return { response: { type: 'stacked', id, unseen: 0 }, transfer: [] };
   return { response: { type: 'added', id }, transfer: [] };
 };
 

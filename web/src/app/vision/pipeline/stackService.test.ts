@@ -35,6 +35,7 @@ function fakeSession() {
       onProgress?.(1);
     }),
     addRows: vi.fn(() => session.calls.push('rows')),
+    unseenPixels: vi.fn(() => 17),
     render: vi.fn(() => image(5)),
     renderReference: vi.fn(() => image(7)),
     dispose: vi.fn(),
@@ -86,7 +87,7 @@ describe('createStackService', () => {
 
     const rows = { start: 0, end: 64 };
     await expect(serve({ type: 'stack-rows', id: 4, rows })).resolves.toEqual({
-      response: { type: 'stacked', id: 4 },
+      response: { type: 'stacked', id: 4, unseen: 17 },
       transfer: [],
     });
     expect(session.stackRows).toHaveBeenCalledWith(rows, expect.any(Function));

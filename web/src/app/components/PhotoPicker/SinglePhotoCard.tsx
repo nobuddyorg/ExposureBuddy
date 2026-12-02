@@ -15,7 +15,7 @@ import { useI18n } from '../../i18n/useI18n';
 import {
   DETECTION_DETAILS,
   type DetectionDetail,
-} from '../../vision/effects/tiles';
+} from '../../vision/effects/detectionDetail';
 import type { OutputQuality } from '../../vision/pipeline/budget';
 import {
   defaultSingleQuality,

@@ -67,6 +67,24 @@ const config = {
       },
     },
     {
+      name: 'components-take-no-worker-kernels',
+      severity: 'error',
+      comment:
+        'The bundler ships a module whole, and page.coverage cannot see the workers: a component that takes one value from a ' +
+        'kernel module brings every worker-only function in it to the page. Components take values only from the vision/ ' +
+        'modules that hold what the main thread runs and nothing else; a type import is erased and goes anywhere.',
+      from: {
+        path: '^src/app/components/',
+        pathNot: '\\.test(-support)?\\.tsx?$',
+      },
+      to: {
+        path: '^src/app/vision/',
+        pathNot:
+          '^src/app/vision/(types|indices|image/brush|stack/(compositeParams|ghostMask)|pipeline/(budget|outputSize)|effects/(detectionDetail|effectParams|peopleEdit|dilateMask))\\.ts$',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
       name: 'ml-runtime-in-one-place',
       severity: 'error',
       comment:

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   FoundInstances,
   InstanceMask,
-} from '../../vision/effects/instances';
+} from '../../vision/effects/instanceMask';
 import {
   PAINTED_IN,
   PAINTED_OUT,

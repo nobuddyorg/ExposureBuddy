@@ -29,13 +29,18 @@ function residualCell(residual: RegionResidual): string {
 
 function setup(burst: string, run: BurstRun): string {
   const { plan, result, source } = run;
+  const unseen =
+    run.masks.length === 0
+      ? ''
+      : ` No photo showed the scene behind the movers on ${fixed(100 * result.unseenShare)} % of the result.`;
   return [
     `### ${burst}`,
     '',
     `${run.frames.length} photos of ${source.width} × ${source.height}, reference ${run.frames[run.reference]}. ` +
       `Output size ${run.quality}: working size ${plan.width} × ${plan.height} in ${plan.passes} pass(es), ` +
       `result ${result.width} × ${result.height}, ${result.alignedCount} of ${result.totalCount} photos stacked. ` +
-      `Node ${process.version}, the app's services in one thread (the plan counts ${plan.alignWorkers} align workers).`,
+      `Node ${process.version}, the app's services in one thread (the plan counts ${plan.alignWorkers} align workers).` +
+      unseen,
   ].join('\n');
 }
 
@@ -109,8 +114,15 @@ function sharpnessTable(
 
 function groundTable(
   scores: BurstScores,
-  pictures: readonly Picture[],
+  measured: { readonly pictures: readonly Picture[]; readonly masked: boolean },
 ): string {
+  const { pictures, masked } = measured;
+  const unseen = masked
+    ? [
+        '',
+        `No photo showed ${fixed(100 * scores.groundUnseen, 1)} % of the ground region behind the movers.`,
+      ]
+    : [];
   return [
     "Ghost residue on the ground region, in 8-bit levels: mean distance from the region's own median luma, and from its median chroma (Cb, Cr). " +
       "The paving's own pattern is part of both numbers; compare rows, not with zero.",
@@ -124,6 +136,7 @@ function groundTable(
         pictures[index].seconds === 0 ? '–' : fixed(pictures[index].seconds, 1),
       ]),
     ),
+    ...unseen,
   ].join('\n');
 }
 
@@ -143,6 +156,6 @@ export function burstReport(
     timeAndMemory(run),
     residualTable(run, regions, scores),
     sharpnessTable(scores, pictures),
-    groundTable(scores, pictures),
+    groundTable(scores, { pictures, masked: run.masks.length > 0 }),
   ].join('\n\n');
 }

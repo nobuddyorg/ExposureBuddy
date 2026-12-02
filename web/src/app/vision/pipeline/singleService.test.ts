@@ -7,7 +7,7 @@ import {
 } from '../effects/peopleEdit';
 
 import { EFFECTS } from '../effects/effectParams';
-import { dilateMask } from '../effects/mask';
+import { dilateMask } from '../effects/dilateMask';
 import { growRadius, prepareScene, renderScene } from '../effects/render';
 import {
   foundIn,
@@ -15,7 +15,7 @@ import {
   solidImage,
   withRect,
 } from '../effects/effects.test-support';
-import type { DetectionDetail } from '../effects/tiles';
+import type { DetectionDetail } from '../effects/detectionDetail';
 import type { GrayImage, RgbaImage } from '../types';
 import type { SingleStage, SingleWorkerResponse } from './singleProtocol';
 import {

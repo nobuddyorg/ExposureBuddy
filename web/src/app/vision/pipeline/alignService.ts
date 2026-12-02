@@ -5,7 +5,8 @@ import type {
   Decoders,
   Served,
 } from './protocol';
-import { transferablesOf, unexpectedRequest } from './protocol';
+import { transferablesOf } from './protocol';
+import { unexpectedRequest } from './unexpectedRequest';
 import { warpPlaced } from '../warp/warp';
 import type { RgbaImage, Size } from '../types';
 import type { AlignOutcome, AlignReference } from './alignment';

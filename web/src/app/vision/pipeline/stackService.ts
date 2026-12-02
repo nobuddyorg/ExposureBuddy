@@ -3,7 +3,8 @@ import type {
   StackWorkerRequest,
   StackWorkerResponse,
 } from './protocol';
-import { transferablesOf, unexpectedRequest } from './protocol';
+import { transferablesOf } from './protocol';
+import { unexpectedRequest } from './unexpectedRequest';
 import type { StackSession } from './stackSession';
 
 export type StackService = (
@@ -46,7 +47,7 @@ export function createStackService(
         session.stackRows(request.rows, (fraction) =>
           postProgress({ type: 'stack-progress', id, fraction }),
         );
-        return served({ type: 'stacked', id });
+        return served({ type: 'stacked', id, unseen: session.unseenPixels() });
       case 'add-rows':
         session.addRows(request.index, request.frame, request.rows);
         return served({ type: 'added', id });

@@ -7,7 +7,8 @@ import {
   invertHomography,
 } from '../geometry/homography';
 import type { GrayImage, Homography } from '../types';
-import { unionMask, type InstanceMask } from './instances';
+import { unionMask } from './instances';
+import type { InstanceMask } from './instanceMask';
 import { placedPixels, warpMask } from './warpMask';
 
 function maskOf(

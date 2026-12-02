@@ -107,7 +107,7 @@ const stack: FakeHandler = (request) => {
       transfer: [],
     };
   if (request.type === 'stack-rows')
-    return { response: { type: 'stacked', id }, transfer: [] };
+    return { response: { type: 'stacked', id, unseen: 0 }, transfer: [] };
   return { response: { type: 'added', id }, transfer: [] };
 };
 
@@ -126,6 +126,7 @@ const answer = (request: Record<string, unknown> & { id: number }) => ({
         id: request.id,
         masks: masksFor(request),
         standing: masksFor(request),
+        shadows: masksFor(request),
         trail: TRAIL,
       }) as unknown as WorkerMessage,
   transfer: [],
@@ -231,18 +232,19 @@ describe('runPipeline, keeping what it worked out', () => {
     expect(last.movers).toMatchObject({ detail: 'fast' });
     expect(last.movers?.moving).toHaveLength(3);
     expect(last.movers?.standing).toHaveLength(3);
+    expect(last.movers?.shadows).toHaveLength(3);
   });
 
   it('keeps no masks beyond their share of the budget', async () => {
-    // Six masks of four bytes: 24 bytes, over a quarter of 95.
+    // Nine masks of four bytes: 36 bytes, over a quarter of 143.
     const { onKeep, result } = start({
       movers: movers('fast'),
-      budgetBytes: 95,
+      budgetBytes: 143,
     });
     await result;
     expect(onKeep).toHaveBeenCalledOnce();
     expect(onKeep.mock.calls[0][0].movers).toBeUndefined();
-    const fits = start({ movers: movers('fast'), budgetBytes: 96 });
+    const fits = start({ movers: movers('fast'), budgetBytes: 144 });
     await fits.result;
     expect(fits.onKeep).toHaveBeenCalledTimes(2);
   });
@@ -383,6 +385,25 @@ describe('runPipeline, taking kept work over', () => {
     expect(workers.stacks[0].sent).toContainEqual(
       expect.objectContaining({ type: 'set-trail', frames: TRAIL.frames }),
     );
+  });
+
+  it('removes the movers again from the kept masks without a model, their shadows with them', async () => {
+    const kept = await keptBy({ movers: movers('fast') });
+    const { workers, progress, onKeep, result } = start(
+      { movers: { ...movers('fast'), trail: undefined } },
+      kept,
+    );
+    await result;
+    expect(workers.singles).toHaveLength(0);
+    const masks = workers.stacks[0].sent.filter(
+      (message) => message.type === 'add-mask',
+    );
+    expect(masks.map((message) => message.index)).toEqual(['reference', 0, 2]);
+    expect(masks.map((message) => message.mask)).toEqual(
+      kept.movers?.moving.map((moving) => ({ ...moving })),
+    );
+    expect(progress[0].reused).toEqual(['aligning', 'movers']);
+    expect(onKeep).not.toHaveBeenCalled();
   });
 
   it('searches again for another detail, and keeps the new masks beside the alignment it took over', async () => {

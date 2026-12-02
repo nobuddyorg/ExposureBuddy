@@ -3,15 +3,15 @@ import {
   addInstance,
   findInstances,
   readingOrder,
-  type FoundInstances,
   type InstanceChoice,
-  type InstanceMask,
   type SegmentationOutputs,
 } from '../../vision/effects/instances';
-import {
-  detectionRegions,
-  type DetectionDetail,
-} from '../../vision/effects/tiles';
+import type {
+  FoundInstances,
+  InstanceMask,
+} from '../../vision/effects/instanceMask';
+import { detectionRegions } from '../../vision/effects/tiles';
+import type { DetectionDetail } from '../../vision/effects/detectionDetail';
 import type { SingleSteps } from '../../vision/pipeline/singleService';
 import { DETECTION_UNSUPPORTED_MESSAGE } from '../../vision/pipeline/singleProtocol';
 import { SEARCH_FLOOR } from '../../vision/pipeline/movingInstances';

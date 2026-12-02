@@ -206,7 +206,12 @@ export type StackWorkerResponse =
       readonly fraction: number;
     }
   | ({ readonly type: 'cropped'; readonly id: number } & StackSummary)
-  | { readonly type: 'stacked'; readonly id: number }
+  | {
+      readonly type: 'stacked';
+      readonly id: number;
+      /** Pixels of the crop stacked so far that every frame's mask hides: holes the first render fills. */
+      readonly unseen: number;
+    }
   | {
       readonly type: 'rendered';
       readonly id: number;
@@ -228,14 +233,6 @@ export const NO_OVERLAP_MESSAGE = 'The aligned photos share no common area.';
 
 export type WorkerRequest = AlignWorkerRequest | StackWorkerRequest;
 export type WorkerResponse = AlignWorkerResponse | StackWorkerResponse;
-
-/** A message `handler` was never meant to get: names what arrived, so a misrouted port is diagnosable. */
-export function unexpectedRequest(handler: string, request: unknown): Error {
-  const type = (request as { type?: unknown } | null)?.type;
-  return new Error(
-    `The ${handler} got a request it does not know: ${String(type)}.`,
-  );
-}
 
 export type StackProgress = Extract<
   StackWorkerResponse,

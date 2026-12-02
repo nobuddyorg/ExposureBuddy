@@ -1,4 +1,6 @@
 import { rgbaToGray } from '../../vision/image/gray';
+import { indices } from '../../vision/indices';
+import { hiddenFlagsOfRow } from '../../vision/stack/hiddenFrames';
 import { laplacianVariance } from '../../vision/quality/laplacianVariance';
 import {
   regionResidual,
@@ -46,6 +48,25 @@ export interface BurstScores {
   readonly sharpness: readonly PatchSharpness[];
   /** Per picture, how far the ground region strays from its own median colour. */
   readonly ground: readonly ColourDeviation[];
+  /** The share of the ground region every photo's mask hides, so the fill stands in for it; 0 without movers. */
+  readonly groundUnseen: number;
+}
+
+/** The share of `rect` (crop coordinates) where every mask the stack was given hides the pixel. */
+function unseenShare(run: BurstRun, rect: Rect): number {
+  if (run.masks.length === 0) return 0;
+  const flags = new Uint8Array(run.masks.length);
+  let unseen = 0;
+  for (const y of indices(rect.height)) {
+    const shown = hiddenFlagsOfRow(
+      run.masks,
+      run.plan,
+      run.crop.y + rect.y + y,
+    );
+    for (const x of indices(rect.width))
+      if (!shown(run.crop.x + rect.x + x, flags)) unseen += 1;
+  }
+  return unseen / (rect.width * rect.height);
 }
 
 /** Where a region marked on the reference photo lies in the crop-sized pictures. */
@@ -98,5 +119,6 @@ export function scoreBurst(
       };
     }),
     ground: pictures.map((picture) => regionDeviation(picture.image, ground)),
+    groundUnseen: unseenShare(run, ground),
   };
 }
