@@ -29,6 +29,8 @@ export interface InstanceMask {
   readonly bounds: Rect;
   /** `bounds.width × bounds.height` bytes, row by row: 255 on the instance, 0 beside it. */
   readonly data: Uint8Array;
+  /** How sure the model is, 0–1, that it shows one of the wanted classes; an instance seen twice keeps the surer. */
+  readonly score: number;
 }
 
 /** The instances found in a photo of `width × height`, each one once. */
@@ -41,19 +43,29 @@ export const SAME_INSTANCE_SHARE = 0.5;
 
 const probability = (logit: number) => 1 / (1 + Math.exp(-logit));
 
+/** Per query, the probability that it shows one of `classes`: the largest of theirs. */
+function queryScores(
+  outputs: SegmentationOutputs,
+  classes: readonly number[],
+): number[] {
+  const queries = outputs.masks.length / outputs.maskSide ** 2;
+  const slots = outputs.labels.length / queries;
+  return indices(queries).map((query) =>
+    Math.max(
+      ...classes.map((slot) =>
+        probability(outputs.labels[query * slots + slot]),
+      ),
+    ),
+  );
+}
+
 /** The queries the model is surer than `minimumProbability` show one of `classes`, in query order. */
 export function foundQueries(
   outputs: SegmentationOutputs,
   choice: InstanceChoice,
 ): number[] {
-  const queries = outputs.masks.length / outputs.maskSide ** 2;
-  const slots = outputs.labels.length / queries;
-  return indices(queries).filter((query) =>
-    choice.classes.some(
-      (slot) =>
-        probability(outputs.labels[query * slots + slot]) >
-        choice.minimumProbability,
-    ),
+  return queryScores(outputs, choice.classes).flatMap((score, query) =>
+    score > choice.minimumProbability ? [query] : [],
   );
 }
 
@@ -62,7 +74,7 @@ function cutOut(
   mask: GrayImage,
   bounds: Rect,
   offset: { readonly x: number; readonly y: number },
-): InstanceMask {
+): Omit<InstanceMask, 'score'> {
   const data = new Uint8Array(bounds.width * bounds.height);
   for (const y of indices(bounds.height)) {
     const start = (bounds.y + y) * mask.width + bounds.x;
@@ -74,7 +86,7 @@ function cutOut(
   };
 }
 
-/** Every found instance, marked where its mask logit stretched onto `region` is positive; one with no such pixel is left out. */
+/** Every found instance with its score, marked where its mask logit stretched onto `region` is positive; one with no such pixel is left out. */
 export function findInstances(
   outputs: SegmentationOutputs,
   settings: InstanceChoice & { readonly region: Rect },
@@ -83,6 +95,7 @@ export function findInstances(
   const side = outputs.maskSide;
   const rows = bilinearTaps(region.height, side);
   const columns = bilinearTaps(region.width, side);
+  const scores = queryScores(outputs, settings.classes);
   return foundQueries(outputs, settings).flatMap((query) => {
     const start = query * side * side;
     const read = (y: number, x: number) => outputs.masks[start + y * side + x];
@@ -98,7 +111,9 @@ export function findInstances(
       }
     }
     const bounds = maskBounds(marked, 0);
-    return bounds ? [cutOut(marked, bounds, region)] : [];
+    return bounds
+      ? [{ ...cutOut(marked, bounds, region), score: scores[query] }]
+      : [];
   });
 }
 
@@ -129,7 +144,10 @@ function sharedArea(first: InstanceMask, second: InstanceMask): number {
 }
 
 /** Adds `instance` into `target`, which covers at least its bounds: the larger value per pixel. */
-function addInto(target: InstanceMask, instance: InstanceMask): void {
+function addInto(
+  target: Omit<InstanceMask, 'score'>,
+  instance: Omit<InstanceMask, 'score'>,
+): void {
   const { bounds } = instance;
   for (const row of indices(bounds.height)) {
     const into =
@@ -162,7 +180,11 @@ function unite(first: InstanceMask, second: InstanceMask): InstanceMask {
         second.bounds.y + second.bounds.height,
       ) - y,
   };
-  const united = { bounds, data: new Uint8Array(bounds.width * bounds.height) };
+  const united = {
+    bounds,
+    data: new Uint8Array(bounds.width * bounds.height),
+    score: Math.max(first.score, second.score),
+  };
   for (const part of [first, second]) addInto(united, part);
   return united;
 }

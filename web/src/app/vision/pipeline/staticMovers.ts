@@ -5,10 +5,11 @@ import type { GrayImage, RgbaImage } from '../types';
 
 const CHANNELS = 3;
 const RGBA = 4;
+const OPAQUE = 255;
 
 /**
- * An area of a mask whose pixels change less than this between the frames, on average (levels 0–255), is a thing that stands still
- * (a statue the model took for a person), not a mover; measured on a crowded square: such areas 9.5, people 29 and up.
+ * A detection whose pixels change less than this between the frames, on average (levels 0–255), stands still unless its own frame
+ * shows it moving (movingInstances.ts); measured on a crowded square: statues 9.5, people 29 and up.
  */
 export const STATIC_LEVEL = 18;
 
@@ -21,44 +22,69 @@ export const STATUE_LEVEL = 14;
 /** Areas of fewer pixels than this are not judged: their average says too little. */
 export const MIN_JUDGED_AREA = 200;
 
-/** Per pixel, the mean over frames and channels of how far a frame is from the per-pixel median of all frames (levels 0–255). */
-export function temporalDeviation(frames: readonly RgbaImage[]): Float32Array {
+/** Per pixel and channel, the median of the frames (the lower middle and the one above it averaged for an even count); opaque. */
+export function medianFrame(frames: readonly RgbaImage[]): RgbaImage {
   const [first] = frames;
-  const pixels = first ? first.width * first.height : 0;
-  const deviation = new Float32Array(pixels);
+  const size = first
+    ? { width: first.width, height: first.height }
+    : { width: 0, height: 0 };
+  const data = new Uint8ClampedArray(size.width * size.height * RGBA).fill(
+    OPAQUE,
+  );
   const samples = new Uint8Array(frames.length);
-  for (const pixel of indices(pixels)) {
-    let sum = 0;
+  for (const pixel of indices(size.width * size.height)) {
     for (const channel of indices(CHANNELS)) {
+      const at = pixel * RGBA + channel;
       frames.forEach((frame, index) => {
-        samples[index] = frame.data[pixel * RGBA + channel];
+        samples[index] = frame.data[at];
       });
-      const median = selectMedian(samples, frames.length);
-      // The selection only reorders the samples, and the sum does not care about order.
-      samples.forEach((value) => {
-        sum += Math.abs(value - median);
-      });
+      data[at] = selectMedian(samples, frames.length);
     }
-    deviation[pixel] = sum / (CHANNELS * frames.length);
   }
+  return { ...size, data };
+}
+
+/** Per pixel, the mean over the colour channels of how far `frame` is from `median` (levels 0–255). */
+export function frameDeviation(
+  frame: RgbaImage,
+  median: RgbaImage,
+): Float32Array {
+  const deviation = new Float32Array(frame.width * frame.height);
+  addDeviation(deviation, { frame, median, weight: 1 });
   return deviation;
 }
 
-/** `mask` without the areas that stand still: those of at least MIN_JUDGED_AREA pixels whose mean `deviation` is below `level`. */
-export function withoutStaticAreas(
-  mask: GrayImage,
-  deviation: Float32Array,
-  level = STATIC_LEVEL,
-): GrayImage {
-  const data = Uint8Array.from(mask.data);
-  for (const area of areasOf(mask)) {
-    if (area.length < MIN_JUDGED_AREA) continue;
-    const mean =
-      area.reduce((sum, pixel) => sum + deviation[pixel], 0) / area.length;
-    if (mean >= level) continue;
-    for (const pixel of area) data[pixel] = 0;
-  }
-  return { width: mask.width, height: mask.height, data };
+/** Per pixel, the mean over the frames of `frameDeviation` from their `median` (`medianFrame`). */
+export function temporalDeviation(
+  frames: readonly RgbaImage[],
+  median: RgbaImage,
+): Float32Array {
+  const deviation = new Float32Array(median.width * median.height);
+  for (const frame of frames)
+    addDeviation(deviation, { frame, median, weight: 1 / frames.length });
+  return deviation;
+}
+
+// The channels written out, one pass: this runs over every pixel of every frame of a burst.
+function addDeviation(
+  sum: Float32Array,
+  term: {
+    readonly frame: RgbaImage;
+    readonly median: RgbaImage;
+    readonly weight: number;
+  },
+): void {
+  const { frame, median } = term;
+  const scale = term.weight / CHANNELS;
+  sum.forEach((value, pixel) => {
+    const at = pixel * RGBA;
+    sum[pixel] =
+      value +
+      (Math.abs(frame.data[at] - median.data[at]) +
+        Math.abs(frame.data[at + 1] - median.data[at + 1]) +
+        Math.abs(frame.data[at + 2] - median.data[at + 2])) *
+        scale;
+  });
 }
 
 /** The areas of `mask` that stand about like people do: judged, still, but with a little more life in them than a statue has. */

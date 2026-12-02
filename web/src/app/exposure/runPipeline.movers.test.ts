@@ -159,7 +159,7 @@ describe('runPipeline with movers', () => {
     await result;
     const [, masks] = workers.singles[0].sent;
     const { searched } = masks as unknown as { searched: MoversSearch };
-    expect(searched.found.map((mask) => mask.data[0])).toEqual(
+    expect(searched.found.map((photo) => photo.instances[0].data[0])).toEqual(
       [...'bac'].map((letter) => letter.charCodeAt(0)),
     );
     expect(searched.images).toHaveLength(3);
@@ -298,7 +298,7 @@ describe('runPipeline with movers', () => {
       await result;
       const [, masks] = workers.singles[0].sent;
       const { searched } = masks as unknown as { searched: MoversSearch };
-      expect(searched.found.map((mask) => mask.data[0])).toEqual(
+      expect(searched.found.map((photo) => photo.instances[0].data[0])).toEqual(
         [...'bac'].map((letter) => letter.charCodeAt(0)),
       );
       expect(searched.images).toHaveLength(3);

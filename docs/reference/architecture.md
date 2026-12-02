@@ -41,10 +41,10 @@ web/src/app/
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
     effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
-                   (instances: one per instance, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
+                   (instances: one per instance with its score, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
                    the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
                    displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
@@ -355,8 +355,9 @@ aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
 stacked frames, in that order): it decodes each at the alignment size and finds people, vehicles and
 animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
 `bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
-with one model load and the same regions as the single-photo mode, and answers
-`movers-searched` with the decoded photos and the masks, moved out. How many search
+with one model load and the same regions as the single-photo mode, keeping every
+instance the model is more than 10 % sure of with its score, and answers
+`movers-searched` with the decoded photos and those instances, moved out. How many search
 at once is `moverFinders` (`vision/pipeline/moverFinders.ts`): one where the model
 runs on WebGPU (`useInferenceBackend` asks the browser for an adapter when the
 page opens, and assumes WebGPU until it has answered), else as many as the pool
@@ -365,8 +366,14 @@ the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memo
 (768 MiB) searches on one. The others stop once their share is searched. The first
 then gets `movers-masks` with every file and transform and what all the searches
 answered, in the order of the photos; it moves
-each mask onto the reference (`effects/warpMask.ts`) and grows it by 1.2 % of
-the long edge. The coordinator hands the masks to the stack worker
+each instance onto the reference (`effects/warpMask.ts`) and judges it there against the
+frames laid over the reference (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
+a mover is an instance whose own frame lies at least 18 levels from the per-pixel median of
+all frames over its pixels, or one the model is more than 30 % sure of that is under 200 pixels
+or whose pixels change by 18 levels or more on average over the burst. An instance the model is
+unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
+someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into
+its mask. The coordinator hands the masks to the stack worker
 (`add-mask`, by burst index or `reference`). Once every frame has one,
 `stackRows` takes the background median over the frames that show no mover at
 a pixel; where every frame does, the pixel is a hole that the session fills
@@ -379,8 +386,9 @@ less than three times), decodes and aligns those frames at the working size and
 smears every mover along its step (`effects/smear.ts`): each pixel under the
 mover's soft mask is stamped at every position of the path, so the streak joins
 one sample to the next as a long exposure would. The last sample's movers
-streak back along the way they came. People who stand about (found by the model,
-but unchanged between the frames, or moving less than 0.6 % of the long edge)
+streak back along the way they came. People who stand about (the still instances,
+grown alike, whose pixels change by 14 to 18 levels over the burst, or movers that
+move less than 0.6 % of the long edge)
 are blurred sideways by the choice in the picker, or left alone. The answer is
 the masks, the standing areas and the sums of premultiplied colour and coverage
 (`pipeline/trail.ts`), moved to the coordinator, which sends them to the stack worker after the last strip as

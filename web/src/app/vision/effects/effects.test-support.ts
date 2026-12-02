@@ -55,6 +55,6 @@ export function foundIn(mask: GrayImage): FoundInstances {
   return {
     width,
     height,
-    instances: [{ bounds: { x: 0, y: 0, width, height }, data }],
+    instances: [{ score: 0.9, bounds: { x: 0, y: 0, width, height }, data }],
   };
 }

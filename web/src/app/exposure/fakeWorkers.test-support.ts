@@ -139,7 +139,13 @@ export function fakeSearch(
       found: files.map((file) => ({
         width: 1,
         height: 1,
-        data: Uint8Array.of(file.name?.charCodeAt(0) ?? 0),
+        instances: [
+          {
+            bounds: { x: 0, y: 0, width: 1, height: 1 },
+            data: Uint8Array.of(file.name?.charCodeAt(0) ?? 0),
+            score: 0.9,
+          },
+        ],
       })),
     } as WorkerMessage,
     transfer: [],

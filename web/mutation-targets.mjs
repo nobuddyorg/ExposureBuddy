@@ -36,6 +36,7 @@ export const MUTATE_TARGETS = [
   'src/app/vision/effects/warpMask.ts',
   'src/app/vision/pipeline/blurFrames.ts',
   'src/app/vision/pipeline/staticMovers.ts',
+  'src/app/vision/pipeline/movingInstances.ts',
   'src/app/vision/pipeline/areas.ts',
   'src/app/vision/pipeline/trackAreas.ts',
   'src/app/vision/pipeline/trail.ts',

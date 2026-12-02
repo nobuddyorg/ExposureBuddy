@@ -51,10 +51,12 @@ const twoFound: FoundInstances = {
   height: 30,
   instances: [
     {
+      score: 0.9,
       bounds: { x: 20, y: 5, width: 6, height: 12 },
       data: new Uint8Array(72).fill(255),
     },
     {
+      score: 0.9,
       bounds: { x: 45, y: 10, width: 5, height: 15 },
       data: new Uint8Array(75).fill(255),
     },

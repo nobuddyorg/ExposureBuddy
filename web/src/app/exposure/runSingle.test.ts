@@ -26,6 +26,7 @@ const PEOPLE: FoundInstances = {
   height: 3,
   instances: [
     {
+      score: 0.9,
       bounds: { x: 1, y: 0, width: 1, height: 2 },
       data: Uint8Array.of(255, 255),
     },

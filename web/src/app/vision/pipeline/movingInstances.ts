@@ -1,0 +1,81 @@
+import type { FoundInstances } from '../effects/instances';
+import { placedPixels } from '../effects/warpMask';
+import type { GrayImage, Homography } from '../types';
+import { MIN_JUDGED_AREA, STATIC_LEVEL } from './staticMovers';
+
+const MARKED = 255;
+
+/** Above this score the model's word counts on its own; at or below it, down to the search's floor, only motion confirms a detection. */
+export const SURE_SCORE = 0.3;
+
+/** The movers search keeps detections above this score, so motion can confirm those the model is unsure of. */
+export const SEARCH_FLOOR = 0.1;
+
+/** One detection laid onto the reference, measured against the burst. */
+export interface JudgedInstance {
+  readonly score: number;
+  /** Its pixels on the reference. */
+  readonly area: number;
+  /** Mean distance of its own frame from the per-pixel median over its pixels (`frameDeviation`). */
+  readonly motion: number;
+  /** Mean of the burst's `temporalDeviation` over its pixels. */
+  readonly change: number;
+}
+
+/**
+ * Whether a detection is a mover: its own frame is as far from the median as a mover's pixels are over the burst (`STATIC_LEVEL`), or
+ * the model is sure of it and it is too small to judge or its pixels change between the frames as a crowd's do. A statue the model is
+ * sure of does neither; an unsure detection needs to move. A lone walker changes a pixel in one frame of many, which only the first sees.
+ */
+export function isMover(instance: JudgedInstance): boolean {
+  if (instance.motion >= STATIC_LEVEL) return true;
+  if (instance.score <= SURE_SCORE) return false;
+  return instance.area < MIN_JUDGED_AREA || instance.change >= STATIC_LEVEL;
+}
+
+/** The detections of one photo, sorted after their move onto the reference: movers, and still ones the model is sure of. */
+export interface SortedInstances {
+  readonly moving: GrayImage;
+  readonly still: GrayImage;
+}
+
+// An instance laid wholly off the reference has no pixels: its means are NaN, and it marks nothing whatever it is judged.
+const meanAt = (pixels: readonly number[], values: Float32Array) =>
+  pixels.reduce((sum, pixel) => sum + values[pixel], 0) / pixels.length;
+
+function markAll(target: Uint8Array, pixels: readonly number[]): void {
+  for (const pixel of pixels) target[pixel] = MARKED;
+}
+
+/**
+ * Moves every detection of `found` (one photo, as searched) through `homography` onto the reference, judges it by `isMover` against
+ * `motion` (that photo's `frameDeviation`) and `change` (the burst's `temporalDeviation`), and adds it to the movers or, when the
+ * model is sure of it, to the still ones; an unsure detection that does not move is left out.
+ */
+export function sortInstances(
+  found: FoundInstances,
+  burst: {
+    readonly homography: Homography;
+    readonly motion: Float32Array;
+    readonly change: Float32Array;
+  },
+): SortedInstances {
+  const size = { width: found.width, height: found.height };
+  const moving = new Uint8Array(size.width * size.height);
+  const still = new Uint8Array(size.width * size.height);
+  for (const instance of found.instances) {
+    const pixels = placedPixels(instance, burst.homography, size);
+    const judged = {
+      score: instance.score,
+      area: pixels.length,
+      motion: meanAt(pixels, burst.motion),
+      change: meanAt(pixels, burst.change),
+    };
+    if (isMover(judged)) markAll(moving, pixels);
+    else if (judged.score > SURE_SCORE) markAll(still, pixels);
+  }
+  return {
+    moving: { ...size, data: moving },
+    still: { ...size, data: still },
+  };
+}

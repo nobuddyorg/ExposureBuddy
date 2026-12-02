@@ -144,10 +144,10 @@ export type SingleWorkerResponse =
       readonly trail: MoversTrail;
     };
 
-/** Photos searched for movers: each as it was searched, and its movers as the model outlined them there, 255 on them. */
+/** Photos searched for movers: each as it was searched, and every detection the model outlined there, with its score. */
 export interface MoversSearch {
   readonly images: readonly RgbaImage[];
-  readonly found: readonly GrayImage[];
+  readonly found: readonly FoundInstances[];
 }
 
 /** The smeared movers of `frames` sampled frames added up, at the working size. */

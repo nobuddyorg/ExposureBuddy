@@ -22,10 +22,12 @@ const found: FoundInstances = {
   height: 2,
   instances: [
     {
+      score: 0.9,
       bounds: { x: 0, y: 0, width: 2, height: 2 },
       data: Uint8Array.of(255, 255, 0, 255),
     },
     {
+      score: 0.9,
       bounds: { x: 3, y: 0, width: 1, height: 1 },
       data: Uint8Array.of(255),
     },

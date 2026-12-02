@@ -41,6 +41,7 @@ function outputsOf(
 
 /** A solid instance over `bounds`. */
 const block = (bounds: Rect): InstanceMask => ({
+  score: 0.9,
   bounds,
   data: new Uint8Array(bounds.width * bounds.height).fill(255),
 });
@@ -129,6 +130,7 @@ describe('findInstances', () => {
       {
         bounds: { x: 1, y: 1, width: 2, height: 2 },
         data: Uint8Array.of(255, 0, 0, 255),
+        score: 1 / (1 + Math.exp(-3)),
       },
     ]);
   });
@@ -148,8 +150,27 @@ describe('findInstances', () => {
       {
         bounds: { x: 12, y: 20, width: 2, height: 2 },
         data: Uint8Array.of(255, 255, 255, 255),
+        score: 1 / (1 + Math.exp(-3)),
       },
     ]);
+  });
+
+  it('scores an instance by the likeliest of the wanted classes, whatever the other slots say', () => {
+    const outputs = outputsOf(
+      [
+        {
+          logits: { 0: 9, 1: logitOf(0.4), 2: logitOf(0.7) },
+          mask: [1, 1, 1, 1],
+        },
+      ],
+      SHAPE,
+    );
+    const [found] = findInstances(outputs, {
+      classes: [1, 2, 3],
+      minimumProbability: 0.3,
+      region: { x: 0, y: 0, width: 2, height: 2 },
+    });
+    expect(found.score).toBeCloseTo(0.7, 6);
   });
 
   it('leaves out an instance the model is not sure enough of, and one with no pixel inside', () => {
@@ -302,16 +323,28 @@ describe('addInstance', () => {
     expect(Array.from(merged.data)).toEqual(new Array(12).fill(255));
   });
 
+  it('keeps the surer score of an instance seen twice', () => {
+    const unsure = {
+      ...block({ x: 0, y: 0, width: 2, height: 2 }),
+      score: 0.2,
+    };
+    const sure = { ...block({ x: 0, y: 0, width: 3, height: 2 }), score: 0.8 };
+    expect(addInstance([unsure], sure)[0].score).toBe(0.8);
+    expect(addInstance([sure], unsure)[0].score).toBe(0.8);
+  });
+
   it('weighs the share against the pixels on the smaller instance, not its bounds', () => {
     // An L in a 3 × 3 box, five pixels on; the found one shares four of them, under half its box but over half its pixels.
     const bounds = { x: 0, y: 0, width: 3, height: 3 };
     const kept = {
       bounds,
       data: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 255),
+      score: 0.9,
     };
     const found = {
       bounds,
       data: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 0),
+      score: 0.9,
     };
     expect(addInstance([kept], found)).toHaveLength(1);
   });
@@ -331,10 +364,12 @@ describe('addInstance', () => {
     const falling = {
       bounds: { x: 0, y: 0, width: 2, height: 2 },
       data: Uint8Array.of(255, 0, 0, 255),
+      score: 0.9,
     };
     const rising = {
       bounds: { x: 0, y: 0, width: 2, height: 2 },
       data: Uint8Array.of(0, 255, 255, 0),
+      score: 0.9,
     };
     expect(addInstance([falling], rising)).toEqual([falling, rising]);
   });
@@ -344,6 +379,7 @@ describe('addInstance', () => {
     const empty = {
       bounds: { x: 0, y: 0, width: 2, height: 2 },
       data: new Uint8Array(4),
+      score: 0.9,
     };
     expect(addInstance([kept], empty)).toHaveLength(2);
   });
@@ -400,10 +436,12 @@ describe('unionMask and includedMask', () => {
     height: 2,
     instances: [
       {
+        score: 0.9,
         bounds: { x: 0, y: 0, width: 2, height: 1 },
         data: Uint8Array.of(255, 100),
       },
       {
+        score: 0.9,
         bounds: { x: 1, y: 0, width: 2, height: 2 },
         data: Uint8Array.of(200, 255, 0, 255),
       },
@@ -430,6 +468,7 @@ describe('unionMask and includedMask', () => {
 describe('isOnInstance', () => {
   // Two rows of three at (2, 1); the middle of the top row is off it.
   const instance: InstanceMask = {
+    score: 0.9,
     bounds: { x: 2, y: 1, width: 3, height: 2 },
     data: Uint8Array.of(255, 0, 255, 255, 255, 255),
   };

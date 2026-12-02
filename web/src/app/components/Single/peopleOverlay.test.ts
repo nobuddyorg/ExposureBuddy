@@ -15,6 +15,7 @@ const ACCENT = [242, 163, 58];
 const GREY = [200, 200, 200];
 
 const block = (x: number, y: number, side: number): InstanceMask => ({
+  score: 0.9,
   bounds: { x, y, width: side, height: side },
   data: new Uint8Array(side * side).fill(255),
 });
@@ -73,6 +74,7 @@ describe('detectionPixels', () => {
 
   it('follows the shape, not the bounds: the pixels around a hole are outline too, and the hole is clear', () => {
     const ring: InstanceMask = {
+      score: 0.9,
       bounds: { x: 0, y: 0, width: 7, height: 7 },
       data: Uint8Array.from({ length: 49 }, (_, at) => (at === 24 ? 0 : 255)),
     };

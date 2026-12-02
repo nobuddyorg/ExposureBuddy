@@ -40,10 +40,12 @@ const PEOPLE: FoundInstances = {
   height: 6,
   instances: [
     {
+      score: 0.9,
       bounds: { x: 1, y: 1, width: 2, height: 4 },
       data: new Uint8Array(8).fill(255),
     },
     {
+      score: 0.9,
       bounds: { x: 6, y: 0, width: 1, height: 3 },
       data: new Uint8Array(3).fill(255),
     },

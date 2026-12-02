@@ -196,7 +196,7 @@ describe('segmentMovers', () => {
     const frames: number[] = [];
     const { segmentMovers } = createInstanceSegmenter(open, SUPPORTED);
 
-    const masks = await segmentMovers([image(2, 2), image(3, 2)], {
+    const found = await segmentMovers([image(2, 2), image(3, 2)], {
       assetBase: ASSETS,
       detail: 'fast',
       onFrame: (done) => frames.push(done),
@@ -204,13 +204,16 @@ describe('segmentMovers', () => {
 
     expect(opened).toEqual([ASSETS]);
     expect(frames).toEqual([1, 2]);
-    expect(masks.map((mask) => [mask.width, mask.height])).toEqual([
+    expect(found.map((photo) => [photo.width, photo.height])).toEqual([
       [2, 2],
       [3, 2],
     ]);
     expect(
-      masks.every((mask) => mask.data.every((value) => value === 255)),
+      found.every((photo) =>
+        unionMask(photo).data.every((value) => value === 255),
+      ),
     ).toBe(true);
+    expect(found[0].instances[0].score).toBeCloseTo(0.9, 6);
     expect(model.released).toBe(1);
   });
 
@@ -218,27 +221,39 @@ describe('segmentMovers', () => {
     for (const slot of [...MOVER_SLOTS, 8, 10, 62]) {
       const { open } = fakeModel(() => oneInstance(slot));
       const { segmentMovers } = createInstanceSegmenter(open, SUPPORTED);
-      const [mask] = await segmentMovers([image(2, 2)], {
+      const [found] = await segmentMovers([image(2, 2)], {
         assetBase: ASSETS,
         detail: 'fast',
         onFrame: () => {},
       });
-      expect(mask.data[0], `class slot ${slot}`).toBe(
+      expect(unionMask(found).data[0], `class slot ${slot}`).toBe(
         MOVER_SLOTS.includes(slot) ? 255 : 0,
       );
     }
   });
 
-  it('reads the tiles too when thorough, and needs more than 30 % certainty', async () => {
-    const { inputs, open } = fakeModel(() => oneInstance(18, 0.29));
+  it('reads the tiles too when thorough, and keeps what is more than 10 % certain, with its score, for the motion to judge', async () => {
+    const { inputs, open } = fakeModel(() => oneInstance(18, 0.11));
     const { segmentMovers } = createInstanceSegmenter(open, SUPPORTED);
-    const [mask] = await segmentMovers([image(8, 4)], {
+    const [found] = await segmentMovers([image(8, 4)], {
       assetBase: ASSETS,
       detail: 'thorough',
       onFrame: () => {},
     });
     expect(inputs).toHaveLength(4);
-    expect(mask.data.every((value) => value === 0)).toBe(true);
+    expect(found.instances).toHaveLength(1);
+    expect(found.instances[0].score).toBeCloseTo(0.11, 6);
+  });
+
+  it('leaves out what is 10 % certain or less', async () => {
+    const { open } = fakeModel(() => oneInstance(18, 0.09));
+    const { segmentMovers } = createInstanceSegmenter(open, SUPPORTED);
+    const [found] = await segmentMovers([image(8, 4)], {
+      assetBase: ASSETS,
+      detail: 'fast',
+      onFrame: () => {},
+    });
+    expect(found.instances).toEqual([]);
   });
 
   it('says the browser cannot run it without WebAssembly SIMD', async () => {

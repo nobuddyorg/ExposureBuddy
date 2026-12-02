@@ -2,7 +2,6 @@ import { toInputTensor } from '../../vision/effects/detectionInput';
 import {
   addInstance,
   findInstances,
-  unionMask,
   readingOrder,
   type FoundInstances,
   type InstanceChoice,
@@ -15,7 +14,8 @@ import {
 } from '../../vision/effects/tiles';
 import type { SingleSteps } from '../../vision/pipeline/singleService';
 import { DETECTION_UNSUPPORTED_MESSAGE } from '../../vision/pipeline/singleProtocol';
-import type { GrayImage, RgbaImage } from '../../vision/types';
+import { SEARCH_FLOOR } from '../../vision/pipeline/movingInstances';
+import type { RgbaImage } from '../../vision/types';
 import { canRunDetection, type RuntimeScope } from './runtimeSupport';
 
 /** An opened instance segmenter: square inputs of `resolution`², one pass at a time. */
@@ -38,7 +38,8 @@ const PEOPLE: InstanceChoice = { classes: [1], minimumProbability: 0.3 };
 /** What can leave the scene between two shots: people, vehicles (bicycle to boat, no truck) and animals; a parked car stays. */
 const MOVERS: InstanceChoice = {
   classes: [1, 2, 3, 4, 5, 6, 7, 9, 16, 17, 18, 19, 20, 21],
-  minimumProbability: 0.3,
+  // Lower than for people: the burst's motion confirms or drops the unsure ones (movingInstances.ts).
+  minimumProbability: SEARCH_FLOOR,
 };
 
 type OnProgress = Parameters<SingleSteps['segmentPeople']>[1]['onProgress'];
@@ -108,17 +109,18 @@ export function createInstanceSegmenter(
         assetBase,
         () => {},
         async (model) => {
-          const masks: GrayImage[] = [];
+          const found: FoundInstances[] = [];
           for (const image of images) {
-            const found = await segmentRegions(model, image, {
-              choice: MOVERS,
-              detail,
-              onSection: () => {},
-            });
-            masks.push(unionMask(found));
-            onFrame(masks.length);
+            found.push(
+              await segmentRegions(model, image, {
+                choice: MOVERS,
+                detail,
+                onSection: () => {},
+              }),
+            );
+            onFrame(found.length);
           }
-          return masks;
+          return found;
         },
       ),
   };

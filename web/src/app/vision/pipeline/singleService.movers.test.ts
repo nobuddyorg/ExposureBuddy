@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { foundIn, rectMask, solidImage } from '../effects/effects.test-support';
 import type { DetectionDetail } from '../effects/tiles';
-import type { GrayImage, Homography, RgbaImage, Size } from '../types';
+import type { FoundInstances } from '../effects/instances';
+import type { Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import type {
   SingleWorkerRequest,
@@ -51,7 +52,7 @@ async function findMovers(
   });
 }
 
-function setup(decoded: RgbaImage, found: GrayImage[]) {
+function setup(decoded: RgbaImage, found: FoundInstances[]) {
   const progress: SingleWorkerResponse[] = [];
   const seen: {
     longEdge: number;
@@ -106,10 +107,11 @@ describe('alignedTo', () => {
 
 describe('createSingleService, movers', () => {
   const decoded = solidImage(100, 50, [10, 10, 10]);
-  const found = [
+  const masks = [
     rectMask(100, 50, { x: 10, y: 5, width: 4, height: 4 }),
     rectMask(100, 50, { x: 10, y: 5, width: 4, height: 4 }),
   ];
+  const found = masks.map(foundIn);
 
   it('decodes every photo to the alignment size and searches them all with one model load', async () => {
     const { service, seen } = setup(decoded, found);
@@ -155,7 +157,7 @@ describe('createSingleService, movers', () => {
       decode: async (file) => imageOf(file),
       decodeAt: async (file) => imageOf(file),
       segmentPeople: async () => foundIn(point),
-      segmentMovers: async (images) => images.map(() => point),
+      segmentMovers: async (images) => images.map(() => foundIn(point)),
     };
     const { response } = await findMovers(
       createSingleService(steps, () => {}),
@@ -199,8 +201,8 @@ describe('createSingleService, movers', () => {
     });
     expect(transfer).toEqual([
       decoded.data.buffer,
-      found[0].data.buffer,
-      found[1].data.buffer,
+      found[0].instances[0].data.buffer,
+      found[1].instances[0].data.buffer,
     ]);
   });
 
@@ -289,7 +291,7 @@ describe('createSingleService, movers', () => {
           decode: async (file) => imageOf(file),
           decodeAt: async (file) => imageOf(file),
           segmentPeople: async () => foundIn(still[0]),
-          segmentMovers: async () => still,
+          segmentMovers: async () => still.map(foundIn),
         };
         const { response } = await findMovers(
           createSingleService(steps, () => {}),
@@ -333,8 +335,8 @@ describe('createSingleService, movers', () => {
         id: 7,
         items: ITEMS,
         working,
-        masks: found,
-        standing: found,
+        masks,
+        standing: masks,
         trail: { standingBlur },
       }) as const satisfies SingleWorkerRequest;
 
@@ -405,12 +407,16 @@ describe('createSingleService, movers', () => {
     const BIG = { x: 10, y: 10, width: 30, height: 20 };
     const big = rectMask(100, 50, BIG);
     const still = solidImage(100, 50, [100, 100, 100]);
-    const run = async (imageOf: (file: Blob) => RgbaImage) => {
+    const run = async (imageOf: (file: Blob) => RgbaImage, score = 0.9) => {
       const steps: SingleSteps = {
         decode: async (file) => imageOf(file),
         decodeAt: async (file) => imageOf(file),
         segmentPeople: async () => foundIn(big),
-        segmentMovers: async (images) => images.map(() => big),
+        segmentMovers: async (images) =>
+          images.map(() => {
+            const [instance] = foundIn(big).instances;
+            return { ...foundIn(big), instances: [{ ...instance, score }] };
+          }),
       };
       const { response } = await findMovers(
         createSingleService(steps, () => {}),
@@ -448,6 +454,17 @@ describe('createSingleService, movers', () => {
         file === FIRST ? still : solidImage(100, 50, [220, 40, 40]);
       const masks = await run(changing);
       expect(masks[0].data[20 * 100 + 25]).toBe(255);
+    });
+
+    it('keeps a detection the model is unsure of only where its frame moves', async () => {
+      const changing = (file: Blob) =>
+        file === FIRST ? still : solidImage(100, 50, [220, 40, 40]);
+      const moved = await run(changing, 0.2);
+      expect(moved[0].data[20 * 100 + 25]).toBe(255);
+      const unmoved = await run(() => still, 0.2);
+      expect(
+        unmoved.every((mask) => mask.data.every((value) => value === 0)),
+      ).toBe(true);
     });
   });
 });

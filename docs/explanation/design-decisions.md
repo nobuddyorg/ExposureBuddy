@@ -470,7 +470,10 @@ of the long edge for them. A segmenter can take statues for people (DeepLab did)
 a deviation from the per-pixel median of 5.9 to 12.1 levels, walking people 33
 and up. So a still area is blurred as a standing person only from 14 levels
 (`STATUE_LEVEL`) up to the 18 that call it still; below that it is a statue and
-stays sharp. Someone who stands perfectly still is not told from a statue and is
+stays sharp. Since #64 every detection is judged on its own, and one whose own
+frame differs from the median by 18 levels or more moves whatever the burst's
+average says ([below](#which-detections-of-a-burst-move-and-why-their-edges-are-not-refined)).
+Someone who stands perfectly still is not told from a statue and is
 left alone; people who shift a little show up as movers with a very small step,
 and are blurred as standing people. The result is not a reconstruction of
 the scene during the exposure: the matching goes by mask areas, so a crowd that
@@ -498,6 +501,108 @@ The four ways out the issue named, each measured before it was kept or left:
 - **Keeping the masks across runs**: already there since the start-over change ([above](#why-a-second-run-of-the-same-photos-takes-the-alignment-and-the-masks-over)); a second run with another standing blur takes 3.5 to 4.3 s, nothing searched.
 
 The picker says what the table says: about 1.5 to 3 s per photo with fast on a laptop, five times that or more with thorough, longer on a phone.
+
+## Which detections of a burst move, and why their edges are not refined
+
+Two candidates of #64, each to ship only on a measured gain.
+
+**Motion-confirmed movers: kept.** Until #64 a frame's mask was the union of
+everything the model was more than 30 % sure of, grown by 1.2 %, and every
+connected area of it was dropped as still when its pixels changed by less than
+18 levels on average over the burst (`temporalDeviation`). That average divides a
+mover by the frame count: a walker who crosses a pixel in one frame of twelve
+changes it by a twelfth of their contrast. Measured on a synthetic burst made for
+it: a street of 12 frames at 960 × 640, already aligned, noise σ 2, with
+silhouettes the model takes for people (a stone statue on a pedestal, two people
+standing who sway by up to 2 px, a near walker who passes the statue and one of
+them, a faint far walker on the pavement), searched by RF-DETR-Seg Small in Node on
+ONNX Runtime Web's Wasm build. The model scored the walker 0.27 to 0.89, the people
+standing 0.07 to 0.76, the faint walker 0.05 to 0.37 and the statue 0.07 to 0.17.
+Over their pixels the burst's change was 6.3 to 7.9 levels for the walker, 4.4 to
+7.2 for the people standing and 1.5 to 5.1 for the statue, so the old test called
+all of them still and the walker was in no mask. How far a detection's own frame
+lies from the per-pixel median over its pixels (`frameDeviation`) tells them
+apart: 23.5 to 66.9 for the walker, 11.6 to 16.2 for the faint walker, 1.7 to 10.8
+for the people standing, 1.5 to 2.2 for the statue.
+
+So the search now keeps every detection above 10 % with its score, and each is
+judged on its own, ungrown, once moved onto the reference
+(`vision/pipeline/movingInstances.ts`): it moves when its own frame lies 18 levels
+or more from the median (the level that calls an area moving over the burst, so
+people who stand about, 14 to 18 on the facade series, are not turned into movers
+on average), or when the model is more than 30 % sure of it and it is under 200 px
+or its pixels change by 18 levels or more over the burst (the old test, now per
+detection: a crowd still moves, and a statue no longer rides along with the
+walker whose grown area touches it). An unsure detection that does not move is
+dropped; a sure one is still, and blurred as someone standing between 14 and 18
+levels, as before. Per figure, the share of its pixels in the movers' masks over
+the 12 frames, and in brackets the frames that mask at least half of it:
+
+| Detail | Rule | Statue | Standing, left | Standing, right | Walker | Faint walker | Background |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fast | before | 0 % | 0 % | 0 % | 0 % (0 of 12) | 0 % (0 of 12) | 0.0 % |
+| fast | per detection, above 30 % only | 3.9 % | 7.6 % | 2.7 % | 82.7 % (10 of 12) | 4.0 % (1 of 12) | 1.5 % |
+| fast | per detection, motion-confirmed from 10 % | 3.9 % | 7.9 % | 6.4 % | 100 % (12 of 12) | 4.0 % (1 of 12) | 1.8 % |
+| thorough | before | 0 % | 0 % | 0 % | 0 % (0 of 12) | 0 % (0 of 12) | 0.0 % |
+| thorough | per detection, either | 4.0 % | 6.0 % | 11.1 % | 91.3 % (11 of 12) | 7.7 % (1 of 12) | 1.9 % |
+
+The statue and the people standing are marked only under the walker's 1.2 %
+margin where it passes them; the statue's own detections are all dropped. The
+faint walker stays missed: 11.6 to 16.2 levels is as much as someone standing may
+sway, and a lower level would turn them into movers. Neither person standing is
+blurred as standing, before or after: their change, 4.4 to 7.2, is below the
+statue level, and a painted sway is not a person.
+
+On a real crowd, the cathedral burst (13 photos at 540 × 960, aligned in Node with
+the app's alignment, fast): the old rule kept 173 detections; the new one keeps
+the same 173 and 72 more, scored 0.10 to 0.30, whose frames lie 18 levels or more
+from the median. In frames 01 and 07 (6 and 3 added) every added outline is a
+person half hidden in the crowd, checked by eye. No detection the old rule kept is
+dropped. This burst has no statue low in the frame, and no real burst with one is
+in the set. Cost: judging per detection added 0.1 to 0.3 s to the 2.6 to 3.1 s of
+`movers-masks` on the synthetic burst (12 frames, 48 detections, Node, four shared
+cores, load 1.2 to 1.9; at a load of 6.7 to 8.1 the median went from 3.0 to
+3.2 s); the model's passes are unchanged. A photo's detections
+travel cut to their bounds instead of as a mask the photo's size.
+
+**Edge refinement: declined.** The candidate refined each mask against the photo
+with the guided filter of the denoising (`stack/denoise.ts`, the mask as the
+input, the photo's luma as the guide), to follow hair, bags and legs and to replace
+or shrink the 1.2 % growth. Measured on the people benchmark: the masks the app
+kept at 1600 px, stretched to the labels' 2000 px and refined there against the
+photo at its own size, then cut at a half. Scored over the people the model found
+(half of them covered or more), within 3 % of the long edge around them, so the
+people nobody found do not count against the edges; the boundary score is the
+boundary IoU within 5 px (0.25 % of the long edge) inside the outlines of the
+people and of the marks. Radii of 0.4, 0.8 and 1.6 % of the long edge and ε of
+0.001, 0.01 and 0.05 (luma 0–1) were tried; the best, 8 px and 0.01, is shown.
+Seconds per 2000 px photo in Node, on four shared cores at a load of 2 to 6:
+
+| Detail | Mask | IoU | Boundary IoU | Found people's pixels missed | Marked beside them, of their area | Seconds |
+| --- | --- | --- | --- | --- | --- | --- |
+| fast | as found | 0.849 | 0.303 | 6.5 % | 10.1 % | – |
+| fast | refined | 0.855 | 0.317 | 6.3 % | 9.6 % | 0.57 |
+| fast | grown 1.2 % | 0.512 | 0.000 | 0.0 % | 95.4 % | 0.42 |
+| fast | grown 0.4 % | 0.723 | 0.036 | 0.3 % | 37.8 % | 0.24 |
+| fast | grown 0.4 %, refined | 0.725 | 0.041 | 0.4 % | 37.5 % | 0.84 |
+| thorough | as found | 0.875 | 0.415 | 3.5 % | 10.3 % | – |
+| thorough | refined | 0.867 | 0.360 | 4.1 % | 10.5 % | 0.57 |
+| thorough | grown 1.2 % | 0.526 | 0.001 | 0.0 % | 90.1 % | 0.51 |
+| thorough | grown 0.4 % | 0.698 | 0.004 | 0.4 % | 42.8 % | 0.26 |
+| thorough | grown 0.4 %, refined | 0.695 | 0.004 | 0.4 % | 43.4 % | 0.84 |
+
+What decided it: refined, the IoU moves by +0.006 with fast and −0.008 with
+thorough, the default, and the boundary score by +0.014 and −0.055; alone it
+leaves 4 to 6 % of the found people's pixels out where a growth leaves none,
+which on a burst is a silhouette in the background; after a growth it changes
+nothing (0.723 → 0.725, 0.698 → 0.695); a radius of 1.6 % loses 0.08 to 0.11 of
+IoU. The labels' outlines are Mask R-CNN's, a little loose on hair and bags, so
+this benchmark cannot reward an outline finer than theirs; a guide in colour or a
+matting model would need hand-traced edges to show a gain. The table also says
+that a growth of 0.4 % misses 0.3 to 0.4 % of the found people's pixels for less
+than half the extra area of 1.2 %; the 1.2 % was set on a burst against the
+silhouettes the median shows, which this benchmark cannot see, so it stays until a
+burst measures a smaller one.
 
 ## Why frames are resampled bicubically, sharp or soft by their noise
 
