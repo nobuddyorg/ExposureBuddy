@@ -7,6 +7,8 @@ test.use({ locale: 'en-GB' });
 // The model (about 83 MB from the local server), then every section of the photo through it on one Wasm thread.
 const SINGLE_TIMEOUT = 120_000;
 const ESTIMATE = /^About (\d+) (s|min) left for this step$/;
+// The label rounds up to five seconds, so on a fast machine every estimate of a short step is already the shortest one.
+const SHORTEST_ESTIMATE_SECONDS = 5;
 
 /** The estimate in seconds, or none while there is no estimate on screen. */
 function secondsIn(text: string | undefined): number | undefined {
@@ -51,13 +53,16 @@ test.describe('the slow steps say how far and how long', () => {
     });
     const estimate = secondsIn(await app.progress.do.readTimeLeft());
     expect(estimate).toBeGreaterThan(0);
-    // An estimate that went away does not count as one that came down.
-    await expect
-      .poll(
-        async () => secondsIn(await app.progress.do.readTimeLeft()) ?? Infinity,
-        { timeout: SINGLE_TIMEOUT },
-      )
-      .toBeLessThan(estimate ?? 0);
+    if ((estimate ?? 0) > SHORTEST_ESTIMATE_SECONDS) {
+      // An estimate that went away does not count as one that came down.
+      await expect
+        .poll(
+          async () =>
+            secondsIn(await app.progress.do.readTimeLeft()) ?? Infinity,
+          { timeout: SINGLE_TIMEOUT },
+        )
+        .toBeLessThan(estimate ?? 0);
+    }
 
     await expect(app.result.locators.canvas).toBeVisible({
       timeout: SINGLE_TIMEOUT,
