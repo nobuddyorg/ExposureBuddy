@@ -27,7 +27,7 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     // scripts/: only a build script whose output ships (the precache manifest) has a test beside it.
     include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.ts'],
-    // The burst benchmark takes minutes on real photos; `npm run benchmark:bursts` runs it (vitest.benchmark.config.mts).
+    // The benchmarks on real photos take minutes; `npm run benchmark:bursts` and `benchmark:people` run them (vitest.benchmark.config.mts).
     exclude: [...configDefaults.exclude, 'src/**/*.benchmark.test.ts'],
     coverage: {
       provider: 'v8',
