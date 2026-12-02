@@ -696,6 +696,148 @@ What the numbers say:
   single-photo service, which in the app live in their own worker (counted at
   256 MiB, `FINDER_BYTES`); the stack worker's arithmetic is unchanged.
 
+## Why what no photo showed is not filled by a learned model, yet
+
+Where somebody stands in every frame, `Remove` fills the ground behind them from
+the colours around it (`effects/inpaint.ts`), which leaves a smooth patch on
+paving and facades. #71 asked whether a learned inpainting model, run on ONNX
+Runtime Web like the people model, fills those areas measurably better, as an
+opt-in whose invented areas the result names. It does not yet clear the bar the
+issue set: on the crowd-sized holes that make up the unseen area of a real burst
+its pixel error is the surround fill's, its weights have no licence statement of
+their own, and it takes about 20 s per pass on Wasm. Declined for now, with the
+numbers; the owner decisions that would unblock it are listed at the end.
+
+**The candidates and their licences**, from the primary sources:
+
+- **MI-GAN** (Picsart AI Research, ICCV 2023), the 512 Places2 model: code MIT
+  (the repository's `LICENSE`) and weights MIT (its `LICENSE-WEIGHTS`). The ONNX
+  file is the first author's own export, `andraniksargsyan/migan` on Hugging Face
+  (model card MIT), `migan.onnx`, 29,546,882 bytes, SHA-256
+  `593eba0b7e04730f1b61c0a3cbca68d97d8d6a7ff5c6a44a7b9d7fcd880fc5ae`, uint8 in
+  and out, any size. The repository also carries NVIDIA's StyleGAN2-ADA training
+  utilities (`dnnlib/`, `torch_utils/`) under NVIDIA's own all-rights-reserved
+  notice; the inference generator (`lib/model_zoo/migan_inference.py`) imports
+  none of them and nothing of them is in the ONNX file.
+- **LaMa**, big-lama (Samsung AI, WACV 2022): code Apache-2.0 (`advimman/lama`,
+  `LICENSE`). The weights have no licence file or statement: the repository's
+  README links them (Google Drive, and the Hugging Face mirror
+  `smartywu/big-lama`, tagged Apache-2.0), so they are Apache-2.0 only by the
+  repository that publishes them. The ONNX port is Carve's `Carve/LaMa-ONNX`
+  (Apache-2.0), `lama_fp32.onnx`, 208,044,816 bytes, SHA-256
+  `1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6`, fixed
+  512² input, opset 17, its Fourier units written as matrix products.
+  OpenCV's zoo ships an 8-bit copy of the same port (Apache-2.0, 92.6 MB: a third of
+  it is still float, block scales and weights left as they were).
+- **LaMa, 8-bit**, made for this check: `scripts/quantize-lama-inpaint.py`
+  stores every Conv and ConvTranspose weight of the port as int8 with one scale
+  per output channel, dequantized in the graph, and leaves the first and last
+  convolutions in float (quantized, they tinted the large holes: colour error
+  9.0 instead of 3.8). 55,806,662 bytes, SHA-256
+  `f729ac0d7f91ce04f05efc36f687966bb12c68469cb3ba37191edf66433228ce`, byte for
+  byte on a second run; its errors below are the float model's within 0.1 level.
+- **AOT-GAN** (`researchmm/AOT-GAN-for-Inpainting`), code Apache-2.0; its
+  Places2 weights are on the authors' Google Drive, and the copy measured here
+  is a third-party Hugging Face mirror without a licence (its `config.json`
+  even names the CelebA-HQ model). Exported to ONNX at 512² for the
+  measurement only: 61.0 MB in float.
+- Rejected unmeasured: DeepFill v2 (`JiahuiYu/generative_inpainting`) and MAT
+  (`fenglinglwb/MAT`) are CC BY-NC 4.0; FcF-Inpainting is Apache-2.0 except its
+  StyleGAN2-ADA parts, which keep NVIDIA's non-commercial licence.
+
+All four measured models were trained on Places, whose download terms allow its
+images "only for non-commercial research and educational purposes"; the
+licences above are what the weights are offered under, and they say nothing
+about that.
+
+**How it was measured.** The cathedral burst through the app's own pipeline in
+Node (`runBurst` of the burst benchmark, Remove, fast detail) at Standard
+(858 × 1526) and Original (2146 × 3820); the truth is the median background it
+renders. Holes were hidden where the stack saw the scene, so the truth under
+them is known (the same as hiding them in every frame: a fill sees only the
+stacked result): the burst's three unseen areas larger than 400 px (crowds of
+24,000 to 51,000 px at Standard), moved onto the facade and the paving, and 14
+silhouettes of one standing person (18 to 30 px wide, about three times as
+tall), 131,574 px in all, 10 % of the picture; at Original the same holes,
+stretched. Every fill sees the real unseen areas as holes too. The surround fill
+is the app's `fillHole`; each model gets one crop per hole, as MI-GAN's own
+pipeline cuts it: the hole's bounds plus 128 px on every side, at least
+512 px square, resized to the model's 512² (bilinear), its output stretched back
+and written into the hole's pixels at full resolution. The quality runs used
+Python's ONNX Runtime on the CPU; the same crop through ONNX Runtime Web 1.31.1
+in headless Chromium gives the same fill within one level for every model, so
+every operator runs on Wasm. WebGPU is untested: this machine has no adapter.
+The error is measured inside the holes against the truth: luma (BT.601) and
+colour (CbCr distance) as mean absolute errors in 8-bit levels, the gradient
+error (the mean difference of the gradient magnitudes) and the texture kept (the
+fill's mean gradient over the truth's).
+
+Per cell: luma / colour / gradient error, and the texture kept.
+
+| Size, holes         | Surround fill          | MI-GAN                  | AOT-GAN                 | LaMa                    | LaMa, 8-bit             |
+| ------------------- | ---------------------- | ----------------------- | ----------------------- | ----------------------- | ----------------------- |
+| Standard, 14 people | 12.9 / 4.7 / 6.0, 27 % | 11.7 / 4.6 / 5.6, 112 % | 9.8 / 3.8 / 4.7, 93 %   | 9.8 / 3.8 / 4.9, 102 %  | 9.8 / 3.9 / 4.8, 101 %  |
+| Standard, 3 crowds  | 22.4 / 3.9 / 14.0, 8 % | 27.0 / 5.4 / 10.7, 76 % | 21.8 / 4.2 / 10.2, 51 % | 22.2 / 3.8 / 9.9, 60 %  | 22.2 / 3.8 / 10.0, 60 % |
+| Standard, all       | 21.1 / 4.0 / 12.9, 9 % | 24.9 / 5.3 / 10.0, 79 % | 20.2 / 4.2 / 9.4, 54 %  | 20.5 / 3.8 / 9.2, 63 %  | 20.5 / 3.8 / 9.3, 63 %  |
+| Original, 14 people | 13.4 / 4.2 / 5.3, 15 % | 12.8 / 4.3 / 5.1, 105 % | 10.2 / 3.6 / 4.1, 74 %  | 9.8 / 3.2 / 4.1, 91 %   | 9.8 / 3.3 / 4.1, 91 %   |
+| Original, 3 crowds  | 27.7 / 3.8 / 13.7, 4 % | 32.9 / 5.4 / 10.5, 57 % | 27.2 / 4.5 / 10.6, 40 % | 26.9 / 3.7 / 10.3, 46 % | 26.8 / 3.7 / 10.3, 45 % |
+| Original, all       | 25.7 / 3.8 / 12.5, 5 % | 30.1 / 5.2 / 9.7, 60 %  | 24.8 / 4.4 / 9.7, 42 %  | 24.5 / 3.7 / 9.4, 49 %  | 24.5 / 3.7 / 9.4, 48 %  |
+
+The cost on ONNX Runtime Web's Wasm build, one thread, in a worker in headless
+Chromium, on four shared cores at a load of 1.1 to 1.4, the 512² crop above
+three or four times. The seconds per megapixel of hole are those of the 17
+passes over the synthetic holes; the burst's own unseen area (0.114 MP at
+Standard, 0.727 MP at Original, one band across the crowd) would take the
+passes given, tiled at 512² at Standard and at 1024² shrunk to 512² at
+Original. The surround fill took 0.25 s and 0.86 s for every hole at once, in
+Node.
+
+| Model       | File     | Session opens | One 512² pass | Synthetic holes, s per MP: Standard · Original | The burst's unseen area: Standard (4 passes) · Original (6) |
+| ----------- | -------- | ------------- | ------------- | ---------------------------------------------- | ----------------------------------------------------------- |
+| MI-GAN      | 29.5 MB  | 1.3 s         | 2.1–3.2 s     | 323 · 52                                       | 10 s · 15 s                                                 |
+| AOT-GAN     | 61.0 MB  | 1.2 s         | 20.7–22.4 s   | 2,690 · 430                                    | 83 s · 125 s                                                |
+| LaMa        | 208.0 MB | 17.5 s        | 21.6–23.5 s   | 2,800 · 448                                    | 87 s · 130 s                                                |
+| LaMa, 8-bit | 55.8 MB  | 16.1 s        | 21.0–21.8 s   | 2,790 · 446                                    | 86 s · 130 s                                                |
+
+What the numbers say:
+
+- **On one standing person LaMa is clearly better**: a quarter less luma error
+  (9.8 against 12.9 and 13.4), less colour error, a structural similarity of
+  0.70 against 0.62 to 0.66, and the texture of the paving instead of a smooth
+  patch. By eye it continues the paving joints, the windows and the tracery
+  across the hole.
+- **On a crowd-sized hole it ties**: 22.2 against 22.4 and 26.8 against 27.7 in
+  luma, the same colour error, a structural similarity of 0.33 against 0.32 to
+  0.34. Only the texture measures prefer it. A pixel error cannot reward a
+  plausible window in the wrong place, and it rewards a smooth guess, so the tie
+  is no verdict against the model; but it is no measured gain either, and these
+  holes are what a crowd leaves: on this burst the whole unseen area is one band.
+- **MI-GAN is small and fast and not better**: on the crowds its luma error is a
+  fifth higher than the surround fill's and its colour error two fifths, with dark
+  streaks by eye. **AOT-GAN** is LaMa's equal in luma and worse in colour than
+  the surround fill on the crowds, as slow as LaMa, with weights of unclear
+  provenance.
+- **8 bits keep LaMa's quality** and bring it from 208 MB to 55.8 MB, within
+  the size the people model set; on top of the 83 MB the movers search already
+  fetches.
+- **It is slow on Wasm**: 16 s to open the session and about 21.5 s per 512²
+  pass on a desktop's core, so one to two and a half minutes for this burst, at
+  either size. A phone was not measured, and neither was WebGPU, which would
+  change this most.
+
+**What would unblock it**, each the owner's call: accepting big-lama's weights
+as Apache-2.0 on the strength of the repository that publishes them, with
+Places as their training data; accepting texture and a quarter less error on
+single people, at an equal error on crowds, as the gain that justifies a fill
+that invents content; and accepting 55.8 MB more to download and one to two and
+a half minutes per result on a desktop on Wasm, or a measurement on WebGPU and
+on a phone first. With those, the 8-bit file is reproduced by
+`python -I scripts/quantize-lama-inpaint.py lama_fp32.onnx public/ml` from
+Carve's port, and the opt-in would run on a crop per tile of the unseen area at
+about the Standard scale, one after another so each sees the fill before it,
+behind `exposure/ml/` and a worker of its own, with the crop and the blend as
+kernels in `vision/effects/` and the invented share on the result screen.
+
 ## Why frames are resampled bicubically, sharp or soft by their noise
 
 Bilinear resampling blurs every frame it moves by a fraction of a pixel, and

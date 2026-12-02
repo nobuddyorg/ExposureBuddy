@@ -321,7 +321,10 @@ SHA-256, size and licence in the
 and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The people
 model is reproduced with `python scripts/export-rfdetr-seg.py public/ml` in a Python
 environment with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir`; it prints the shapes,
-the size and the SHA-256 to record. `.pre-commit-config.yaml` exempts `public/ml/`
+the size and the SHA-256 to record. The 8-bit inpainting model the app does not
+ship ([declined for now](../explanation/design-decisions.md#why-what-no-photo-showed-is-not-filled-by-a-learned-model-yet))
+is reproduced with `python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx>` from
+Carve's ONNX port of big-lama, which it checks by its SHA-256. `.pre-commit-config.yaml` exempts `public/ml/`
 from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;
 it prints its table with the run. The benchmark on real bursts is

@@ -59,6 +59,7 @@ web/public/        sw.js (precaches out/precache.json at install), site.webmanif
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
 web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
                    export-rfdetr-seg.py, the Python that reproduces the people model
+                   quantize-lama-inpaint.py, the Python that reproduces the 8-bit inpainting model #71 measured and declined
 web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
                    opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
                    decoded/ (gitignored raw RGBA); segmented/ (gitignored) the masks the people benchmark found
