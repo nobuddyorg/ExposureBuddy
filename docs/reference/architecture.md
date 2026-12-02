@@ -28,8 +28,9 @@ web/src/app/
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
                    sizePreference (the output size last chosen, kept in localStorage),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export);
-                   benchmark/ the burst benchmark (`npm run benchmark:bursts`, never in `npm test`): runPipeline over real bursts with the
-                   app's services in one Node process (inProcessWorkers), the measures and their tables
+                   benchmark/ the quality benchmarks (`npm run benchmark:*`, never in `npm test`): bursts runs runPipeline over real bursts
+                   with the app's services in one Node process (inProcessWorkers); people reads the labels and scores the masks the
+                   app found; the measures' tables
   vision/          pure TypeScript over typed arrays -- no React, no Next, no DOM (enforced)
     image/         gray conversion, resize, box blur, integral image, RGB images in row bands, sharpness, the round brush (brush.ts)
     features/      FAST corners, intensity-centroid orientation, rBRIEF descriptors, ORB front door
@@ -39,8 +40,9 @@ web/src/app/
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
     effects/       the single-photo mode's kernels: person mask, premultiplied layers, hole fill, line blur, noise, displacement, render
     pipeline/      memory budget and output sizes (budget, outputSize), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
-    quality/       the burst benchmark's measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
-                   gradient step), region colour deviation, quantiles; used by no shipped module
+    quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
+                   gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
+                   mask IoU and false-positive area (personScores); used by no shipped module
     indices.ts     the row and sample index lists kernels walk, so their loops carry no bound
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, which alone carries the ML runtime
@@ -48,9 +50,10 @@ web/src/app/
 web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
                    ml/ (deeplab_v3.tflite and xfeat-core.bin committed; the MediaPipe Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
-web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, make-icons, lighthouse, summaries
-web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key); opened into the gitignored plain/;
-                   regions/ (per burst, the hand-marked static patches and ground, plain JSON); decoded/ (gitignored raw RGBA)
+web/scripts/       Node tools: precache-manifest (runs in `npm run build`), serve-export, make-fixtures, benchmark-photos, benchmark-render, decode-bursts, segment-people, make-icons, lighthouse, summaries
+web/benchmark/     real photos and bursts for the quality benchmarks, sealed (photos/, photos.key), the detection photos with their labels;
+                   opened into the gitignored plain/; regions/ (per burst, the hand-marked static patches and ground, plain JSON);
+                   decoded/ (gitignored raw RGBA); segmented/ (gitignored) the masks the people benchmark found
 ```
 
 Layer rules, checked by `dependency-cruiser` and ESLint:

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// The burst benchmark only (`npm run benchmark:bursts`): real bursts through today's pipeline, minutes each, never part of `npm test`.
+// The benchmarks on real photos only, minutes each, never part of `npm test`; each `npm run benchmark:*` script names its own file.
 export default defineConfig({
   test: {
     environment: 'node',
