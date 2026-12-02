@@ -25,6 +25,11 @@ export interface InstanceChoice {
   readonly classes: readonly number[];
   /** 0–1: a query is kept when the probability of one of `classes` is above it. */
   readonly minimumProbability: number;
+  /** A query whose mask covers less than `share` of the region the pass read is kept from `minimumProbability` here instead. */
+  readonly small: {
+    readonly share: number;
+    readonly minimumProbability: number;
+  };
 }
 
 /** Two instances that share at least this share of the smaller one's pixels are one instance seen twice, as overlapping passes see it. */
@@ -48,14 +53,30 @@ function queryScores(
   );
 }
 
-/** The queries the model is surer than `minimumProbability` show one of `classes`, in query order. */
+/** The queries the model is surer than the lower of `choice`'s two bars show one of `classes`, in query order. */
 export function foundQueries(
   outputs: SegmentationOutputs,
   choice: InstanceChoice,
 ): number[] {
-  return queryScores(outputs, choice.classes).flatMap((score, query) =>
-    score > choice.minimumProbability ? [query] : [],
+  const bar = Math.min(
+    choice.minimumProbability,
+    choice.small.minimumProbability,
   );
+  return queryScores(outputs, choice.classes).flatMap((score, query) =>
+    score > bar ? [query] : [],
+  );
+}
+
+/** Whether `choice` keeps a query the model gives `score`, whose mask covers `share` of the region its pass read. */
+export function isSureEnough(
+  choice: InstanceChoice,
+  found: { readonly score: number; readonly share: number },
+): boolean {
+  const bar =
+    found.share < choice.small.share
+      ? choice.small.minimumProbability
+      : choice.minimumProbability;
+  return found.score > bar;
 }
 
 /** `mask` cut to `bounds`, placed at `offset` plus the bounds in the photo. */
@@ -75,7 +96,10 @@ function cutOut(
   };
 }
 
-/** Every found instance with its score, marked where its mask logit stretched onto `region` is positive; one with no such pixel is left out. */
+/**
+ * Every instance `settings` keeps (`isSureEnough`), with its score, marked where its mask logit stretched onto `region` is
+ * positive; one with no such pixel is left out.
+ */
 export function findInstances(
   outputs: SegmentationOutputs,
   settings: InstanceChoice & { readonly region: Rect },
@@ -93,15 +117,20 @@ export function findInstances(
       height: region.height,
       data: new Uint8Array(region.width * region.height),
     };
+    let area = 0;
     for (const y of indices(region.height)) {
       for (const x of indices(region.width)) {
-        if (sampleBilinear(read, rows[y], columns[x]) > 0)
+        if (sampleBilinear(read, rows[y], columns[x]) > 0) {
           marked.data[y * region.width + x] = INSIDE;
+          area += 1;
+        }
       }
     }
+    const score = scores[query];
+    const share = area / marked.data.length;
     const bounds = maskBounds(marked, 0);
-    return bounds
-      ? [{ ...cutOut(marked, bounds, region), score: scores[query] }]
+    return bounds && isSureEnough(settings, { score, share })
+      ? [{ ...cutOut(marked, bounds, region), score }]
       : [];
   });
 }

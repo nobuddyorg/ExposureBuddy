@@ -20,9 +20,6 @@ import {
   type Stage,
 } from './singleStage';
 
-/** Fewer people pixels than this share of the photo are taken for noise in the segmenter's output, not for a person. */
-export const MIN_PERSON_COVERAGE = 0.002;
-
 /** The output-size photo keeps the scene of one outline width: another one costs as much memory as the photo four times over. */
 const OUTPUT_SCENES = 1;
 
@@ -101,10 +98,9 @@ export function createSingleService(
       onProgress: progress,
     });
     progress('prepare', 0, 1);
-    prepared =
-      maskCoverage(unionMask(found)) < MIN_PERSON_COVERAGE
-        ? null
-        : await atOutputSize(request, { seen, found });
+    // Any person the segmenter keeps counts, however small: each one already passed its own score (instances.ts).
+    const nobody = maskCoverage(unionMask(found)) === 0;
+    prepared = nobody ? null : await atOutputSize(request, { seen, found });
     const { width, height } = prepared?.image ?? seen;
     return served({
       type: 'single-prepared',

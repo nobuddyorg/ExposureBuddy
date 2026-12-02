@@ -7,6 +7,7 @@ import {
   findInstances,
   foundQueries,
   includedMask,
+  isSureEnough,
   readingOrder,
   SAME_INSTANCE_SHARE,
   type SegmentationOutputs,
@@ -43,7 +44,14 @@ const block = (bounds: Rect): InstanceMask => ({
   bounds,
   data: new Uint8Array(bounds.width * bounds.height).fill(255),
 });
-const PERSON = { classes: [1], minimumProbability: 0.3 };
+/** One bar at any size: no share is smaller than 0. */
+const ANY_SIZE = { share: 0, minimumProbability: 1 };
+const PERSON = { classes: [1], minimumProbability: 0.3, small: ANY_SIZE };
+/** Under a third of the region read, a person counts from 0.2. */
+const SMALL_PERSON = {
+  ...PERSON,
+  small: { share: 1 / 3, minimumProbability: 0.2 },
+};
 const SHAPE = { slots: 4, maskSide: 2 };
 const NOWHERE = [-1, -1, -1, -1];
 const logitOf = (probability: number) =>
@@ -66,10 +74,18 @@ describe('foundQueries', () => {
   it('does not keep a query exactly at the threshold', () => {
     const outputs = outputsOf([{ logits: { 1: 0 }, mask: NOWHERE }], SHAPE);
     expect(
-      foundQueries(outputs, { classes: [1], minimumProbability: 0.5 }),
+      foundQueries(outputs, {
+        classes: [1],
+        minimumProbability: 0.5,
+        small: ANY_SIZE,
+      }),
     ).toEqual([]);
     expect(
-      foundQueries(outputs, { classes: [1], minimumProbability: 0.49 }),
+      foundQueries(outputs, {
+        classes: [1],
+        minimumProbability: 0.49,
+        small: ANY_SIZE,
+      }),
     ).toEqual([0]);
   });
 
@@ -83,8 +99,30 @@ describe('foundQueries', () => {
       SHAPE,
     );
     expect(
-      foundQueries(outputs, { classes: [2, 3], minimumProbability: 0.5 }),
+      foundQueries(outputs, {
+        classes: [2, 3],
+        minimumProbability: 0.5,
+        small: ANY_SIZE,
+      }),
     ).toEqual([0, 2]);
+  });
+
+  it('keeps the queries that pass the lower of the two bars, since their size is not known yet', () => {
+    const outputs = outputsOf(
+      [
+        { logits: { 1: logitOf(0.25) }, mask: NOWHERE },
+        { logits: { 1: logitOf(0.15) }, mask: NOWHERE },
+      ],
+      SHAPE,
+    );
+    expect(foundQueries(outputs, SMALL_PERSON)).toEqual([0]);
+    expect(
+      foundQueries(outputs, {
+        ...PERSON,
+        minimumProbability: 0.2,
+        small: { share: 1, minimumProbability: 0.4 },
+      }),
+    ).toEqual([0]);
   });
 
   it('works out the class slots per query from the outputs', () => {
@@ -96,8 +134,29 @@ describe('foundQueries', () => {
       { slots: 7, maskSide: 1 },
     );
     expect(
-      foundQueries(outputs, { classes: [6], minimumProbability: 0.5 }),
+      foundQueries(outputs, {
+        classes: [6],
+        minimumProbability: 0.5,
+        small: ANY_SIZE,
+      }),
     ).toEqual([1]);
+  });
+});
+
+describe('isSureEnough', () => {
+  it('holds an instance under the small share to the small bar, and any larger one to the main bar', () => {
+    expect(isSureEnough(SMALL_PERSON, { score: 0.25, share: 0.3 })).toBe(true);
+    expect(isSureEnough(SMALL_PERSON, { score: 0.25, share: 1 / 3 })).toBe(
+      false,
+    );
+    expect(isSureEnough(SMALL_PERSON, { score: 0.31, share: 1 / 3 })).toBe(
+      true,
+    );
+  });
+
+  it('does not keep an instance exactly at its bar', () => {
+    expect(isSureEnough(SMALL_PERSON, { score: 0.2, share: 0.1 })).toBe(false);
+    expect(isSureEnough(SMALL_PERSON, { score: 0.3, share: 0.5 })).toBe(false);
   });
 });
 
@@ -166,6 +225,7 @@ describe('findInstances', () => {
     const [found] = findInstances(outputs, {
       classes: [1, 2, 3],
       minimumProbability: 0.3,
+      small: ANY_SIZE,
       region: { x: 0, y: 0, width: 2, height: 2 },
     });
     expect(found.score).toBeCloseTo(0.7, 6);
@@ -185,6 +245,23 @@ describe('findInstances', () => {
         region: { x: 0, y: 0, width: 2, height: 2 },
       }),
     ).toEqual([]);
+  });
+
+  it('keeps an unsure instance only when it covers little of the region the pass read', () => {
+    // A quarter of the 4 × 4 region against all of it, both at 0.25: between the small bar and the main one.
+    const outputs = outputsOf(
+      [
+        { logits: { 1: logitOf(0.25) }, mask: [1, -1, -1, -1] },
+        { logits: { 1: logitOf(0.25) }, mask: [1, 1, 1, 1] },
+      ],
+      SHAPE,
+    );
+    expect(
+      findInstances(outputs, {
+        ...SMALL_PERSON,
+        region: { x: 0, y: 0, width: 4, height: 4 },
+      }).map((instance) => instance.bounds),
+    ).toEqual([{ x: 0, y: 0, width: 2, height: 2 }]);
   });
 
   it('stretches the mask bilinearly onto the region', () => {
