@@ -368,6 +368,12 @@ npm run benchmark:photos -- encrypt   # plain/ -> photos/, after adding or chang
 `encrypt`, and commit the `.enc` files only. An unchanged photo seals to the
 same bytes, so `encrypt` is safe to run again.
 
+Two benchmarks read them, each behind its own `npm run` script: the burst
+benchmark and the people benchmark. Both end in
+`vitest.benchmark.config.mts`, which `npm test` leaves out; each script names
+its own `src/app/exposure/benchmark/*.benchmark.test.ts`, so one never runs the
+other.
+
 ### The burst benchmark
 
 ```bash
@@ -382,10 +388,8 @@ in Chromium (`CHROMIUM_EXECUTABLE_PATH` picks the binary, as for the e2e
 suite), with `createImageBitmap` and the EXIF orientation applied as the align
 workers do, and writes raw RGBA to the gitignored `benchmark/decoded/`
 (about 36 MB per 9 MP photo; a photo already decoded is skipped). Then
-`vitest.benchmark.config.mts` runs
-`src/app/exposure/benchmark/bursts.benchmark.test.ts`, which `npm test`
-leaves out: every burst goes through `runPipeline` with the app's own align
-and stack services in one Node process, as Classic at the chosen output size
+`bursts.benchmark.test.ts` runs: every burst goes through `runPipeline` with
+the app's own align and stack services in one Node process, as Classic at the chosen output size
 with a 2 GiB budget, and the run prints Markdown tables (time per step,
 memory, alignment residual per photo, sharpness kept, ghost residue) ready
 for [design-decisions.md](../explanation/design-decisions.md#why-burst-quality-is-measured-in-node-on-the-apps-own-pipeline).
@@ -400,6 +404,73 @@ pixels with a note on what each covers. Mark them on a downscaled copy of the
 reference; keep every patch on textured, static structure and inside the area
 every frame covers (the run says which region leaves the crop). The file holds
 coordinates only, no image content, so it is committed as it is.
+
+### The people benchmark
+
+```bash
+cd web
+npm run build              # the runner drives the built export
+npm run benchmark:people   # decrypt, segment every labelled photo (fast, thorough), print the table
+```
+
+`scripts/segment-people.mjs` serves `out/` under its base path (port 4175,
+`BENCHMARK_PORT` overrides it; `CHROMIUM_EXECUTABLE_PATH` picks the browser, as
+for the e2e suite) and runs the app's own single-photo mode in headless
+Chromium on every photo in `plain/detection/` that has a labels file: the
+picker at the Standard size, the detail chosen, Find people. It watches the
+single-photo worker, times the request up to the end of the search (decode,
+model, detection), asks the prepared worker for its mask with the same
+`single-downscale` request the preview uses, and writes it raw to the
+gitignored `benchmark/segmented/<detail>/`. Then
+`people.benchmark.test.ts` stretches each mask onto the labels' size as the app
+stretches it onto a larger output, scores it with `vision/quality/personScores.ts`
+and prints one Markdown table, ready for
+[design-decisions.md](../explanation/design-decisions.md#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline).
+
+A photo joins the set with its labels: `plain/detection/<name>.jpg` and
+`<name>.labels.json` beside it, both sealed with `encrypt`, since a mask
+outlines the people as much as the photo shows them. The labels file is JSON:
+
+```json
+{
+  "photo": "01.jpg",
+  "width": 2000,
+  "height": 1126,
+  "source": "who drew the labels and how",
+  "people": [{ "shape": "traced", "runs": [40213, 12, 42213, 14] }],
+  "mustNot": [{ "what": "statue", "runs": [10200, 30, 12200, 31] }]
+}
+```
+
+`width` and `height` are the photo's own, EXIF orientation applied. Every area
+is a list of runs over the photo's pixels in reading order: a pixel offset
+(`y × width + x`), then how many pixels from there are inside. `people` has one
+area per person, as much of them as shows, without their shadow or reflection;
+`shape` says whether it follows the outline (`traced`) or was drawn as a
+`polygon` or a `box` where a person is only a few pixels tall. `mustNot` holds
+what looks like a person and must not be marked: statues, figurines,
+mannequins, posters, and the shadows and reflections of people. A person's
+size bucket is not labelled but measured: the longer side of their area's
+bounding box against the photo's shorter side, near from a quarter, mid from a
+sixteenth, far below.
+
+The five labels committed so far (5 of the owner's 11 photos; the other six
+are not in the repository yet) were drafted with torchvision's Mask R-CNN
+(ResNet-50 FPN v2, COCO weights; a general instance segmenter that is not a
+candidate for the app), run at the photo's full size over the whole photo and
+over overlapping tiles of 800 and 400 px (on the courtyard 800 px and, over the
+band where people stand, 256 px), so that a tile is enlarged and the far people
+are found; detections across tiles were merged by mask overlap. Every photo was
+then reviewed on overlays and zoomed crops, and corrected by hand: figurines,
+dolls, a fountain statue and a hanging dress the draft took for people moved
+to `mustNot`; a flag's reflection and a few other false finds dropped; split
+people merged; people the draft missed added as boxes; the statues of the
+cathedral portal and the people's shadows added to `mustNot` (on the market
+square found by a darkness threshold on the ground and checked by eye, on the
+near person drawn as a polygon). The draft scripts are not in the repository:
+Python would need a CI step of its own for one-off work. Label a new photo the
+same way, or by hand in any tool that exports a mask, and keep the model that
+drafts the labels out of the candidates the benchmark judges.
 
 ## Deploy to GitHub Pages
 

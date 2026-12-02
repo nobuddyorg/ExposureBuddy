@@ -51,6 +51,8 @@ export const MUTATE_TARGETS = [
   'src/app/vision/quality/laplacianVariance.ts',
   'src/app/vision/quality/patchShift.ts',
   'src/app/vision/quality/regionDeviation.ts',
+  'src/app/vision/quality/pixelRuns.ts',
+  'src/app/vision/quality/personScores.ts',
   'src/app/vision/pipeline/budget.ts',
   'src/app/vision/pipeline/outputSize.ts',
   'src/app/vision/pipeline/deviceBudget.ts',

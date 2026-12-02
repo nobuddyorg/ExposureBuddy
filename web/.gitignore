@@ -19,6 +19,8 @@
 /benchmark/plain
 # The bursts decoded to raw RGBA for the burst benchmark: `npm run benchmark:bursts` writes them from plain/; outside plain/, so `encrypt` never seals them.
 /benchmark/decoded
+# The masks the app found in the labelled photos: `npm run benchmark:people` writes them; outside plain/, so `encrypt` never seals them.
+/benchmark/segmented
 
 # next.js
 /.next/
