@@ -104,6 +104,23 @@ describe('Result: mounting', () => {
     expect(screen.queryByTestId('result-blurred')).toBeNull();
   });
 
+  it('says how much of the picture no photo showed behind the movers, to a tenth of a percent', () => {
+    renderResult(fakeResult({ unseenShare: 0.01234 }));
+    expect(screen.getByTestId('result-unseen')).toHaveTextContent(
+      '1.2 % of the picture showed something moving in every photo',
+    );
+  });
+
+  it('names a tiny share that no photo showed as a tenth of a percent, never as 0', () => {
+    renderResult(fakeResult({ unseenShare: 0.0001 }));
+    expect(screen.getByTestId('result-unseen')).toHaveTextContent(/^0.1 %/);
+  });
+
+  it('says nothing about unseen ground when every pixel was seen', () => {
+    renderResult(fakeResult({ unseenShare: 0 }));
+    expect(screen.queryByTestId('result-unseen')).toBeNull();
+  });
+
   it('shows no skipped notice when every photo lined up', () => {
     renderResult(fakeResult({ alignedCount: 6 }));
     expect(screen.queryByTestId('result-skipped')).toBeNull();

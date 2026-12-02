@@ -139,9 +139,9 @@ Both roles ship as **one worker script**. Turbopack starts every worker from the
 
 A burst's settings are chosen before anything is seen, and the result is where a wrong guess shows: the movers left as ghosts, or a standing crowd blurred too much. Going back used to empty the picker and repeat everything. Now the result has two ways back, **Change settings** (the photos, the reference and the settings stay) and **New photos** (they go), and what a run worked out per photo stays in memory for the session (`exposure/keptWork.ts`), so the next run does only what the changed setting touches.
 
-What is kept is chosen by what it depends on. The **alignment** (every photo's verdict, and the homography and warp kernel of each stacked frame) depends on the photos, the reference and the working size; the working size is a pure function of the reference photo and `WorkingSizing` (frame count, budget, output size, pool), so those inputs are the key, not the size itself, and the decision needs no decode. It costs about a hundred bytes a frame. The **masks** (moving and standing, per frame) depend on the alignment, which moved them onto the reference, and on the search detail. They are 2 bytes per alignment-size pixel per stacked frame: 7 MB for twelve 640 × 480 frames, about 70 MB for fifty 4:3 frames at the 960 px alignment size. They sit on the main thread, outside the pipeline's peak, so they are kept only while they take at most a quarter of the memory budget (64 MiB of the 256 MiB floor); beyond that the next run searches again. The look (background, sliders) never needed a rerun, and Classic or Blur and the standing blur change nothing kept. Everything goes on New photos, on Clear, and when a photo is added or removed or another reference is chosen.
+What is kept is chosen by what it depends on. The **alignment** (every photo's verdict, and the homography and warp kernel of each stacked frame) depends on the photos, the reference and the working size; the working size is a pure function of the reference photo and `WorkingSizing` (frame count, budget, output size, pool), so those inputs are the key, not the size itself, and the decision needs no decode. It costs about a hundred bytes a frame. The **masks** (moving, standing and the movers' shadows, per frame) depend on the alignment, which moved them onto the reference, and on the search detail. They are 3 bytes per alignment-size pixel per stacked frame: 11 MB for twelve 640 × 480 frames, about 100 MB for fifty 4:3 frames at the 960 px alignment size. They sit on the main thread, outside the pipeline's peak, so they are kept only while they take at most a quarter of the memory budget (64 MiB of the 256 MiB floor); beyond that the next run searches again. The look (background, sliders) never needed a rerun, and Classic, Remove or Blur and the standing blur change nothing kept. Everything goes on New photos, on Clear, and when a photo is added or removed or another reference is chosen.
 
-The cheapest correct reuse was chosen over keeping pixels. A run that takes the alignment over still decodes every stacked photo and warps it again with its kept transform (the same `warp-rows` the strips use, over all rows), because keeping the warped frames would cost three bytes per working pixel per frame, the very memory the budget exists to bound. It skips the features, the matching, RANSAC, the learned second try and the blurred photos. A run that takes the masks over sends them back to the single-photo worker (`movers-trail`), which only decodes the eight sampled frames and smears them; the model is not even loaded. The progress screen lists the steps taken over as done from the first report, and the frame chips show their kept verdicts at once.
+The cheapest correct reuse was chosen over keeping pixels. A run that takes the alignment over still decodes every stacked photo and warps it again with its kept transform (the same `warp-rows` the strips use, over all rows), because keeping the warped frames would cost three bytes per working pixel per frame, the very memory the budget exists to bound. It skips the features, the matching, RANSAC, the learned second try and the blurred photos. A run that takes the masks over sends them back to the single-photo worker (`movers-trail`), which only decodes the eight sampled frames and smears them; the model is not even loaded. Remove needs no trails, so a Remove that takes the masks over starts no single-photo worker at all. The progress screen lists the steps taken over as done from the first report, and the frame chips show their kept verdicts at once.
 
 Measured in headless Chromium on 4 shared cores, the twelve-frame 640 × 480 street fixture at the small size, with DeepLab before #63: Classic, the aligning step took 1.1 to 1.3 s and the placing step that replaces it 0.4 to 0.6 s, the whole run 2.4 s against 1.8 s; Blur (fast), changing only the standing people's blur, 63.2 s against 2.9 s, the search alone 59.2 s. A new output size, a new reference or a new detail still pays in full; a cheaper path for those (rescaling the transforms, keeping masks per detail) was left out until someone needs it.
 
@@ -249,7 +249,7 @@ The synthetic fixtures have a known answer, but they cannot show what a phone ph
 
 The synthetic stacking benchmark has a known answer, but it cannot show what softens or dirties a real result: parallax, lens distortion, rolling shutter, a crowd. `npm run benchmark:bursts` runs the real bursts in `web/benchmark/photos/bursts/` through today's pipeline and prints, per burst, measures that need no ground truth.
 
-**How it runs.** Each burst goes through `runPipeline` itself, the coordinator the app runs, with the app's own align and stack services behind in-process worker ports (`exposure/benchmark/inProcessWorkers.test-support.ts`), as Classic with a 2 GiB budget (what headless Chromium's 8 GiB earns) and the pool size this machine's cores give. The working-size plan, the order of the steps, the learned second try, the blurred-frame check, the strips, the crop, the denoising and the opening render are therefore exactly the app's, and a change to any of them shows in the next run without touching the benchmark. Only decoding happens beforehand: `scripts/decode-bursts.mjs` decodes every photo in Chromium with `createImageBitmap` and its EXIF orientation, as an align worker does, to raw RGBA at the photo's own size. At the Original size the working size is the photo's own, so the frames are what the app's canvas draws; at a smaller size `resizeRgba` stands in for the canvas. Rejected: driving the built app through Playwright. It would time the real workers in parallel, but the measures need what only the stack worker holds (every frame as warped, the crop, every background), which would take test hooks in the shipped app, and the browser's memory is not the pipeline's.
+**How it runs.** Each burst goes through `runPipeline` itself, the coordinator the app runs, with the app's own align and stack services behind in-process worker ports (`exposure/benchmark/inProcessWorkers.test-support.ts`), as Classic and as Remove (`BENCHMARK_LOOKS`; for Remove the single-photo service runs in the same process with the app's own model loader on ONNX Runtime Web's Wasm build, since Node has no WebGPU) with a 2 GiB budget (what headless Chromium's 8 GiB earns) and the pool size this machine's cores give. The working-size plan, the order of the steps, the learned second try, the blurred-frame check, the strips, the crop, the denoising and the opening render are therefore exactly the app's, and a change to any of them shows in the next run without touching the benchmark. Only decoding happens beforehand: `scripts/decode-bursts.mjs` decodes every photo in Chromium with `createImageBitmap` and its EXIF orientation, as an align worker does, to raw RGBA at the photo's own size. At the Original size the working size is the photo's own, so the frames are what the app's canvas draws; at a smaller size `resizeRgba` stands in for the canvas. Rejected: driving the built app through Playwright. It would time the real workers in parallel, but the measures need what only the stack worker holds (every frame as warped, the crop, every background), which would take test hooks in the shipped app, and the browser's memory is not the pipeline's.
 
 The price is in the two cost numbers. The seconds are one Node thread doing every worker's share in turn, so the aligning step is the sum over the frames, not the browser's wall time with three align workers. The memory is one process holding what the app spreads over a main thread and four workers, measured as the peak resident set, garbage not yet collected included: an upper bound, printed beside what the budget's arithmetic expects of the same plan.
 
@@ -455,7 +455,8 @@ headless Chromium on a cloud machine, with DeepLab before #63): the empty foregr
 about 100 s with `fast`; where somebody stands in all 14 frames nothing of the
 ground behind them was ever seen, so those pixels are filled from their
 surroundings, which leaves smooth patches. No setting makes a standing crowd
-disappear, and the picker says so. That is why `Blur` exists: a trail
+disappear, and the picker says so. That is why `Blur` exists beside `Remove`
+([below](#why-remove-takes-one-frames-colour-per-pixel-and-the-shadows-with-the-movers)): a trail
 needs no ground behind anyone, and faces are smeared before frames are
 combined. It replaced an earlier blur, which gave each frame the single-photo
 motion effect at a fixed strength and direction: it cost about 40 s per frame at
@@ -602,6 +603,98 @@ that a growth of 0.4 % misses 0.3 to 0.4 % of the found people's pixels for less
 than half the extra area of 1.2 %; the 1.2 % was set on a burst against the
 silhouettes the median shows, which this benchmark cannot see, so it stays until a
 burst measures a smaller one.
+
+## Why Remove takes one frame's colour per pixel, and the shadows with the movers
+
+`Remove` was replaced by `Blur` in #45, when the movers' masks were a union of
+everything the model was sure of and the background over the frames without a
+mover left silhouettes. Since the masks are judged per detection (#64) and the
+frames meet within a fifth of a pixel at Standard (#68), it is back (#70), with
+three changes to what the stack does with the masks.
+
+**One frame's colour per pixel.** The background over the frames that show no
+mover was a median per channel, so where those frames disagreed (the edge of a
+coat the mask missed, a reflection) red could come from one frame and green from
+another: a colour no photo showed, which reads as mottling. `cleanPixel`
+(`stack/cleanBackground.ts`) takes the visible frame whose colour lies nearest
+the per-channel median of the visible ones, and averages it with every visible
+frame within 30 levels of it over the three channels (L1). Taken alone, the
+chosen frame would keep its noise; averaging only what agrees keeps the median's
+noise reduction where the frames show the same surface, and never mixes two
+surfaces. The unit tests hold it to what the issue asked: every channel stays
+within what the visible frames showed, a frame that agrees with no other comes
+out exactly, and three frames that are each bright in one channel give the first
+of them, where the per-channel median gave a grey none showed.
+
+**The shadows go with their movers.** A walker's shadow moves with them, so a
+background taken over the frames without the walker still averages the shadow
+in. Each frame's mask is extended into the region next to its movers whose luma
+lies at least 12 levels below the per-pixel median of the frames and at most
+85 % of it, joined to a mover through such pixels and at most 6 % of the long
+edge from it, counted in steps along the shadow (`pipeline/moverShadows.ts`), in
+that frame only. The levels are set on synthetic frames: a cloud that dims a
+wall keeps more than 85 %, and a dark coat beside the walker is part of the mask
+already. Blur leaves the shadows in its masks: a trail covers the ground anyway.
+
+**What no frame showed is counted and named.** Where every frame hides a pixel
+it keeps the plain median and is filled from its surroundings at the first
+render, as before; the stack worker now counts those pixels, and the result
+screen says what share of the picture they are, as it says how many photos were
+skipped.
+
+Measured on the cathedral burst (13 photos of 2252 × 4000, reference frame-07,
+12 stacked; frame 06 is skipped as misaligned) with `npm run benchmark:bursts`,
+Node 22 on one thread of four shared cores, at a load of 0.1 to 1.0 for Original
+and 0.5 to 2.9 for Standard. Remove searched with fast detail on one finder, the
+model on ONNX Runtime Web's Wasm build in the same process. The ground residue
+is that of the opening render (the median for both looks) and, below it, of the
+median background alone:
+
+| Size, look        | Ground residue, luma / colour | Median alone | No photo showed it: result · ground | Movers  | Stacking | Total    | Peak resident |
+| ----------------- | ----------------------------- | ------------ | ----------------------------------- | ------- | -------- | -------- | ------------- |
+| Original, Classic | 17.8 / 2.7                    | 24.1 / 3.4   | –                                   | –       | 17.1 s   | 89.5 s   | 0.85 GiB      |
+| Original, Remove  | 11.6 / 1.2                    | 11.6 / 1.2   | 8.87 % · 0.9 %                      | 80.8 s  | 28.7 s   | 185.6 s  | 1.39 GiB      |
+| Standard, Classic | 17.6 / 2.8                    | 23.7 / 3.5   | –                                   | –       | 2.5 s    | 22.6 s   | 0.30 GiB      |
+| Standard, Remove  | 11.2 / 1.2                    | 11.2 / 1.2   | 8.72 % · 1.3 %                      | 75–81 s | 4.3 s    | 99–106 s | 1.01–1.07 GiB |
+
+The candidates for the background over the visible frames, Remove at Standard,
+the rest unchanged (variants swapped in locally for the run, not shipped):
+
+| Background over the visible frames                   | Ground residue, luma / colour | No photo showed it: result |
+| ---------------------------------------------------- | ----------------------------- | -------------------------- |
+| Median per channel (before)                          | 10.8 / 1.1                    | 8.72 %                     |
+| Nearest frame alone                                  | 11.2 / 1.3                    | 8.72 %                     |
+| Nearest frame, averaged with those that agree (kept) | 11.2 / 1.2                    | 8.72 %                     |
+| Kept, without the shadows                            | 11.2 / 1.2                    | 8.59 %                     |
+
+What the numbers say:
+
+- **Remove clears the ground** of a third of Classic's luma deviation and more
+  than half of its colour error: 11.6 against 17.8 levels at full size, 1.2
+  against 2.7. The building keeps as much of its detail as with Classic or more
+  (61–73 % of the reference's Laplacian variance against 58–71 %), since the
+  people passing in front of the lower patches no longer enter the median.
+- **The per-channel median scores 0.4 levels better here** in luma and 0.1 in
+  colour. The measure is a mean distance from the region's median, which a
+  smoother estimate lowers, and it cannot see a single pixel whose colour no
+  frame showed; the choice was kept for that, as the issue asked, at that price.
+  The average over agreeing frames wins back 0.1 of colour error over the
+  nearest frame alone.
+- **No photo showed 8.9 % of the picture** at full size behind the movers, and
+  0.9 % of the ground region. The
+  fill there is smooth, so it can lower the ground residue a little; at 0.9 % of
+  the region that is small.
+- **The shadows change little on this burst**: it is dusk, with no hard
+  shadows, so the extension adds 0.13 % of the picture and leaves the ground as
+  it was. No real burst in the set has sun shadows; the levels are held by the
+  synthetic tests only.
+- **The cost** is the search, as for Blur (here one finder in one thread; the
+  app runs two on a desktop), and the stack: 11.6 s more at full size and 1.8 s
+  at Standard, since every masked pixel reads every frame's colour and takes three
+  medians over the visible ones. Finding the shadows took 6.6 ms per 540 × 960
+  frame of a synthetic crowd. The peak resident includes the model and the
+  single-photo service, which in the app live in their own worker (counted at
+  256 MiB, `FINDER_BYTES`); the stack worker's arithmetic is unchanged.
 
 ## Why frames are resampled bicubically, sharp or soft by their noise
 

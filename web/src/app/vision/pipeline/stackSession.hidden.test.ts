@@ -147,6 +147,33 @@ describe('createStackSession, masks', () => {
     ]);
   });
 
+  it('counts the pixels every frame hides as the rows are stacked, and keeps the count once they are filled', () => {
+    const session = createStackSession();
+    session.addReference(reference(), 4);
+    session.addFrame(1, frame(PERSON));
+    const oneSpot: GrayImage = { ...SIZE, data: new Uint8Array(16) };
+    oneSpot.data[1 * 4 + 1] = 255;
+    const twoSpots: GrayImage = { ...oneSpot, data: oneSpot.data.slice() };
+    twoSpots.data[2 * 4 + 2] = 255;
+    session.addMask('reference', oneSpot);
+    session.addMask(1, twoSpots);
+    session.crop();
+    expect(session.unseenPixels()).toBe(0);
+    session.stackRows({ start: 0, end: 1 });
+    expect(session.unseenPixels()).toBe(0);
+    session.stackRows({ start: 1, end: 4 });
+    expect(session.unseenPixels()).toBe(1);
+    session.render(MEDIAN);
+    expect(session.unseenPixels()).toBe(1);
+  });
+
+  it('counts no unseen pixel without masks', () => {
+    const session = burst();
+    session.crop();
+    session.stackRows(ALL_ROWS);
+    expect(session.unseenPixels()).toBe(0);
+  });
+
   it('leaves the median alone when no masks were given', () => {
     const session = burst();
     expect(medianAt(session)).toEqual(medianAt(burst()));

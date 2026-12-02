@@ -23,6 +23,8 @@ export interface FoundMovers {
   readonly moving: readonly GrayImage[];
   /** Where people stand about, which the trails may blur. */
   readonly standing: readonly GrayImage[];
+  /** The movers' shadows, which Remove leaves out with them. */
+  readonly shadows: readonly GrayImage[];
 }
 
 /** The movers one search found; they belong to the alignment kept beside them. */
@@ -84,8 +86,12 @@ export function reusedSteps(reusable: KeptWork): ReusedStep[] {
 }
 
 /** Bytes the masks hold. */
-export function moversBytes({ moving, standing }: FoundMovers): number {
-  return [...moving, ...standing].reduce(
+export function moversBytes({
+  moving,
+  standing,
+  shadows,
+}: FoundMovers): number {
+  return [...moving, ...standing, ...shadows].reduce(
     (sum, mask) => sum + mask.data.byteLength,
     0,
   );

@@ -61,7 +61,7 @@ test.describe('another setting for the same photos', () => {
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
   });
 
-  test('with the blur, a new choice for people who stand about takes the movers found before over too', async ({
+  test('removes the movers, then blurs them with a choice for people who stand about, taking the movers found before over', async ({
     on,
     page,
   }) => {
@@ -71,13 +71,21 @@ test.describe('another setting for the same photos', () => {
     await app.picker.do.addPhotos(listBurst(BURST));
     await expect(app.picker.locators.thumbnails).toHaveCount(FRAME_COUNT);
     await app.picker.do.selectQuality('low');
-    await app.picker.do.selectMovers('blur');
+    await app.picker.do.selectMovers('remove');
+    // Remove has nothing to do with people who stand about.
+    await expect(app.picker.locators.standing).toHaveCount(0);
     await app.picker.do.combine();
     await expect(app.result()).toBeVisible({ timeout: MOVERS_TIMEOUT });
+    await expect(app.result.locators.stats).toContainText(String(FRAME_COUNT));
+    // The movers are gone from the background, which the result opens on alone: the usual sliders, the ghosts at nothing.
+    await expect(app.result.locators.sliders.trail).toHaveCount(0);
+    await expect(app.result.locators.sliders.blur).toHaveCount(1);
+    await expect(app.result.locators.sliders.ghost).toHaveValue('0');
 
     await app.result.do.changeSettings();
-    await expect(app.picker.locators.movers).toHaveValue('blur');
+    await expect(app.picker.locators.movers).toHaveValue('remove');
     await expect(app.picker.locators.moversDetail).toHaveValue('fast');
+    await app.picker.do.selectMovers('blur');
     await app.picker.do.selectStanding('strong');
     await app.picker.do.combine();
     await expect(app.progress.locators.reusedSteps).toHaveText([

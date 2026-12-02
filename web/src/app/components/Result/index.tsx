@@ -86,6 +86,11 @@ export default function Result({
   ).length;
   const skippedCount = totalCount - result.alignedCount - blurredCount;
   const longEdge = Math.max(result.width, result.height);
+  // A tenth of a percent at least: a share this line names is never shown as 0.
+  const unseenPercent = Math.max(
+    0.1,
+    Math.round(result.unseenShare * 1000) / 10,
+  );
 
   return (
     // Phone: one column. Desktop: the image beside the title, sliders and actions over the window's whole width, the pair centred so no gap opens around a portrait photo.
@@ -116,6 +121,14 @@ export default function Result({
             className="pt-1 text-sm text-foreground"
           >
             {tCount('result.blurred', blurredCount)}
+          </p>
+        )}
+        {result.unseenShare > 0 && (
+          <p
+            data-testid="result-unseen"
+            className="pt-1 text-sm text-foreground"
+          >
+            {t('result.unseen', { percent: unseenPercent })}
           </p>
         )}
       </div>

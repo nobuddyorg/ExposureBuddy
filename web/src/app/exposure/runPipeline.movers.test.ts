@@ -85,7 +85,7 @@ const stack: FakeHandler = (request) => {
       transfer: [],
     };
   if (request.type === 'stack-rows')
-    return { response: { type: 'stacked', id }, transfer: [] };
+    return { response: { type: 'stacked', id, unseen: 0 }, transfer: [] };
   return { response: { type: 'added', id }, transfer: [] };
 };
 
@@ -104,6 +104,7 @@ const single: FakeHandler = (request, post) => {
       id: request.id,
       masks: items.map(mask),
       standing: items.map(mask),
+      shadows: items.map(mask),
     } as WorkerMessage,
     transfer: [],
   };
@@ -457,6 +458,108 @@ describe('runPipeline with movers', () => {
         false,
       );
       expect((await start({}).result).trailedMovers).toBe(false);
+    });
+  });
+
+  describe('removing them', () => {
+    const REMOVE = { ...MOVERS, trail: undefined };
+    const gray = (...values: number[]) => ({
+      width: 2,
+      height: 2,
+      data: Uint8Array.from(values),
+    });
+    // Each photo's movers in its first pixel and their shadow in its third.
+    const removing: FakeHandler = (request, post) => {
+      if (request.type === 'movers-search') return fakeSearch(request, post);
+      const items = request.items as unknown[];
+      return {
+        response: {
+          type: 'movers-masked',
+          id: request.id,
+          masks: items.map(() => gray(255, 0, 0, 0)),
+          standing: items.map(() => gray(0, 0, 0, 0)),
+          shadows: items.map(() => gray(0, 0, 255, 0)),
+        } as WorkerMessage,
+        transfer: [],
+      };
+    };
+    // Six of the crop's 24 pixels never seen, counted after the last strip.
+    const countingStack: FakeHandler = (request, post) =>
+      request.type === 'stack-rows'
+        ? {
+            response: { type: 'stacked', id: request.id, unseen: 6 },
+            transfer: [],
+          }
+        : stack(request, post);
+    const run = (movers: object | undefined, single: FakeHandler) => {
+      const workers = createFakeFactory(align, countingStack, single);
+      const result = runPipeline({
+        files,
+        reference: 1,
+        names: files.map((each) => each.name),
+        options: { quality: 'low', poolSize: 1, movers: movers as never },
+        onProgress: () => {},
+        workers,
+      });
+      return { workers, result };
+    };
+
+    it('asks for no trails and leaves the movers and their shadows out of the background', async () => {
+      const { workers, result } = run(REMOVE, removing);
+      await result;
+      expect(workers.singles[0].sent[1]).not.toHaveProperty('trail');
+      const masks = workers.stacks[0].sent.filter(
+        (request) => request.type === 'add-mask',
+      );
+      expect(
+        masks.map((request) => [
+          ...(request.mask as { data: Uint8Array }).data,
+        ]),
+      ).toEqual([0, 1, 2].map(() => [255, 0, 255, 0]));
+    });
+
+    it('leaves the shadows in the background of the blur', async () => {
+      const { workers, result } = run(MOVERS, removing);
+      await result;
+      const masks = workers.stacks[0].sent.filter(
+        (request) => request.type === 'add-mask',
+      );
+      expect(
+        masks.map((request) => [
+          ...(request.mask as { data: Uint8Array }).data,
+        ]),
+      ).toEqual([0, 1, 2].map(() => [255, 0, 0, 0]));
+    });
+
+    it('opens on the background alone, and says how much of it no photo showed', async () => {
+      const { workers, result } = run(REMOVE, removing);
+      const exposure = await result;
+      const defaults = defaultCompositeParams({
+        frameCount: exposure.alignedCount,
+        longEdge: Math.max(exposure.width, exposure.height),
+      });
+      expect(exposure.opening.params).toEqual({
+        ...defaults,
+        ghostStrength: 0,
+        glow: 0,
+      });
+      expect(workers.stacks[0].sent.at(-1)).toMatchObject({
+        type: 'render',
+        params: exposure.opening.params,
+      });
+      expect(exposure.trailedMovers).toBe(false);
+      expect(exposure.unseenShare).toBe(0.25);
+    });
+
+    it('opens the classic look with the defaults', async () => {
+      const { result } = run(undefined, removing);
+      const exposure = await result;
+      expect(exposure.opening.params).toEqual(
+        defaultCompositeParams({
+          frameCount: exposure.alignedCount,
+          longEdge: Math.max(exposure.width, exposure.height),
+        }),
+      );
     });
   });
 });

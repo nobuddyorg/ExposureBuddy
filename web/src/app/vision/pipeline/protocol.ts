@@ -206,7 +206,12 @@ export type StackWorkerResponse =
       readonly fraction: number;
     }
   | ({ readonly type: 'cropped'; readonly id: number } & StackSummary)
-  | { readonly type: 'stacked'; readonly id: number }
+  | {
+      readonly type: 'stacked';
+      readonly id: number;
+      /** Pixels of the crop stacked so far that every frame's mask hides: holes the first render fills. */
+      readonly unseen: number;
+    }
   | {
       readonly type: 'rendered';
       readonly id: number;

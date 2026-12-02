@@ -231,9 +231,12 @@ describe('PhotoPicker, with photos', () => {
       within(select)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['Classic', 'Blur']);
+    ).toEqual(['Classic', 'Remove', 'Blur']);
     expect(select).toHaveAccessibleDescription(
       expect.stringContaining('Classic needs no model'),
+    );
+    expect(select).toHaveAccessibleDescription(
+      expect.stringContaining('a crowd that stands still stays'),
     );
     // Nothing is searched for while the moving things are kept, so there is nothing to say how hard.
     expect(screen.queryByTestId('movers-detail-select')).toBeNull();
@@ -262,7 +265,18 @@ describe('PhotoPicker, with photos', () => {
       standing: 'soft',
     });
 
-    // Only the blur has anything to do with people who stand about.
+    // Only the blur has anything to do with people who stand about; Remove searches as hard as asked.
+    await user.selectOptions(select, 'remove');
+    expect(screen.queryByTestId('standing-select')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Search' })).toHaveValue(
+      'thorough',
+    );
+    await user.click(screen.getByTestId('combine'));
+    expect(onCombine).toHaveBeenLastCalledWith('high', {
+      mode: 'remove',
+      detail: 'thorough',
+      standing: 'soft',
+    });
     await user.selectOptions(select, 'classic');
     expect(screen.queryByTestId('standing-select')).toBeNull();
     expect(screen.queryByTestId('movers-detail-select')).toBeNull();

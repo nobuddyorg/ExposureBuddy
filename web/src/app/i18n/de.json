@@ -53,6 +53,7 @@
     "single_note": "Die Menschen werden auf diesem Gerät erkannt. Beim ersten Mal wird einmalig ein Erkennungsmodell samt Laufzeit von etwa 83 MB geladen und für die Offline-Nutzung gespeichert.",
     "movers": "Bewegtes",
     "movers_classic": "Klassisch",
+    "movers_remove": "Entfernen",
     "movers_blur": "Verwischen",
     "movers_detail": "Suche",
     "movers_detail_fast": "Schnell",
@@ -61,7 +62,7 @@
     "standing_keep": "Unverändert",
     "standing_soft": "Leicht verwischen",
     "standing_strong": "Stark verwischen",
-    "movers_help": "Bewegtes wird in jedem Foto gesucht, wenn du Verwischen wählst: Personen, Fahrzeuge und Tiere erscheinen dann als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Verwischen dauert länger: Am Laptop braucht die Suche mit Schnell etwa 1,5 bis 3 Sekunden pro Foto, mit Gründlich das Fünffache oder mehr, am Handy länger. Das Modell wird einmal geladen (etwa 83 MB).",
+    "movers_help": "Mit Entfernen oder Verwischen wird in jedem Foto nach Personen, Fahrzeugen und Tieren gesucht, die vorbeikommen. Entfernen lässt sie samt ihren Schatten aus dem Bild; wo in jedem Foto jemand stand, war der Boden dahinter nie zu sehen und wird aus der Umgebung aufgefüllt, eine Menge, die stillsteht, bleibt also. Verwischen zeichnet sie als Streifen entlang ihres Wegs, wie bei einer echten Langzeitbelichtung, und du bestimmst, was mit Stehenden passiert. Klassisch braucht kein Modell: Bewegtes bleibt als Geist stehen. Die Suche dauert länger: Am Laptop etwa 1,5 bis 3 Sekunden pro Foto mit Schnell, mit Gründlich das Fünffache oder mehr, am Handy länger. Das Modell wird einmal geladen (etwa 83 MB).",
     "single_detail": "Erkennung",
     "single_detail_fast": "Schnell",
     "single_detail_thorough": "Gründlich",
@@ -162,6 +163,7 @@
     "skipped": "{count} Fotos ließen sich nicht auf die anderen ausrichten und blieben draußen. Das Handy zwischen den Aufnahmen möglichst ruhig halten.",
     "blurred_one": "{count} Foto war verwackelt und blieb draußen, damit es das Ergebnis nicht weichzeichnet.",
     "blurred": "{count} Fotos waren verwackelt und blieben draußen, damit sie das Ergebnis nicht weichzeichnen.",
+    "unseen": "{percent} % des Bildes zeigten in jedem Foto etwas Bewegtes, kein Foto zeigte also, was dahinter liegt: Dieser Teil wird aus der Umgebung aufgefüllt.",
     "share_failed": "Teilen hat nicht geklappt, das Bild wurde stattdessen gespeichert."
   },
   "viewer": {

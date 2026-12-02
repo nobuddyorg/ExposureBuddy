@@ -7,6 +7,7 @@ import {
   growRect,
   maskBounds,
   maskCoverage,
+  maskUnion,
   resizeMask,
 } from './mask';
 import { grayOf, rectMask } from './effects.test-support';
@@ -19,6 +20,18 @@ describe('maskCoverage', () => {
   it('is 0 for an empty mask and 1 for a full one', () => {
     expect(maskCoverage(grayOf(2, 1, [0, 0]))).toBe(0);
     expect(maskCoverage(grayOf(2, 1, [255, 255]))).toBe(1);
+  });
+});
+
+describe('maskUnion', () => {
+  it('marks a pixel set in either mask, 128 and up', () => {
+    const one = { width: 4, height: 1, data: Uint8Array.of(0, 128, 0, 127) };
+    const two = { width: 4, height: 1, data: Uint8Array.of(0, 0, 128, 127) };
+    expect(maskUnion(one, two)).toEqual({
+      width: 4,
+      height: 1,
+      data: Uint8Array.of(0, 255, 255, 0),
+    });
   });
 });
 

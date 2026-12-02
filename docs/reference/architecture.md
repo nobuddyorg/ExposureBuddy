@@ -39,12 +39,13 @@ web/src/app/
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
-    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur
+    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask, in-place blur; the background
+                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
     effects/       the single-photo mode's kernels: the detection's regions (tiles), input tensor (detectionInput) and instance masks
                    (instances: one per instance with its score, cut to its bounds, merged across passes, in reading order; over shared bilinear taps),
                    the user's corrections to them (peopleEdit), person mask, premultiplied layers, hole fill, line blur, noise,
                    displacement, render
-    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
+    pipeline/      memory budget and output sizes (budget, outputSize), how many workers search for movers (moverFinders), which detections of a burst move (staticMovers, movingInstances) and the shadows they cast (moverShadows), worker message protocol, pure request handlers (burst: protocol, alignService, stackService; one photo: singleProtocol, singleService)
     quality/       the benchmarks' measures: Laplacian variance over a patch, patch shift (normalised cross-correlation and a
                    gradient step), region colour deviation, quantiles; labelled areas from pixel runs (pixelRuns), recall by size,
                    mask IoU and false-positive area (personScores); used by no shipped module
@@ -250,7 +251,11 @@ memory is `max(frameCount × 3 + 5, 37)` bytes per working pixel
   pixel while it renders, 0.6 MB at 1600 × 1200. The blur's 4 bytes are a
   whole layer only for a picture at most 264 rows high (`savedRows` of the
   widest glow blur); from about 300 rows on they leave room for the mask's
-  third of a byte, so the constant stays 37. The main
+  third of a byte, so the constant stays 37. Leaving a burst's movers out
+  adds no byte per working pixel: the stack worker's one mask per frame is at
+  the alignment size, a frame's shadows are part of that mask, and the colour
+  chosen per pixel is written into the median's own output band from a
+  workspace of 8 bytes per frame. The main
   thread keeps the mask and up to 20 earlier ones for Undo: 2.4 MB at
   1600 × 1200, 5.4 MB at 2400 × 1800.
 
@@ -289,16 +294,17 @@ and refreshed through `onKeep`:
   reference as usual, then sends every stacked frame as one `warp-rows` of all
   its rows instead of `align` (the `placing` stage): no features, no matching,
   no learned second try, and the blurred frames are not decoded at all.
-- the **movers**: the moving and the standing masks of the reference and every
+- the **movers**: the moving and the standing masks and the shadows of the reference and every
   stacked frame, at the alignment size, with the detail they were searched
   with. They hold beside that alignment while the detail is the same, so a new
   choice for people who stand about only draws the trails again
-  (`movers-trail`). They are kept only while they take at most a quarter of the
+  (`movers-trail`), and `Remove` after either look starts no single-photo
+  worker at all. They are kept only while they take at most a quarter of the
   memory budget (`KEPT_MOVERS_SHARE`).
 
 `reusableFor(kept, run)` is the one place that decides what still holds: other
 photos, another reference or another working size void everything, another
-detail the movers; the look, Classic or Blur and the standing blur void
+detail the movers; the look, Classic, Remove or Blur and the standing blur void
 nothing. The page drops it all (`forget`) on New photos, on Clear and whenever
 a photo is added or removed or the reference changes.
 
@@ -326,7 +332,10 @@ inside one align worker and then forwarded, still as a transferable, to the
 stack worker (`add-frame`), which applies the exposure gain against the
 reference and keeps its first strip. `drop-frame` forgets a frame again
 that turned out blurred. `crop` then fixes the crop, and
-`stack-rows` stacks one strip; between strips, `warp-rows` has every align
+`stack-rows` stacks one strip and answers `stacked` with how many pixels of
+the crop so far every frame's mask hides (`unseen`); the coordinator reports
+the last count as a share of the crop (`ExposureResult.unseenShare`), which the
+result screen names (`result-unseen`) when it is above 0; between strips, `warp-rows` has every align
 worker decode and warp its frames' rows again and `add-rows` hands them to
 the stack worker. With one strip that is `crop` and one `stack-rows`, and the
 align workers stop before it.
@@ -348,7 +357,7 @@ fit and the checks are shared with the corner-based alignment (`alignFromPairs`)
 
 ### Moving things in a burst
 
-The picker's **Moving things** setting (`Classic`, `Blur`, and how hard to
+The picker's **Moving things** setting (`Classic`, `Remove`, `Blur`, and how hard to
 search; with `Blur` also what becomes of people who stand about) starts the single-photo worker after the frames are
 aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
 `movers-search` with a run of neighbouring photos (the reference and the
@@ -373,11 +382,27 @@ all frames over its pixels, or one the model is more than 30 % sure of that is u
 or whose pixels change by 18 levels or more on average over the burst. An instance the model is
 unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
 someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into
-its mask. The coordinator hands the masks to the stack worker
-(`add-mask`, by burst index or `reference`). Once every frame has one,
-`stackRows` takes the background median over the frames that show no mover at
-a pixel; where every frame does, the pixel is a hole that the session fills
-from the colours around it (`effects/inpaint.ts`) at the first render. The same request
+its mask. Each mask then gets the movers' **shadows** in that frame alone
+(`pipeline/moverShadows.ts`): every pixel outside it whose luma lies at least 12
+levels below the per-pixel median of the frames and at most 85 % of it, joined
+to a mover through such pixels, four-connected, within 6 % of the long edge
+(as steps along the shadow). Finding them takes 9 bytes per alignment pixel
+of the one frame at hand (the steps, the queue and the answer); the answers
+add 1 byte per alignment pixel per photo to what the single-photo worker
+already holds. `movers-masked` answers the moving and the
+standing masks and the shadows, one of each per photo. The coordinator hands one
+mask per photo to the stack worker (`add-mask`, by burst index or `reference`):
+with `Remove`, the movers and their shadows (`maskUnion`); with `Blur`, the
+movers alone, since a trail is drawn over the shadow's ground anyway. Once every frame has one,
+`stackRows` takes the median background at a pixel over the frames that show
+no mover there, as one frame's colour (`stack/cleanBackground.ts`): the visible
+frame nearest the per-channel median of the visible ones, averaged with every
+visible frame within 30 levels of it over the three channels, so the channels
+are never taken from different frames. Where every frame hides it, the pixel
+keeps the plain median and is a hole that the session fills from the colours
+around it (`effects/inpaint.ts`) at the first render. `Remove` stops there and
+opens with the ghosts and the glow at 0 (`openingCompositeParams`), so the
+render is that background. With `Blur` the same request
 takes up to eight frames evenly spread over the
 burst (`pipeline/blurFrames.ts`), follows each mover from one sample to the next
 by the centre of its mask area (`pipeline/trackAreas.ts`: nearest plausible
@@ -514,16 +539,16 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice`                                             |
-| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                   |
-| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                   |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                    |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                         |
-| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                    |
-| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                            |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `standing-select`, `combine`, `picker-notice`                                                              |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                    |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                    |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                     |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                                          |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                     |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                             |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy

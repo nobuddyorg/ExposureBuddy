@@ -7,6 +7,7 @@ import {
   clampCompositeParams,
   defaultCompositeParams,
   MAX_GHOST_BLUR,
+  openingCompositeParams,
   trailCompositeParams,
 } from './compositeParams';
 import { GHOSTS_EVERYWHERE, presetMask } from './ghostMask';
@@ -270,5 +271,27 @@ describe('trailCompositeParams', () => {
       trail: 1,
       ghostMask: GHOSTS_EVERYWHERE,
     });
+  });
+});
+
+describe('openingCompositeParams', () => {
+  const defaults = defaultCompositeParams({ frameCount: 12, longEdge: 1600 });
+
+  it('opens the trails as they are', () => {
+    expect(
+      openingCompositeParams(defaults, { removed: true, trailed: true }),
+    ).toEqual(trailCompositeParams(defaults));
+  });
+
+  it('opens on the background alone once the movers are removed, keeping the rest of the look', () => {
+    expect(
+      openingCompositeParams(defaults, { removed: true, trailed: false }),
+    ).toEqual({ ...defaults, ghostStrength: 0, glow: 0 });
+  });
+
+  it('opens the classic look on the defaults', () => {
+    expect(
+      openingCompositeParams(defaults, { removed: false, trailed: false }),
+    ).toBe(defaults);
   });
 });

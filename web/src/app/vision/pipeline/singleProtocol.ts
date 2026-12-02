@@ -135,6 +135,8 @@ export type SingleWorkerResponse =
       readonly masks: readonly GrayImage[];
       /** One per item, in order: where people stand about, which the trails may blur. */
       readonly standing: readonly GrayImage[];
+      /** One per item, in order: the shadows beside that item's movers, darker than the background in that photo only. */
+      readonly shadows: readonly GrayImage[];
       /** With `trail` asked for: the smeared movers of those frames added up, at the working size. */
       readonly trail?: MoversTrail;
     }

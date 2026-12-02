@@ -101,6 +101,7 @@ export function CombineControls({
   };
   const modeNames: Record<MoversMode, string> = {
     classic: t('picker.movers_classic'),
+    remove: t('picker.movers_remove'),
     blur: t('picker.movers_blur'),
   };
   const standingNames: Record<StandingPeople, string> = {

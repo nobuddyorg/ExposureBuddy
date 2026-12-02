@@ -14,6 +14,17 @@ export function maskCoverage(mask: GrayImage): number {
   return inside / mask.data.length;
 }
 
+/** Both masks at once, of one size: 255 where either is 128 or more, else 0. */
+export function maskUnion(first: GrayImage, second: GrayImage): GrayImage {
+  return {
+    width: first.width,
+    height: first.height,
+    data: first.data.map((value, pixel) =>
+      value >= HALF || second.data[pixel] >= HALF ? 255 : 0,
+    ),
+  };
+}
+
 /** Grows every set area by `radius` pixels (a square structuring element), as two separable maximum passes. */
 export function dilateMask(mask: GrayImage, radius: number): GrayImage {
   const { width, height } = mask;

@@ -6,7 +6,7 @@ import {
 } from '../vision/pipeline/budget';
 import {
   defaultCompositeParams,
-  trailCompositeParams,
+  openingCompositeParams,
 } from '../vision/stack/compositeParams';
 import type { MoversTrail } from '../vision/pipeline/singleProtocol';
 import type {
@@ -77,7 +77,7 @@ interface PipelineOptions {
     /** Absolute URL of the folder the network's weights are served from. */
     readonly assetBase: string;
   };
-  /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background. */
+  /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background; without trails, the picture opens on that background alone. */
   readonly movers?: MoversOptions;
 }
 
@@ -106,6 +106,8 @@ export interface ExposureResult {
   readonly totalCount: number;
   /** The long exposure shows the movers as trails along their paths, so the trail slider belongs in the panel and the ghosts open at full. */
   readonly trailedMovers: boolean;
+  /** The share (0–1) of the picture where every frame showed a mover, so no frame showed the scene: filled from its surroundings. */
+  readonly unseenShare: number;
   /** The picture at the params the result opens with, rendered before the run resolves, so the result screen never shows an empty canvas. */
   readonly opening: {
     readonly params: CompositeParams;
@@ -121,6 +123,7 @@ type ReferenceDecoded = Extract<
   { type: 'reference-decoded' }
 >;
 type Cropped = Extract<StackWorkerResponse, { type: 'cropped' }>;
+type Stacked = Extract<StackWorkerResponse, { type: 'stacked' }>;
 type Rendered = Extract<StackWorkerResponse, { type: 'rendered' }>;
 
 /** The reference's own transform; a function so every item gets an array of its own. */
@@ -341,6 +344,7 @@ export async function runPipeline(
     // Progress in units: stacking each strip is one, and so is warping one frame again for each strip after the first.
     const units = strips.length * (1 + placements.size) - placements.size;
     let unitsDone = 0;
+    let unseen = 0;
     const emitStacking = (fraction = 0) =>
       emit('stacking', Math.round(((unitsDone + fraction) / units) * 100), 100);
     emitStacking();
@@ -352,7 +356,7 @@ export async function runPipeline(
         });
       // Every row the last strip needs is in the stack worker now; freeing the pool before stacking lowers the peak.
       if (position === strips.length - 1) terminateAligners();
-      await request(
+      const stacked = await request<Stacked>(
         stack,
         { type: 'stack-rows', id: nextId(), rows },
         {
@@ -362,6 +366,7 @@ export async function runPipeline(
         },
       );
       unitsDone += 1;
+      unseen = stacked.unseen;
     }
     // After the last strip, when the plain mean is stacked: the render draws the trails over it.
     if (trail)
@@ -375,7 +380,10 @@ export async function runPipeline(
       frameCount: alignedCount,
       longEdge: Math.max(summary.rect.width, summary.rect.height),
     });
-    const openingParams = trail ? trailCompositeParams(defaults) : defaults;
+    const openingParams = openingCompositeParams(defaults, {
+      removed: options.movers !== undefined,
+      trailed: trail !== undefined,
+    });
     // The slowest render of all: the first also smooths a noisy stack and fills the movers' holes.
     const opening = await request<Rendered>(
       stack,
@@ -390,6 +398,7 @@ export async function runPipeline(
       alignedCount,
       totalCount: total,
       trailedMovers: trail !== undefined,
+      unseenShare: unseen / (summary.rect.width * summary.rect.height),
       opening: { params: openingParams, image: opening.image },
       render: (params) =>
         request<Rendered>(stack, { type: 'render', id: nextId(), params }).then(

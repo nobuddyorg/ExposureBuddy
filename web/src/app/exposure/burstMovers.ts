@@ -6,7 +6,8 @@ import type {
   SingleWorkerResponse,
 } from '../vision/pipeline/singleProtocol';
 import type { TrailSettings } from '../vision/pipeline/trail';
-import type { Homography, Size } from '../vision/types';
+import { maskUnion } from '../vision/effects/mask';
+import type { GrayImage, Homography, Size } from '../vision/types';
 import type { FoundMovers } from './keptWork';
 import { request, type WorkerFactory, type WorkerPort } from './workerPort';
 
@@ -17,8 +18,11 @@ export interface MoversOptions {
   readonly detail: DetectionDetail;
   /** How many workers search the photos at once, each with a model of its own (`moverFinders`). */
   readonly finders: number;
-  /** A few frames get their movers smeared along the way they went, and the long exposure shows those trails instead of ghost copies. */
-  readonly trail: TrailSettings;
+  /**
+   * With Blur, a few frames get their movers smeared along the way they went, and the long exposure shows those trails instead
+   * of ghost copies. Without, the movers are removed: their shadows are left out of the background with them.
+   */
+  readonly trail?: TrailSettings;
 }
 
 /** What the movers step needs from the run it is part of. */
@@ -120,78 +124,130 @@ async function searchAll(
   }
 }
 
+/** The masks of `found` the stack leaves out of the background: the movers, and with Remove their shadows too. */
+function hiddenMasks(found: FoundMovers, options: MoversOptions): GrayImage[] {
+  return options.trail
+    ? [...found.moving]
+    : found.moving.map((moving, index) =>
+        maskUnion(moving, found.shadows[index]),
+      );
+}
+
+interface MoversRun {
+  readonly photos: readonly StackedPhoto[];
+  readonly working: Size;
+  readonly options: MoversOptions;
+  /** Masks found for these photos before, in their order: only the trails are drawn again, and with Remove nothing is. */
+  readonly found?: FoundMovers;
+}
+
 /** Finds the movers in every photo, or takes the masks an earlier search found, draws the trails, and gives the stack worker every mask. */
 export async function settleMovers(
   step: MoversStep,
-  run: {
-    readonly photos: readonly StackedPhoto[];
-    readonly working: Size;
-    readonly options: MoversOptions;
-    /** Masks found for these photos before, in their order: only the trails are drawn again. */
-    readonly found?: FoundMovers;
-  },
+  run: MoversRun,
 ): Promise<MoversOutcome> {
-  const { workers, stack, signal, nextId, emit } = step;
-  const { photos, working, options, found } = run;
-  const items = photos.map(({ file, homography }) => ({ file, homography }));
-  const onProgress = (message: unknown) => {
-    const { done, total } = message as MoversProgress;
-    emit('trails', done, total);
-  };
-  const finder = workers.createSingleWorker();
+  const { stack, signal, nextId } = step;
+  const { photos, options, found } = run;
+  let outcome: MoversOutcome;
+  if (!found) outcome = await searchAndMask(step, run);
+  else if (options.trail)
+    outcome = await trailAgain(step, run, { found, trail: options.trail });
+  else outcome = { found };
+  const masks = hiddenMasks(outcome.found, options);
+  for (const [position, { key }] of photos.entries()) {
+    await request(
+      stack,
+      { type: 'add-mask', id: nextId(), index: key, mask: masks[position] },
+      { signal },
+    );
+  }
+  return outcome;
+}
+
+/** `work` with a single-photo worker started for it, stopped again however `work` ends, a cancel included. */
+async function withFinder<Result>(
+  step: MoversStep,
+  work: (finder: WorkerPort) => Promise<Result>,
+): Promise<Result> {
+  const finder = step.workers.createSingleWorker();
   // An abort rejects the request in flight, so the finally block also stops the finder on a cancel.
   try {
-    let outcome: MoversOutcome;
-    if (found) {
-      // Sent as copies: the masks stay here for the run after this one.
-      const answer = await request<MoversTrailed>(
-        finder,
-        {
-          type: 'movers-trail',
-          id: nextId(),
-          items,
-          working,
-          masks: found.moving,
-          standing: found.standing,
-          trail: options.trail,
-        },
-        { signal, onProgress },
-      );
-      outcome = { found, trail: answer.trail };
-    } else {
-      emit('movers', 0, photos.length);
-      const searched = await searchAll(step, run, finder);
-      const answer = await request<MoversMasked>(
-        finder,
-        {
-          type: 'movers-masks',
-          id: nextId(),
-          items,
-          working,
-          searched,
-          trail: options.trail,
-        },
-        { signal, onProgress, transfer: transferablesOf(searched) },
-      );
-      outcome = {
-        found: { moving: answer.masks, standing: answer.standing },
-        ...(answer.trail && { trail: answer.trail }),
-      };
-    }
-    for (const [position, { key }] of photos.entries()) {
-      await request(
-        stack,
-        {
-          type: 'add-mask',
-          id: nextId(),
-          index: key,
-          mask: outcome.found.moving[position],
-        },
-        { signal },
-      );
-    }
-    return outcome;
+    return await work(finder);
   } finally {
     finder.terminate();
   }
+}
+
+const itemsOf = (photos: readonly StackedPhoto[]) =>
+  photos.map(({ file, homography }) => ({ file, homography }));
+
+const trailProgress =
+  (step: MoversStep) =>
+  (message: unknown): void => {
+    const { done, total } = message as MoversProgress;
+    step.emit('trails', done, total);
+  };
+
+/** Every photo searched, the movers judged and their shadows found, and with Blur the trails drawn. */
+function searchAndMask(
+  step: MoversStep,
+  run: MoversRun,
+): Promise<MoversOutcome> {
+  const { signal, nextId, emit } = step;
+  const { photos, working, options } = run;
+  return withFinder(step, async (finder) => {
+    emit('movers', 0, photos.length);
+    const searched = await searchAll(step, run, finder);
+    const answer = await request<MoversMasked>(
+      finder,
+      {
+        type: 'movers-masks',
+        id: nextId(),
+        items: itemsOf(photos),
+        working,
+        searched,
+        ...(options.trail && { trail: options.trail }),
+      },
+      {
+        signal,
+        onProgress: trailProgress(step),
+        transfer: transferablesOf(searched),
+      },
+    );
+    return {
+      found: {
+        moving: answer.masks,
+        standing: answer.standing,
+        shadows: answer.shadows,
+      },
+      ...(answer.trail && { trail: answer.trail }),
+    };
+  });
+}
+
+/** The trails drawn again over masks an earlier search found, with the settings asked for now. */
+function trailAgain(
+  step: MoversStep,
+  run: MoversRun,
+  again: { readonly found: FoundMovers; readonly trail: TrailSettings },
+): Promise<MoversOutcome> {
+  const { signal, nextId } = step;
+  const { found, trail } = again;
+  return withFinder(step, async (finder) => {
+    // Sent as copies: the masks stay here for the run after this one.
+    const answer = await request<MoversTrailed>(
+      finder,
+      {
+        type: 'movers-trail',
+        id: nextId(),
+        items: itemsOf(run.photos),
+        working: run.working,
+        masks: found.moving,
+        standing: found.standing,
+        trail,
+      },
+      { signal, onProgress: trailProgress(step) },
+    );
+    return { found, trail: answer.trail };
+  });
 }

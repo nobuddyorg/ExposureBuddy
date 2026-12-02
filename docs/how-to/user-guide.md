@@ -27,7 +27,13 @@ same in every photo and something in it has to move.
 Under the size choice, which appears once two or more photos are picked,
 **Moving things** decides what happens to people,
 vehicles and animals that pass between the shots. **Classic** (the default)
-needs no model: what moves stays as a faint ghost. **Blur** looks for them in
+needs no model: what moves stays as a faint ghost. **Remove** looks for them in
+every photo and leaves them out, with the shadows they cast: each spot of the
+picture is taken from the photos in which nothing passes it, as the colour one
+of those photos showed. Where something stood in the way in every photo, no
+photo showed the ground behind it; that part is filled from its surroundings,
+and the result screen says how much of the picture it is. A crowd that stands
+still in every photo therefore stays. **Blur** looks for them in
 every photo, follows each one from photo to photo and draws it as a streak along
 the way it went, as a real long exposure would, from a few photos at full size.
 Under Blur, **Standing people** decides what happens to people who stay put:
@@ -133,7 +139,7 @@ you scroll through a long burst.
 
 The progress screen shows the reference photo, dimmed, and names the stage: reading the photos, finding features in
 the reference photo (the middle one of the burst, or the one you marked), aligning the others onto
-it, finding people and vehicles and drawing their trails (with **Moving things** on blur), stacking, rendering. Each step
+it, finding people and vehicles (with **Moving things** on remove or blur) and drawing their trails (on blur), stacking, rendering. Each step
 says how far it is in photos (or, while stacking, in percent) and, once a
 few photos are done, about how long it still needs, from how fast this run
 has gone so far on this device. Every photo has its own status line: waiting,
@@ -197,13 +203,19 @@ different sliders: **People** sets how visible they stay, **Trail length** runs
 from separate copies to one continuous streak, and **Glow** works as before.
 There is no blur slider and no light-trails switch there.
 
+Choosing **Remove**, the result opens with **Ghosts** and **Glow** at zero, so
+the picture shows the scene without them; the sliders bring the ghosts back if
+you want some.
+
 **Light trails** above the sliders keeps the brightest value every spot saw
 instead of the average: headlights and stars stay at full strength as
 lines, where the average would fade them. The sliders keep working on the
 trails as they do on ghosts; switch it off to go back.
 
 A line on the result screen says how many photos were aligned out of how
-many, and the result's size in pixels.
+many, and the result's size in pixels. After **Remove** or **Blur**, another
+says what share of the picture no photo showed free of people or vehicles, if
+any: that part is filled from its surroundings.
 
 ## Paint where ghosts stay
 

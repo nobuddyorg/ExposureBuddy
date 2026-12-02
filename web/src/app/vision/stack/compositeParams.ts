@@ -60,6 +60,18 @@ export function trailCompositeParams(
   return { ...defaults, ghostStrength: 1, ghostBlur: 0, glow: 0, trail: 1 };
 }
 
+/**
+ * The look a burst's result opens with: its movers' trails as they are (`trailCompositeParams`), else, once the movers were
+ * left out of the background, that background alone, no ghost or glow drawn over it until asked for; else `defaults`.
+ */
+export function openingCompositeParams(
+  defaults: CompositeParams,
+  movers: { readonly removed: boolean; readonly trailed: boolean },
+): CompositeParams {
+  if (movers.trailed) return trailCompositeParams(defaults);
+  return movers.removed ? { ...defaults, ghostStrength: 0, glow: 0 } : defaults;
+}
+
 /** Returns `params` with strength and glow clamped to [0, 1], blur to [0, 128]; a NaN falls back to its default; the mask as it is. */
 export function clampCompositeParams(params: CompositeParams): CompositeParams {
   return {

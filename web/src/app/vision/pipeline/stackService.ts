@@ -46,7 +46,7 @@ export function createStackService(
         session.stackRows(request.rows, (fraction) =>
           postProgress({ type: 'stack-progress', id, fraction }),
         );
-        return served({ type: 'stacked', id });
+        return served({ type: 'stacked', id, unseen: session.unseenPixels() });
       case 'add-rows':
         session.addRows(request.index, request.frame, request.rows);
         return served({ type: 'added', id });

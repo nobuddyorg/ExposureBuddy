@@ -47,6 +47,8 @@ export interface StackSession {
   crop: () => StackSummary;
   /** Stacks `rows` (inside the crop) of every frame into the result and lets them go; `onProgress` runs with a fraction 0–1. */
   stackRows: (rows: RowRange, onProgress?: (fraction: number) => void) => void;
+  /** Pixels of the rows stacked so far that every frame's mask hides, filled from their surroundings at the first render; 0 without masks. */
+  unseenPixels: () => number;
   /** Brings `rows` of frame `index` in again, warped anew, with the exposure gain its first strip got. */
   addRows: (index: number, frame: AlignedFrame, rows: RowRange) => void;
   /** The composite for `params`, crop-sized; only after the rows are stacked. */
@@ -85,6 +87,7 @@ export function createStackSession(): StackSession {
   const noise = new Uint32Array(256);
   let cropped: Cropped | null = null;
   let trail: { readonly sum: SmearSum; readonly frames: number } | null = null;
+  let unseen = 0;
 
   const requireReference = (): AlignedFrame => {
     if (!reference) throw new Error('The reference frame must be added first.');
@@ -243,6 +246,11 @@ export function createStackSession(): StackSession {
         noise,
         onProgress,
       });
+      // Counted now: the first render fills the holes and frees their mask.
+      unseen = holes ? holes.data.filter((value) => value !== 0).length : 0;
+    },
+    unseenPixels() {
+      return unseen;
     },
     addRows(index, frame, rows) {
       const kept = frames.get(index);

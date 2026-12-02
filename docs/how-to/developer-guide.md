@@ -411,8 +411,9 @@ other.
 ```bash
 cd web
 npm run benchmark:photos -- decrypt   # once, and after a burst was added
-npm run benchmark:bursts              # every burst, today's pipeline, one set of tables each
+npm run benchmark:bursts              # every burst as Classic and as Remove, one set of tables each
 BENCHMARK_QUALITY=standard npm run benchmark:bursts   # another output size: low, standard, high (default: original)
+BENCHMARK_LOOKS=remove,remove-unshadowed npm run benchmark:bursts   # other looks: classic, remove, remove-unshadowed, remove-thorough
 ```
 
 `scripts/decode-bursts.mjs` first decodes every photo under `plain/bursts/`
@@ -421,9 +422,14 @@ suite), with `createImageBitmap` and the EXIF orientation applied as the align
 workers do, and writes raw RGBA to the gitignored `benchmark/decoded/`
 (about 36 MB per 9 MP photo; a photo already decoded is skipped). Then
 `bursts.benchmark.test.ts` runs: every burst goes through `runPipeline` with
-the app's own align and stack services in one Node process, as Classic at the chosen output size
-with a 2 GiB budget, and the run prints Markdown tables (time per step,
-memory, alignment residual per photo, sharpness kept, ghost residue) ready
+the app's own align and stack services in one Node process, at the chosen output size
+with a 2 GiB budget, once per look: Classic, and Remove, for which the app's
+single-photo service runs in the same process with the model from
+`public/ml/` on ONNX Runtime Web's Wasm build, which `npm run build` or `npm run dev` copies there first (one search worker, fast detail
+unless the look says `thorough`; `remove-unshadowed` leaves the shadows out of
+the masks). The run prints Markdown tables (time per step,
+memory, alignment residual per photo, sharpness kept, ghost residue, and with
+Remove the share no photo showed behind the movers) ready
 for [design-decisions.md](../explanation/design-decisions.md#why-burst-quality-is-measured-in-node-on-the-apps-own-pipeline).
 The full-size cathedral burst takes about four minutes and 0.8 GiB on four cores: 67 s of that is the pipeline, and most of the rest is the alignment residual's search.
 

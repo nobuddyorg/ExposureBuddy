@@ -29,6 +29,7 @@ export function fakeResult(
     alignedCount: 5,
     totalCount: 6,
     trailedMovers: false,
+    unseenShare: 0,
     opening: trailed
       ? { ...FAKE_OPENING, params: trailCompositeParams(FAKE_OPENING.params) }
       : FAKE_OPENING,
