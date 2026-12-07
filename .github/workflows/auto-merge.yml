@@ -1,0 +1,94 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  schedule:
+    - cron: '7 * * * *'
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      contents: write # gh pr merge --auto
+      pull-requests: write # gh pr merge --auto
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # A grouped pull request reports its highest update type, and direct:production as soon as one member is a runtime dependency.
+      - name: Decide by ecosystem, update type and dependency type
+        id: decide
+        env:
+          ECOSYSTEM: ${{ steps.metadata.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_TYPE: ${{ steps.metadata.outputs.dependency-type }}
+        run: |
+          candidate=false
+          case "$ECOSYSTEM:$UPDATE_TYPE:$DEPENDENCY_TYPE" in
+            npm_and_yarn:version-update:semver-patch:direct:development) candidate=true ;;
+            npm_and_yarn:version-update:semver-minor:direct:development) candidate=true ;;
+          esac
+          echo "ecosystem=$ECOSYSTEM update=$UPDATE_TYPE dependency=$DEPENDENCY_TYPE candidate=$candidate"
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the merge result
+        if: steps.decide.outputs.candidate == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      # The deploy build installs without scripts and runs no code of a `dev: true` lockfile entry, so a bump that changes only those never reaches users (design-decisions.md).
+      - name: Check the bump changes only dev-only lockfile entries
+        id: lockfile
+        if: steps.decide.outputs.candidate == 'true'
+        run: |
+          set -euo pipefail
+          reaching=$(git show HEAD^1:web/package-lock.json | jq -r --slurpfile head web/package-lock.json '
+            .packages as $base | $head[0].packages | to_entries[]
+            | select(.key != "" and .value != $base[.key] and .value.dev != true) | .key')
+          if [ -n "$reaching" ]; then
+            echo "::notice::Left for review: the deploy build installs $(tr '\n' ' ' <<<"$reaching")"
+            echo "dev-only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dev-only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # `--auto` waits only for *required* checks, so branch protection must require every CI job.
+      - name: Merge devDependency patch and minor updates only
+        if: steps.lockfile.outputs.dev-only == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --merge --delete-branch "$PR_URL"
+
+  # A merge made with GITHUB_TOKEN starts no push run; this one tests the bump on main, and pages-deploy.yml's hourly sweep deploys the tip once it is green.
+  catch-up-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'schedule'
+    permissions:
+      actions: write # dispatches ci.yml: workflow_dispatch is the event GITHUB_TOKEN may still start a run with
+      contents: read # main's tip
+    steps:
+      - name: Run CI on main's tip if nothing has
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$tip" \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | length')
+          if [ "$runs" != 0 ]; then
+            echo "CI already ran on $tip."
+            exit 0
+          fi
+          echo "::notice::No CI run on main's tip $tip; dispatching one."
+          gh workflow run ci.yml --ref main --repo "$GITHUB_REPOSITORY"
