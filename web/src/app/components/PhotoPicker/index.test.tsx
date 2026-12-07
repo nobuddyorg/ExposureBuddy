@@ -240,11 +240,9 @@ describe('PhotoPicker, with photos', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual(['Classic', 'Remove', 'Blur']);
+    expect(select).toHaveAccessibleDescription(/Classic needs no model/);
     expect(select).toHaveAccessibleDescription(
-      expect.stringContaining('Classic needs no model'),
-    );
-    expect(select).toHaveAccessibleDescription(
-      expect.stringContaining('a crowd that stands still stays'),
+      /a crowd that stands still stays/,
     );
     // Nothing is searched for while the moving things are kept, so there is nothing to say how hard.
     expect(screen.queryByTestId('movers-detail-select')).toBeNull();
