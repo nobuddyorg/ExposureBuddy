@@ -26,9 +26,7 @@ describe('PhotoPicker, what no photo showed', () => {
     });
     expect(learned).toHaveAttribute('data-testid', 'learned-fill-toggle');
     expect(learned).not.toBeChecked();
-    expect(learned).toHaveAccessibleDescription(
-      expect.stringContaining('about 56 MB'),
-    );
+    expect(learned).toHaveAccessibleDescription(/about 56 MB/);
     await user.click(learned);
     await user.click(screen.getByTestId('combine'));
     expect(onCombine).toHaveBeenLastCalledWith('high', {
