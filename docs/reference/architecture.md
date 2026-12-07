@@ -630,3 +630,13 @@ deploy never waits for it. A local checkout runs Playwright on Chromium only (de
 Pixel 7); Firefox and WebKit need the `CI` or `E2E_ALL_ENGINES` variable and
 the browsers installed. `pages-deploy.yml` builds and publishes `main` once
 CI has passed on it, then runs the Chromium suite against the live site.
+
+`auto-merge.yml` has two jobs. `auto-merge` runs on a Dependabot pull request
+and merges it once the required checks pass, only if it is a patch or minor
+npm bump of direct devDependencies and every `web/package-lock.json` entry it
+adds or changes is `dev: true`, which the deploy build never runs
+([why](../explanation/design-decisions.md#why-dependabot-auto-merges-only-dev-only-lockfile-changes));
+it does not approve, and everything else waits for review. `catch-up-ci` runs
+hourly (`7 * * * *`): that merge starts no push run, so it dispatches `ci.yml`
+on `main`'s tip when no push or dispatch run exists for it, and
+`pages-deploy.yml`'s hourly run deploys the tip once that run passed.

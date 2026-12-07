@@ -276,6 +276,25 @@ ignored in [`.zap/rules.tsv`](../../.zap/rules.tsv), each with its reason;
 `Application Error Disclosure` is the one rule promoted to FAIL, since it
 fires on rendered HTML.
 
+## Review a dependency bump
+
+Dependabot opens the bumps monthly, grouped, a week after a release at the
+earliest; security updates follow neither the schedule nor the cooldown. CI
+runs every check on them; `mutation.yml` skips a bump of only `package.json`
+and the lockfile ([Run mutation testing](#run-mutation-testing)). A patch or
+minor bump of devDependencies that changes only dev-only lockfile entries
+merges itself (`auto-merge.yml`,
+[why](../explanation/design-decisions.md#why-dependabot-auto-merges-only-dev-only-lockfile-changes));
+every other bump waits for review: a major, a runtime dependency, a GitHub
+Action, a pre-commit hook.
+
+An auto-merged bump is merged with `GITHUB_TOKEN`, and a push made with it
+starts no workflow. `auto-merge.yml`'s hourly `catch-up-ci` job
+(`7 * * * *`) therefore dispatches CI on `main`'s tip when no push or
+dispatch run exists for it, so the bump is tested on `main` by the next
+hourly run, and Deploy Pages' hourly run deploys that tip once CI passed on
+it ([Deploy to GitHub Pages](#deploy-to-github-pages)).
+
 ## Bump a pinned CI tool
 
 Every third-party action is pinned by commit hash with its exact version in a
@@ -552,8 +571,9 @@ deploys from a developer machine.
 - **Only the tip deploys.** A CI run that finishes late, or is re-run, for a
   commit `main` has moved past deploys nothing; the tip deploys once its own CI
   passes. Deploys queue and never cancel each other.
-- **A CI run started with `GITHUB_TOKEN`** (a dispatch from another workflow)
-  starts no `workflow_run`; the deploy's own hourly run (`41 * * * *`) deploys
+- **A CI run started with `GITHUB_TOKEN`** (`auto-merge.yml`'s `catch-up-ci`
+  after an auto-merged Dependabot bump) starts no `workflow_run`; the
+  deploy's own hourly run (`41 * * * *`) deploys
   `main`'s tip once CI passed on it and no run has tried it. To run it sooner:
   Actions → _CI_ → _Run workflow_ from `main`.
 - **By hand:** Actions → _Deploy Pages_ → _Run workflow_ from `main`
@@ -584,16 +604,19 @@ One-time setup for a fork:
 6. The README's CodeQL badge relies on GitHub's default code-scanning setup
    (Settings → Code security), a per-repo setting that does not carry over.
 7. Settings → Branches (or Rules → Rulesets) → `main`: **Require status checks
-   to pass** with the CI jobs required (at least `prek` and `build_and_test`),
-   and **Require branches to be up to date before merging**. The deploy gate
-   already keeps an untested merge off the live site; this keeps it off
-   `main`, where a red run blocks every deploy until fixed.
+   to pass** with every CI job required (`prek`, `changes`, `build_and_test`,
+   `opengrep`, `lighthouse`, `zap_baseline`), and **Require branches to be up
+   to date before merging**. The deploy gate already keeps an untested merge
+   off the live site; this keeps it off `main`, where a red run blocks every
+   deploy until fixed. Settings → General: **Allow auto-merge**, which
+   `auto-merge.yml` needs; it waits only for the required checks.
 8. Settings → Code security: enable **Secret Protection** and its **Push
    protection** (free on a public repository), on top of gitleaks.
 9. In a public repository, GitHub disables a workflow with a `schedule`
-   trigger after 60 days without a commit; `pages-deploy.yml` has one, and a
-   disabled workflow also ignores CI's `workflow_run`. GitHub emails a warning;
-   `gh workflow enable pages-deploy.yml` or Actions → the workflow → _Enable
+   trigger after 60 days without a commit; `pages-deploy.yml` and
+   `auto-merge.yml` have one, and a disabled workflow also ignores its other
+   triggers (CI's `workflow_run`, a Dependabot pull request). GitHub emails a
+   warning; `gh workflow enable <file>` or Actions → the workflow → _Enable
    workflow_ puts it back.
 
 ## Roll back a bad deploy

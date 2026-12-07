@@ -6,7 +6,7 @@ updates:
       - "/"
       - "/.github/actions/*"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     cooldown:
       default-days: 7
     groups:
@@ -18,7 +18,7 @@ updates:
   - package-ecosystem: "pre-commit"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     cooldown:
       default-days: 7
     groups:
@@ -29,32 +29,53 @@ updates:
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    # The default of 5 would leave the rest of a monthly run waiting for the next one.
+    open-pull-requests-limit: 10
     cooldown:
       default-days: 7
     groups:
-      # @stryker-mutator/vitest-runner needs a matching core major; listed first because Dependabot uses the first matching group.
+      # Packages that only work together move as one, majors included; listed first because Dependabot uses the first matching group.
       stryker:
         patterns:
           - "@stryker-mutator/*"
-      # Split by dependency-type: a bump of something `next build` loads (`dependencies`) is reviewed apart from CI-only tooling.
-      patch-updates-dev:
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+      next:
+        patterns:
+          - "next"
+          - "eslint-config-next"
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      tailwind:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/*"
+      playwright:
+        patterns:
+          - "playwright"
+          - "@playwright/*"
+      # Split by dependency-type: a mixed group reports as direct:production, which auto-merge.yml never merges.
+      minor-and-patch-dev:
         dependency-type: "development"
         patterns:
           - "*"
         update-types:
+          - "minor"
           - "patch"
-      patch-updates-prod:
+      minor-and-patch-prod:
         dependency-type: "production"
         patterns:
           - "*"
         update-types:
-          - "patch"
-      minor-updates:
-        patterns:
-          - "*"
-        update-types:
           - "minor"
+          - "patch"
     # @stryker-mutator/core@10 bundles @babel/generator@8, which crashes on this project's TS function-type annotations (`Printer._parameters`). Re-enable once fixed upstream.
     ignore:
       - dependency-name: "@stryker-mutator/*"
