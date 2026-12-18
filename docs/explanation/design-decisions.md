@@ -529,9 +529,13 @@ Measured 2026-12-01 with the app's pipeline in Node 22 on the 4-core cloud machi
 
 `web/package.json`'s `overrides` pin transitive dependencies that `npm audit` flagged and that have a same-major patched version:
 
-- `qs` → `6.16.0`, via `@lhci/cli`'s `express`. CI-only.
+- `qs` → `6.16.3` and `body-parser` → `1.20.9`, via `@lhci/cli`'s `express`. CI-only.
+- `get-uri` → `8.0.2`, so `@lhci/cli`'s proxy chain gets `basic-ftp` 6.2.4+; only an `ftp:` proxy URL reaches it. CI-only.
+- `cross-spawn` → `7.1.2` (ESLint, Stryker's `execa`), `fast-uri` → `3.1.9` (Stryker's `ajv`), `zod` → `4.6.7` (Stryker, Knip, `eslint-plugin-react-hooks`, Lighthouse) and `minimatch@^11` → `11.0.13` (ESLint and its plugins). Dev tooling only.
 - `tmp` → `0.2.7` and `uuid` → `^14.0.2`, from `@lhci/cli`. Both reached only by `lhci open`, which this project never runs; the calls each package makes stayed source-compatible.
 - `eslint` → `$eslint` (the direct ESLint 10) under `eslint-plugin-import`, `eslint-plugin-react`, `eslint-plugin-react-hooks` and `eslint-plugin-jsx-a11y`, whose installed releases declare peer ranges that stop at ESLint 9 and which `eslint-config-next` pulls in. Without the override, every `npm ci` prints `ERESOLVE overriding peer dependency`. The accepted risk: a rule that silently stops reporting under ESLint 10 would look like a clean lint run. Revisit when a plugin widens its `eslint` peer range, and drop that entry.
+
+Accepted risk: `minimatch` 10 under `@stryker-mutator/core`, which pins that major and has no patched release in it, and `glob` 7 under `@lhci/cli`'s `chrome-launcher` → `rimraf`, fixed only by a major `@lhci/cli` change. Both are dev tooling that `next build` never loads.
 
 Accepted risk: `extract-zip`, unresolved upstream, four levels under `@lhci/cli` (`@lhci/cli` → `lighthouse` → `puppeteer-core` → `extract-zip`). Only the Chrome-download path calls it, and `scripts/lighthouse.mjs` points Lighthouse at Playwright's existing Chromium, so that path never executes. It is CI-only tooling in `devDependencies` that `next build` never loads, so it cannot reach the bundle. Revisit if `@lhci/cli` moves past that chain.
 
