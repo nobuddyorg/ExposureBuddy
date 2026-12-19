@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@lhci/cli": "^0.16.1",
+    "@lhci/cli": "^0.17.0",
     "@playwright/test": "^1.65.1",
     "@stryker-mutator/core": "^9.6.1",
     "@stryker-mutator/vitest-runner": "^9.6.1",
@@ -87,6 +87,12 @@
     },
     "eslint-plugin-react-hooks": {
       "eslint": "$eslint"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "11.0.13"
+    },
+    "@stryker-mutator/instrumenter": {
+      "semver@~7.7.0": "7.8.6"
     }
   }
 }
