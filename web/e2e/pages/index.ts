@@ -10,6 +10,7 @@ import { initPipelineError } from './pipeline-error';
 import { initPrivacy } from './privacy';
 import { initProgress } from './progress';
 import { initResult } from './result';
+import { initShareSheet } from './share-sheet';
 import { initViewer } from './viewer';
 
 /** Getters, so a spec that wants one screen builds only that screen's locators. */
@@ -44,6 +45,9 @@ export function createPageTree(page: Page) {
     },
     get result() {
       return initResult(page);
+    },
+    get shareSheet() {
+      return initShareSheet(page);
     },
     get viewer() {
       return initViewer(page);

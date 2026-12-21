@@ -111,6 +111,7 @@ export const MUTATE_TARGETS = [
   'src/app/exposure/ml/runtimeSupport.ts',
   'src/app/exposure/ml/instanceSegmenter.ts',
   'src/app/exposure/pickedPhotos.ts',
+  'src/app/exposure/sharedPhotos.ts',
   'src/app/exposure/diagnostics.ts',
   'src/app/exposure/deviceProfile.ts',
   'src/app/exposure/useReferenceSize.ts',

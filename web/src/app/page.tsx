@@ -33,6 +33,7 @@ import {
 } from './exposure/sizePreference';
 import { useExposure } from './exposure/useExposure';
 import { usePickedPhotos } from './exposure/usePickedPhotos';
+import { useSharedPhotos } from './exposure/useSharedPhotos';
 import { useSinglePhoto } from './exposure/useSinglePhoto';
 import {
   photoSizeOrTypical,
@@ -68,6 +69,8 @@ export default function Home() {
   const exposure = useExposure(browserWorkerFactory, device);
   const single = useSinglePhoto(browserWorkerFactory, device);
   const picked = usePickedPhotos();
+  // A share lands on a fresh page, before any run: there is nothing yet for changePhotos to forget.
+  useSharedPhotos(picked.addShared);
   // Empty: the reference position is −1, which `at` answers with undefined.
   const referencePhoto = picked.photos.at(picked.reference);
   const referenceSize = useReferenceSize(referencePhoto);

@@ -29,6 +29,7 @@ web/src/app/
                    useInferenceBackend (WebGPU or Wasm, for how many workers search a burst's movers),
                    deviceProfile (pool size and memory budget), useReferenceSize (for the picker's size line),
                    sizePreference (the output size last chosen, kept in localStorage),
+                   sharedPhotos + useSharedPhotos (the photos the share target received, taken from Cache Storage into the picker),
                    exifDate + useShotDate (the reference photo's shooting date, written into the export);
                    benchmark/ the quality benchmarks (`npm run benchmark:*`, never in `npm test`): bursts runs runPipeline over real bursts
                    with the app's services in one Node process (inProcessWorkers); people reads the labels and scores the masks the
@@ -61,7 +62,7 @@ web/src/app/
   exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
                    (people and movers over an injected model), onnxModel (ONNX Runtime Web and the models from the app's own ml/ folder:
                    the people model and the inpainting model)
-web/public/        sw.js (precaches out/precache.json at install), site.webmanifest, icons, logo.svg,
+web/public/        sw.js (precaches out/precache.json at install; receives the share target), site.webmanifest, icons, logo.svg,
                    ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
 web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
@@ -609,7 +610,17 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   build without the manifest (`next dev`) logs a warning and caches on
   demand instead. A cached `_next/static` hit goes out as a fresh `Response`
   copy so the request's `#params=` fragment, which Turbopack's worker chunk
-  boots from, survives.
+  boots from, survives. Offline, the shell is matched whatever the query.
+- The manifest's `share_target` POSTs the shared files as multipart field
+  `photos` to `share-target/` under the scope; nothing is served there. The
+  worker answers that one POST itself: it keeps every non-empty file in the
+  Cache Storage cache `exposurebuddy-shared-photos` as
+  `shared-photo/<position>/<encoded name>` (all or none, an earlier share
+  replaced) and redirects with `303` to `./?shared=1`. On that marker the page
+  (`exposure/useSharedPhotos.ts`) drops it from the address, takes the files
+  in order and empties the cache (`exposure/sharedPhotos.ts`), and hands them
+  to the picker as if chosen there (`usePickedPhotos.addShared`); a share that
+  delivered nothing shows the `share-empty` notice.
 - Response headers cannot be set on GitHub Pages, so the CSP is a `<meta>`
   tag and a frame-busting script deters casual framing in place of
   `frame-ancestors` (a sandboxed frame that forbids top navigation defeats

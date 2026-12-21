@@ -56,6 +56,30 @@ describe('usePickedPhotos', () => {
     });
   });
 
+  it('adds shared photos as it adds chosen ones', () => {
+    const { result } = renderHook(() => usePickedPhotos());
+    const text = new File(['x'], 'notes.txt', { type: 'text/plain' });
+    act(() => result.current.addShared([image('a.jpg'), text]));
+    expect(result.current.photos.map((photo) => photo.file.name)).toEqual([
+      'a.jpg',
+    ]);
+    expect(result.current.notice).toEqual({
+      kind: 'refused',
+      names: ['notes.txt'],
+    });
+  });
+
+  it('notices a share that delivered nothing, and keeps what was there', () => {
+    const { result } = renderHook(() => usePickedPhotos());
+    act(() => result.current.add([image('a.jpg')]));
+    act(() => result.current.addShared([]));
+    expect(result.current.notice).toEqual({ kind: 'share-empty' });
+    expect(result.current.photos).toHaveLength(1);
+
+    act(() => result.current.add([image('b.jpg')]));
+    expect(result.current.notice).toBeNull();
+  });
+
   it('clears the photos and the notice', () => {
     const { result } = renderHook(() => usePickedPhotos());
     const text = new File(['x'], 'notes.txt', { type: 'text/plain' });

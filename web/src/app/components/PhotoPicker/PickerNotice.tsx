@@ -41,6 +41,7 @@ export function PickerNotice({
       {notice?.kind === 'truncated' && (
         <p>{t('picker.too_many', { count: notice.limit })}</p>
       )}
+      {notice?.kind === 'share-empty' && <p>{t('picker.share_empty')}</p>}
     </div>
   );
 }

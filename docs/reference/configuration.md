@@ -123,8 +123,8 @@ nothing posts a PR comment, and Codecov's comment is off in
 ## End-to-end tests
 
 [`web/playwright.config.ts`](../../web/playwright.config.ts), specs in
-`web/e2e/`: `public/` (shell, PWA, service worker, theme, i18n, help,
-accessibility) and `journey/` (a whole burst through the pipeline, choosing
+`web/e2e/`: `public/` (shell, PWA, service worker, share target, theme, i18n,
+help, accessibility) and `journey/` (a whole burst through the pipeline, choosing
 the photos and the reference, a blurred photo, the shooting date in the saved
 JPEG, the output sizes, keeping the screen on, and the error screen). Projects: `chromium` (Desktop Chrome), `mobile` (Pixel 7),
 `firefox` (Desktop Firefox), `webkit-mobile` (iPhone 14). The last two join a
@@ -162,6 +162,9 @@ key missing from either file or on the two files declaring different key sets.
 the picker, for a burst and a single photo alike; absent until one is chosen,
 and the picker then opens on the device's default).
 Cache Storage: one `exposurebuddy-<build>` cache per build, holding the app
-shell and its hashed assets. Nothing else: no photo, no result, no
+shell and its hashed assets, and `exposurebuddy-ml-2`, the models and their
+runtime once used. Photos shared to the installed app wait in
+`exposurebuddy-shared-photos` only from the share until the page opens,
+which takes and deletes them at once. Nothing else: no result, no
 identifier. The footer and the help dialog say so; a change here updates
 `help.privacy_body` and `footer.privacy` in both dictionaries.
