@@ -17,6 +17,8 @@ export interface PickedPhotos {
   /** What the last `add` had to leave out, until the next `add` or `clear`. */
   readonly notice: PickerNotice | null;
   add: (files: readonly File[]) => void;
+  /** As `add`, for what a share from another app delivered; nothing at all earns a notice of its own. */
+  addShared: (files: readonly File[]) => void;
   remove: (id: string) => void;
   chooseReference: (id: string) => void;
   clear: () => void;
@@ -56,6 +58,17 @@ export function usePickedPhotos(): PickedPhotos {
     });
   }, []);
 
+  const addShared = useCallback(
+    (files: readonly File[]) => {
+      if (files.length > 0) {
+        add(files);
+        return;
+      }
+      setState((current) => ({ ...current, notice: { kind: 'share-empty' } }));
+    },
+    [add],
+  );
+
   // A removed reference needs no reset: referencePosition falls back to the middle.
   const remove = useCallback((id: string) => {
     setState((current) => ({
@@ -75,6 +88,7 @@ export function usePickedPhotos(): PickedPhotos {
     reference: referencePosition(state.photos, state.chosenReference),
     notice: state.notice,
     add,
+    addShared,
     remove,
     chooseReference,
     clear,

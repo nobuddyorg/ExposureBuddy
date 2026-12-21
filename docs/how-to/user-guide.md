@@ -292,6 +292,19 @@ needed.
 Updates arrive on their own: the next time you open the app with a network,
 it fetches the current version.
 
+### Share photos from the gallery
+
+Installed from Chrome or Edge on Android, ExposureBuddy appears in the
+system share sheet. Select the burst in your gallery, tap **Share** and pick
+**ExposureBuddy**: the app opens with those photos in the picker, exactly as
+if you had chosen them with **Choose photos**, so the same rules apply (images
+only, up to 100, one photo opens the single-photo card). It works offline
+too. The photos are handed over on the device: the app keeps them in the
+browser's cache only until it has opened, then deletes them there. If the
+share delivered no photo, the picker says so; share again or choose them by
+hand. Some desktop browsers offer the same once the app is installed; Safari
+on iPhone and iPad and Firefox do not support sharing to a web app.
+
 ## Language and theme
 
 Two buttons in the header, both remembered on this device:
@@ -314,7 +327,8 @@ app's version, which a bug report should mention.
 Everything runs in your browser. The photos are read into memory, combined,
 and shown; nothing is uploaded, there is no account, and the only network
 traffic is the app itself. The device keeps your language and theme choice
-and a cached copy of the app for offline use, nothing else. The **Privacy**
+and a cached copy of the app for offline use, nothing else (photos shared to
+the app wait there only until it has opened). The **Privacy**
 link in the footer opens a page that says this in full, including what the
 saved image carries and what GitHub Pages, the host, sees when the app loads.
 

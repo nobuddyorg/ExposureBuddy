@@ -8,7 +8,9 @@ export interface PickedPhoto {
 
 export type PickerNotice =
   | { readonly kind: 'refused'; readonly names: readonly string[] }
-  | { readonly kind: 'truncated'; readonly limit: number };
+  | { readonly kind: 'truncated'; readonly limit: number }
+  /** A share from another app delivered no file the app could keep. */
+  | { readonly kind: 'share-empty' };
 
 export interface AcceptedPhotos {
   readonly photos: PickedPhoto[];

@@ -1,4 +1,4 @@
-// The bundle and the shell are precached at install; then cache-first for hashed `_next/static/**`, network-first for the shell, one cache per build.
+// The bundle and the shell are precached at install; then cache-first for hashed `_next/static/**`, network-first for the shell, one cache per build, plus the share target.
 
 const CACHE_PREFIX = 'exposurebuddy-';
 
@@ -13,10 +13,20 @@ const CACHE_NAME = cacheNameFor(self.location.search);
 // 141 MB that change rarely outlive builds in a cache of their own; bump the number when a file in public/ml/ changes, not for a new one.
 const ML_CACHE_NAME = `${CACHE_PREFIX}ml-2`;
 
+// exposure/sharedPhotos.ts reads and empties this cache; its name and sharedPhotoUrl's shape are that module's contract.
+const SHARED_PHOTOS_CACHE = `${CACHE_PREFIX}shared-photos`;
+
+// site.webmanifest's share_target: `action` (relative to the scope) and the files param's `name`.
+const SHARE_TARGET_PATH = 'share-target/';
+const SHARE_FILES_FIELD = 'photos';
+
 // The prefix spares other sites' caches: every project page of an account shares one github.io origin.
 function isStaleCache(key, current) {
   return (
-    key.startsWith(CACHE_PREFIX) && key !== current && key !== ML_CACHE_NAME
+    key.startsWith(CACHE_PREFIX) &&
+    key !== current &&
+    key !== ML_CACHE_NAME &&
+    key !== SHARED_PHOTOS_CACHE
   );
 }
 
@@ -38,6 +48,50 @@ function isAppShellRequest(pathname, mode) {
   );
 }
 
+function isShareTargetRequest(url, method, scope) {
+  return method === 'POST' && url === new URL(SHARE_TARGET_PATH, scope).href;
+}
+
+// encodeURIComponent leaves `.` and `..` alone, and a URL would resolve them away as path segments.
+function sharedPhotoUrl(scope, index, name) {
+  const usable = name.replace(/\./g, '') === '' ? `shared-${index}` : name;
+  return new URL(`shared-photo/${index}/${encodeURIComponent(usable)}`, scope)
+    .href;
+}
+
+async function storeSharedPhotos(files, scope) {
+  // An earlier share the page never took is replaced, so the page takes exactly this one.
+  await caches.delete(SHARED_PHOTOS_CACHE);
+  if (files.length === 0) return;
+  const cache = await caches.open(SHARED_PHOTOS_CACHE);
+  try {
+    await Promise.all(
+      files.map((file, index) =>
+        cache.put(sharedPhotoUrl(scope, index, file.name), new Response(file)),
+      ),
+    );
+  } catch (error) {
+    // Never half-stored (a full disk, say): the page finds nothing rather than part of the burst.
+    console.error('Storing the shared photos failed:', error);
+    await caches.delete(SHARED_PHOTOS_CACHE);
+  }
+}
+
+// Every file is kept, an image or not: the picker refuses, dedupes and caps them as it does a chosen file.
+function sharedFilesOf(form) {
+  // A file field with nothing chosen still sends one empty, nameless part.
+  return form
+    .getAll(SHARE_FILES_FIELD)
+    .filter((value) => typeof value !== 'string' && value.size > 0);
+}
+
+async function receiveShare(request, scope) {
+  const files = await request.formData().then(sharedFilesOf, () => []);
+  await storeSharedPhotos(files, scope);
+  // 303: the browser follows a POST's redirect with a GET, so a reload never posts the share again.
+  return Response.redirect(new URL('./?shared=1', scope).href, 303);
+}
+
 async function cacheFirst(request, cacheName = CACHE_NAME) {
   const cached = await caches.match(request);
   // A copy takes the request's URL; the stored one lost the `#params=` fragment Turbopack's worker chunk boots from.
@@ -57,8 +111,8 @@ async function networkFirst(request) {
     if (response.ok) void cache.put(request, response.clone());
     return response;
   } catch (error) {
-    // Offline: the last shell this build served, so the app still opens.
-    const cached = await cache.match(request);
+    // Offline: the last shell this build served, so the app still opens; under any query, as after a share's `?shared=1`.
+    const cached = await cache.match(request, { ignoreSearch: true });
     if (cached) return cached;
     throw error;
   }
@@ -127,6 +181,11 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const { scope } = self.registration;
+  if (isShareTargetRequest(request.url, request.method, scope)) {
+    event.respondWith(receiveShare(request, scope));
+    return;
+  }
   // A GET is the only method either strategy below is safe to apply to.
   if (request.method !== 'GET') return;
 

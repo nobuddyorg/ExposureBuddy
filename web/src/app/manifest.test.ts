@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// The manifest is a static file nothing imports; a bad icon set only shows as a blurry tile on a phone.
+import { isImageFile } from './exposure/pickedPhotos';
+
+// The manifest is a static file nothing imports; a bad icon set or share target only shows on a phone.
 const publicDir = new URL('../../public/', import.meta.url);
 
 type ManifestIcon = {
@@ -22,7 +24,16 @@ const manifest = JSON.parse(
   icons: ManifestIcon[];
   background_color?: string;
   theme_color?: string;
+  share_target: {
+    action: string;
+    method: string;
+    enctype: string;
+    params: { files: { name: string; accept: string[] }[] };
+  };
 };
+
+// sw.js reads these from its own source; the manifest and the worker must agree on them.
+const worker = readFileSync(new URL('sw.js', publicDir), 'utf8');
 
 // A PNG's IHDR sits at a fixed offset, so the real dimensions need no decoder dependency.
 function pngSize(file: string): { width: number; height: number } {
@@ -46,6 +57,7 @@ describe('site.webmanifest', () => {
       manifest.scope,
       manifest.start_url,
       ...manifest.icons.map((icon) => icon.src),
+      manifest.share_target.action,
     ];
     for (const url of urls) {
       expect(url.startsWith('/') || url.includes(':')).toBe(false);
@@ -106,5 +118,36 @@ describe('the other icons layout.tsx links', () => {
       ico.readUInt8(6 + 16 * index),
     );
     expect(edges).toEqual([16, 32]);
+  });
+});
+
+describe('the share target', () => {
+  const target = manifest.share_target;
+
+  // Files only travel in a multipart POST; a GET share carries title, text and url alone.
+  it('takes files as a multipart POST', () => {
+    expect(target.method).toBe('POST');
+    expect(target.enctype).toBe('multipart/form-data');
+    expect(target.params.files).toHaveLength(1);
+  });
+
+  it('posts to the path, and under the field name, the service worker receives shares at', () => {
+    expect(worker).toContain(`const SHARE_TARGET_PATH = '${target.action}';`);
+    expect(worker).toContain(
+      `const SHARE_FILES_FIELD = '${target.params.files[0].name}';`,
+    );
+  });
+
+  // Operating systems differ in whether they match a type or an extension, so both are listed.
+  it('accepts any image type, and by extension the images the picker takes', () => {
+    const { accept } = target.params.files[0];
+    expect(accept).toContain('image/*');
+    const extensions = accept.filter((entry) => entry.startsWith('.'));
+    expect(extensions).toEqual(
+      expect.arrayContaining(['.jpg', '.jpeg', '.png', '.heic']),
+    );
+    for (const extension of extensions) {
+      expect(isImageFile(new File([''], `photo${extension}`))).toBe(true);
+    }
   });
 });

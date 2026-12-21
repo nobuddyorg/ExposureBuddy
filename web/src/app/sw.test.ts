@@ -1,35 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const source = readFileSync(
-  new URL('../../public/sw.js', import.meta.url),
-  'utf8',
-);
-
-/** The line of sw.js that declares `name`. */
-function extractConstant(name: string): string {
-  const start = source.indexOf(`\nconst ${name} = `);
-  if (start < 0) throw new Error(`${name} not found in sw.js`);
-  return source.slice(start + 1, source.indexOf('\n', start + 1) + 1);
-}
-
-// sw.js is a plain script with no import path, so its decision functions are evaluated from raw source.
-function extractFunction(name: string): string {
-  const start = [`\nfunction ${name}(`, `\nasync function ${name}(`]
-    .map((signature) => source.indexOf(signature))
-    .find((index) => index >= 0);
-  if (start === undefined) throw new Error(`${name} not found in sw.js`);
-  const end = source.indexOf('\n}', start + 1) + 2;
-  return source.slice(start + 1, end);
-}
-
-function load<T>(name: string, preamble = ''): T {
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- sw.js exports nothing; evaluating its source is the only way in
-  const factory = new Function(
-    `${preamble}\n${extractFunction(name)}\nreturn ${name};`,
-  ) as () => T;
-  return factory();
-}
+import {
+  extractConstant,
+  extractFunction,
+  load,
+  source,
+} from './sw.test-support';
 
 describe('isHashedStaticAsset', () => {
   const isHashedStaticAsset = load<(pathname: string) => boolean>(
@@ -101,6 +77,17 @@ describe('the fetch handler', () => {
     expect(source).toContain("request.method !== 'GET'");
   });
 
+  // The one POST it answers, before the GET-only strategies: the browser's page cannot read a POST body.
+  it('hands a share to receiveShare before anything else', () => {
+    const handler = source.slice(source.indexOf("addEventListener('fetch'"));
+    expect(handler).toContain(
+      'if (isShareTargetRequest(request.url, request.method, scope)) {\n    event.respondWith(receiveShare(request, scope));\n    return;\n  }',
+    );
+    expect(handler.indexOf('isShareTargetRequest')).toBeLessThan(
+      handler.indexOf("request.method !== 'GET'"),
+    );
+  });
+
   // Nothing cross-origin is ever cached, so nothing the app did not ship can end up in Cache Storage.
   it('never intercepts a cross-origin request', () => {
     expect(source).toContain('url.origin !== self.location.origin');
@@ -126,7 +113,9 @@ describe('cacheNameFor', () => {
 describe('isStaleCache', () => {
   const isStaleCache = load<(key: string, current: string) => boolean>(
     'isStaleCache',
-    extractConstant('CACHE_PREFIX') + extractConstant('ML_CACHE_NAME'),
+    extractConstant('CACHE_PREFIX') +
+      extractConstant('ML_CACHE_NAME') +
+      extractConstant('SHARED_PHOTOS_CACHE'),
   );
 
   it("marks an earlier build's cache, and the pre-versioning one, for deletion", () => {
@@ -142,6 +131,13 @@ describe('isStaleCache', () => {
 
   it('keeps the model cache across builds', () => {
     expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(false);
+  });
+
+  // A new build may activate between the share and the page taking it.
+  it('keeps the photos a share left for the page', () => {
+    expect(
+      isStaleCache('exposurebuddy-shared-photos', 'exposurebuddy-new'),
+    ).toBe(false);
   });
 
   it("deletes the model cache of an earlier version of the model: ml-1 held MediaPipe's 17 MB", () => {
@@ -289,6 +285,17 @@ describe('networkFirst', () => {
     const response = await networkFirst(request);
 
     expect(await response.text()).toBe('offline copy');
+  });
+
+  // A share's redirect lands on `?shared=1`, which no cached page was stored under.
+  it('falls back to the cached page whatever the query', async () => {
+    const { cache } = stubCache(new Response('offline copy'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    const shared = new Request('https://example.test/ExposureBuddy/?shared=1');
+
+    await networkFirst(shared);
+
+    expect(cache.match).toHaveBeenCalledWith(shared, { ignoreSearch: true });
   });
 
   it('fails as the network did when offline with nothing cached', async () => {
