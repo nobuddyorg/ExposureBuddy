@@ -32,8 +32,11 @@ test.describe('sharing photos to the app from another app', () => {
     await expect(app.picker.locators.thumbnails).toHaveCount(3);
     await expect(app.picker.locators.count).toHaveText('3 photos');
     await expect(app.picker.locators.notice).toBeEmpty();
+    // A thumbnail decodes after it is in the DOM (WebKit takes longest), so poll as combine.spec does.
     for (const index of [0, 1, 2])
-      expect(await app.picker.do.thumbnailNaturalWidth(index)).toBe(320);
+      await expect
+        .poll(() => app.picker.do.thumbnailNaturalWidth(index))
+        .toBe(320);
     // The marker goes, so a reload does not look for the share again.
     expect(new URL(page.url()).search).toBe('');
     expect(await app.shareSheet.do.storedShareCount()).toBe(0);
