@@ -172,7 +172,7 @@ describe('runPipeline, what goes into the stack', () => {
       .flatMap((port) => port.sent)
       .filter((message) => message.type === 'warp-rows');
     expect(warped).not.toHaveLength(0);
-    for (const message of warped) expect(message.mesh).toBe(MESH);
+    for (const message of warped) expect(message.mesh).toEqual(MESH);
   });
 
   it('warps a strip with the kernel the frame was first aligned with', async () => {

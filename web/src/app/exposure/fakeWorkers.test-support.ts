@@ -19,6 +19,40 @@ export interface FakePort extends WorkerPort {
   emitError(message: string): void;
 }
 
+// structuredClone alone would strip the File stand-ins the tests pass of their names and types.
+/** `value` as the other side of a `postMessage` gets it: every buffer in `transfer` moved, so the sender's views on it are empty. */
+function delivered<Message>(
+  value: Message,
+  transfer: readonly ArrayBuffer[],
+): Message {
+  const moved = new Map(
+    transfer.map((buffer) => [buffer as ArrayBufferLike, buffer.slice(0)]),
+  );
+  const copy = (part: unknown): unknown => {
+    if (part instanceof Blob) return part;
+    if (ArrayBuffer.isView(part)) {
+      const view = part as Uint8Array;
+      const buffer = moved.get(view.buffer);
+      if (!buffer) return view.slice();
+      const TypedArray = view.constructor as Uint8ArrayConstructor;
+      return new TypedArray(buffer, view.byteOffset, view.length);
+    }
+    if (Array.isArray(part)) return part.map(copy);
+    if (part === null || typeof part !== 'object') {
+      if (typeof part === 'function')
+        throw new TypeError('A function cannot be cloned.');
+      return part;
+    }
+    return Object.fromEntries(
+      Object.entries(part).map(([key, inner]) => [key, copy(inner)]),
+    );
+  };
+  const message = copy(value) as Message;
+  // Empties the sender's buffers; a buffer named twice throws, as it does from a real postMessage.
+  structuredClone(null, { transfer: [...transfer] });
+  return message;
+}
+
 /** A port whose worker is `handle`, answering on the next microtask like a real one would. */
 export function createFakePort(handle: FakeHandler): FakePort {
   const listeners = new Set<(message: unknown) => void>();
@@ -36,7 +70,8 @@ export function createFakePort(handle: FakeHandler): FakePort {
     emitError: (message) =>
       errorListeners.forEach((listener) => listener(message)),
     postMessage(message, transfer = []) {
-      const request = message as WorkerMessage & Record<string, unknown>;
+      const request = delivered(message, transfer) as WorkerMessage &
+        Record<string, unknown>;
       port.sent.push(request);
       port.transfers.push(transfer);
       if (port.terminated) return;
@@ -46,7 +81,8 @@ export function createFakePort(handle: FakeHandler): FakePort {
           resolve(handle(request, post)),
         ).then(
           (served) => {
-            if (served && !port.terminated) post(served.response);
+            if (served && !port.terminated)
+              post(delivered(served.response, served.transfer));
           },
           (error: unknown) =>
             post({

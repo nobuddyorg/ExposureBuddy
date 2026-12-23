@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_SINGLE_PARAMS } from '../vision/effects/effectParams';
@@ -93,7 +95,9 @@ function setup(
           response: {
             type: 'single-rendered',
             id,
-            image: message.params === PREVIEWED ? rgba(4, 3, 5) : rgba(8, 6, 7),
+            image: isDeepStrictEqual(message.params, PREVIEWED)
+              ? rgba(4, 3, 5)
+              : rgba(8, 6, 7),
           } as SingleWorkerResponse,
           transfer: [],
         };
@@ -148,7 +152,7 @@ describe('runSinglePhoto', () => {
     const { workers, run } = setup(true);
     const result = await run();
     expect([result.width, result.height]).toEqual([8, 6]);
-    expect(result.people).toBe(PEOPLE);
+    expect(result.people).toEqual(PEOPLE);
     expect(result.opening.params).toBe(DEFAULT_SINGLE_PARAMS);
     expect(result.opening.image.data[0]).toBe(7);
     expect(workers.singles[0].sent[1]).toMatchObject({

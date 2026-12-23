@@ -76,6 +76,21 @@ describe('request', () => {
     expect(port.transfers[0]).toEqual([buffer]);
   });
 
+  it('moves a transferred buffer to the worker, which leaves the sender an empty one', () => {
+    const port = createFakePort(() => undefined);
+    const rows = Uint8Array.of(1, 2, 3);
+    const kept = Uint8Array.of(4, 5);
+    port.postMessage({ type: 'crop', id: 1, rows, kept }, [rows.buffer]);
+    expect(port.sent[0]).toMatchObject({
+      rows: Uint8Array.of(1, 2, 3),
+      kept: Uint8Array.of(4, 5),
+    });
+    expect([rows.length, kept.length]).toEqual([0, 2]);
+    expect(() =>
+      port.postMessage({ type: 'crop', id: 2 }, [rows.buffer]),
+    ).toThrow('detached');
+  });
+
   it('rejects immediately when the signal is already aborted, without posting', async () => {
     const port = createFakePort(() => undefined);
     const controller = new AbortController();

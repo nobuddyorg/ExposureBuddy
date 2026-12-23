@@ -216,7 +216,7 @@ arithmetic a unit test could have settled in milliseconds.
 | Thing | Unit / component | Browser suite |
 | --- | --- | --- |
 | Kernels | **Real** — never simulated | Real |
-| Workers | Faked through an injected factory whose fakes call the real handlers in-process | **Real** |
+| Workers | Faked through an injected factory whose fakes call the real handlers in-process, and move transferables as a real `postMessage` does: a buffer used after it was sent is empty in the test too | **Real** |
 | Canvas, `createImageBitmap`, `OffscreenCanvas` | Faked behind an injected decoder | **Real** |
 | File inputs | A Blob in memory | **Real**, through the input element |
 | Randomness | Injected, seeded | Seeded through the same parameter |
