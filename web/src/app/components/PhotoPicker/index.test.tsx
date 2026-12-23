@@ -1,21 +1,14 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  DEFAULT_BURST_SETTINGS,
-  DEFAULT_SINGLE_DETAIL,
-} from '../../exposure/moversChoice';
-import { usePickedPhotos } from '../../exposure/usePickedPhotos';
-import { I18nProvider } from '../../i18n/I18nProvider';
-import PhotoPicker, { type PhotoPickerProps } from './index';
-import {
-  DEVICE,
   PHONE,
   image,
   picked,
   renderPicker,
+  renderWired,
   setUpPicker,
 } from './picker.test-support';
 
@@ -24,45 +17,6 @@ beforeEach(setUpPicker);
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-// The picker as the page wires it: the hook decides what is accepted, the component shows it.
-function WiredPicker({
-  onCombine,
-}: {
-  onCombine: PhotoPickerProps['onCombine'];
-}) {
-  const photos = usePickedPhotos();
-  return (
-    <PhotoPicker
-      photos={photos.photos}
-      reference={photos.reference}
-      notice={photos.notice}
-      unsupported={false}
-      referenceSize={{ kind: 'none' }}
-      device={DEVICE}
-      initialSettings={DEFAULT_BURST_SETTINGS}
-      initialDetail={DEFAULT_SINGLE_DETAIL}
-      initialSize="device"
-      onAdd={photos.add}
-      onRemove={photos.remove}
-      onChooseReference={photos.chooseReference}
-      onClear={photos.clear}
-      onChooseSize={vi.fn()}
-      onCombine={onCombine}
-      onSinglePhoto={vi.fn()}
-    />
-  );
-}
-
-function renderWired() {
-  const onCombine = vi.fn();
-  render(
-    <I18nProvider>
-      <WiredPicker onCombine={onCombine} />
-    </I18nProvider>,
-  );
-  return { onCombine, input: screen.getByTestId('photo-input') };
-}
 
 describe('PhotoPicker, empty', () => {
   it('shows the title, the choose button, the drop hint and the tips', () => {

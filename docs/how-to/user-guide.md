@@ -260,6 +260,7 @@ check that the still scene is really sharp before you save. With a keyboard,
 
 On a phone the picture stays at the top of the screen while you scroll
 through **Adjust the look**, so you see what every slider does as you move it.
+Held sideways, the screen is too short for both, and the picture scrolls away.
 
 ## Save or share
 

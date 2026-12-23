@@ -427,6 +427,12 @@ describe('SingleResult', () => {
         clientX: 65,
         clientY: 5,
       });
+      fireEvent.pointerUp(surface, {
+        isPrimary: true,
+        button: 2,
+        clientX: 65,
+        clientY: 5,
+      });
       fireEvent.contextMenu(surface);
       expect(renderEffect).toHaveBeenCalledTimes(calls);
     });

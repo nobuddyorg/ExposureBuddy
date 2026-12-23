@@ -36,6 +36,9 @@ test.describe('the full-screen view', () => {
     await expect(app.viewer.locators.canvas).toBeVisible();
     // Focus moved into the view, so the keys below act on it and nothing behind it.
     await expect(app.viewer.locators.buttons.zoomOut).toBeFocused();
+    // Help stays shut meanwhile: a dialog over this one would free the page behind both.
+    await app.help.do.openByKeyboard();
+    await expect(app.help()).toHaveCount(0);
     const fitted = await app.viewer.do.zoomPercent();
     expect(fitted).toBeLessThan(100);
     const fittedBox = await app.viewer.do.canvasBox();

@@ -8,6 +8,9 @@ export type PageProblems = { errors: string[]; console: string[] };
 /** Where `npm run fixtures` (scripts/make-fixtures.mjs) writes the synthetic bursts. */
 const GENERATED_FIXTURES = resolve(process.cwd(), 'e2e/fixtures/generated');
 
+/** The light theme's accent as a computed style holds it: what marks a control as on, above the edge it has anyway. */
+export const LIGHT_ACCENT = /rgb\(154, 83, 0\)/;
+
 /** Call before the first navigation -- listeners attached later miss everything from page load. */
 export function collectPageProblems(page: Page): PageProblems {
   const problems: PageProblems = { errors: [], console: [] };
@@ -95,6 +98,18 @@ export function leaveIsGuarded(page: Page): Promise<boolean> {
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
     return event.defaultPrevented;
+  });
+}
+
+/** Whether the focused control can be seen: nothing beside it, such as the header or the picture, is drawn over its middle. */
+export function focusIsOnTop(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const focused = document.activeElement;
+    if (!focused) return false;
+    const { x, y, width, height } = focused.getBoundingClientRect();
+    const drawn = document.elementFromPoint(x + width / 2, y + height / 2);
+    // On touch a slider's track takes no pointer, so the hit goes through to the box around it.
+    return focused.contains(drawn) || Boolean(drawn?.contains(focused));
   });
 }
 

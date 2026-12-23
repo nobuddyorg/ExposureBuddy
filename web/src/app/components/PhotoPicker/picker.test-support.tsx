@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import {
@@ -6,6 +6,7 @@ import {
   DEFAULT_SINGLE_DETAIL,
 } from '../../exposure/moversChoice';
 import type { PickedPhoto } from '../../exposure/pickedPhotos';
+import { usePickedPhotos } from '../../exposure/usePickedPhotos';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import PhotoPicker, { type PhotoPickerProps } from './index';
 
@@ -60,4 +61,44 @@ export function renderPicker(
     </I18nProvider>,
   );
   return props;
+}
+
+/** The picker as the page wires it: the hook decides what is accepted, the component shows it. */
+function WiredPicker({
+  onCombine,
+}: {
+  onCombine: PhotoPickerProps['onCombine'];
+}) {
+  const photos = usePickedPhotos();
+  return (
+    <PhotoPicker
+      photos={photos.photos}
+      reference={photos.reference}
+      notice={photos.notice}
+      unsupported={false}
+      referenceSize={{ kind: 'none' }}
+      device={DEVICE}
+      initialSettings={DEFAULT_BURST_SETTINGS}
+      initialDetail={DEFAULT_SINGLE_DETAIL}
+      initialSize="device"
+      onAdd={photos.add}
+      onRemove={photos.remove}
+      onChooseReference={photos.chooseReference}
+      onClear={photos.clear}
+      onChooseSize={vi.fn()}
+      onCombine={onCombine}
+      onSinglePhoto={vi.fn()}
+    />
+  );
+}
+
+/** The wired picker, empty, with its combine handler and its file input. */
+export function renderWired() {
+  const onCombine = vi.fn();
+  render(
+    <I18nProvider>
+      <WiredPicker onCombine={onCombine} />
+    </I18nProvider>,
+  );
+  return { onCombine, input: screen.getByTestId('photo-input') };
 }

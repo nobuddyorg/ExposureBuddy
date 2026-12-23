@@ -55,7 +55,7 @@ export default function SingleResult({
   const drawing = render.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
-  const exporter = useExport(canvasRef, { shotDate });
+  const exporter = useExport(canvasRef, { picture: render.image, shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
 
@@ -140,7 +140,7 @@ export default function SingleResult({
         caption={caption()}
       />
 
-      <div className="space-y-4 lg:col-start-2 lg:row-start-2">
+      <div className="under-figure space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
           <div className="space-y-4">
             <div className={cardClasses('space-y-1 p-4 sm:p-5')}>

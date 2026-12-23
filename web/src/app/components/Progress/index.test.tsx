@@ -66,11 +66,14 @@ describe('Progress', () => {
     expect(screen.getByTestId('progress-stage')).toHaveTextContent(label);
   });
 
-  it('announces the stage line politely', () => {
+  it('announces the step politely, and never its running count', () => {
     renderProgress();
-    expect(
-      screen.getByTestId('progress-stage').parentElement?.parentElement,
-    ).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByTestId('progress-stage')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
+    for (const counting of ['progress-count', 'progress-bar'])
+      expect(screen.getByTestId(counting).closest('[aria-live]')).toBeNull();
   });
 
   it('exposes done and total on the bar', () => {

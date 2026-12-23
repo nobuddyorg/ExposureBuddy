@@ -57,7 +57,7 @@ export default function Result({
   const drawing = composite.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
-  const exporter = useExport(canvasRef, { shotDate });
+  const exporter = useExport(canvasRef, { picture: composite.image, shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
 
@@ -128,8 +128,6 @@ export default function Result({
             {tCount('result.blurred', blurredCount)}
           </p>
         )}
-        <UnseenReport
-          share={result.unseenShare}
         {unreadableCount > 0 && (
           <p
             data-testid="result-unreadable"
@@ -138,6 +136,8 @@ export default function Result({
             {tCount('result.unreadable', unreadableCount)}
           </p>
         )}
+        <UnseenReport
+          share={result.unseenShare}
           fill={fill}
           showInvented={showInvented}
           onShowInvented={setShowInvented}
@@ -172,7 +172,7 @@ export default function Result({
         caption={painting ? t('result.paint_caption') : undefined}
       />
 
-      <div className="space-y-4 lg:col-start-2 lg:row-start-2">
+      <div className="under-figure space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
           <div className="space-y-4">
             <SliderPanel

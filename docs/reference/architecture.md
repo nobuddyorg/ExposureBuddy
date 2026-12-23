@@ -200,7 +200,8 @@ blur(moved − background) + glow × blur(max(moved − background, 0)))`, where
 
 The result screen shows the picture in `ResultFigure`, shared by the burst and
 the single-photo result: pinned under the header while the controls scroll on
-a phone, beside them over the window's whole width on a desktop. A tap on it
+a phone (from 30rem of window height up; in a shorter window it scrolls away and
+leaves them the room), beside them over the window's whole width on a desktop. A tap on it
 (a release before compare's 150 ms hold) or its full-screen button opens
 `Viewer`, which draws the same `RgbaImage` the screen holds on a second canvas
 (no new render; one more 4 bytes per working pixel while it is open) and places

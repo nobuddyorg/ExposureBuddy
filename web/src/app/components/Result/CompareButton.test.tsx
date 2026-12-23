@@ -42,7 +42,7 @@ describe('CompareButton', () => {
     const user = userEvent.setup();
     const { button, onToggle } = renderButton(true);
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(button).toHaveClass('ring-accent');
+    expect(button).toHaveClass('ring-accent!');
     await user.click(button);
     expect(onToggle).toHaveBeenCalledOnce();
   });
