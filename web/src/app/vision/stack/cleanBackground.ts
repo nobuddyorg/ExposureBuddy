@@ -1,5 +1,6 @@
+import { medianOfSorted, sortBytes } from './sortBytes';
+
 const RGB = 3;
-const CHANNELS = [0, 1, 2] as const;
 
 /**
  * Two colours agree when their channels differ by at most this many levels in all (L1 over red, green and blue): the same
@@ -31,59 +32,65 @@ export interface CleanPixelWork {
  */
 export function cleanPixel(samples: PixelSamples, work: CleanPixelWork): void {
   const { colors, hidden, count } = samples;
-  const { scratch, color } = work;
-  if (!hidden.subarray(0, count).includes(0))
-    throw new RangeError('Every frame hides this pixel.');
-  for (const channel of CHANNELS)
-    color[channel] = visibleMedian(samples, { channel, scratch });
-  let chosen = 0;
+  const { color } = work;
+  for (let channel = 0; channel < RGB; channel += 1)
+    color[channel] = visibleMedian(samples, channel, work.scratch);
+  let seed = -1;
   let nearest = Infinity;
   for (let frame = 0; frame < count; frame += 1) {
     if (hidden[frame] !== 0) continue;
-    const distance = distanceTo(colors, frame * RGB, color);
+    const distance = distanceTo(colors, frame * RGB, color, 0);
     if (distance < nearest) {
       nearest = distance;
-      chosen = frame;
+      seed = frame * RGB;
     }
   }
-  const seed = colors.subarray(chosen * RGB, chosen * RGB + RGB);
-  const sums = [0, 0, 0];
+  if (seed < 0) throw new RangeError('Every frame hides this pixel.');
+  let red = 0;
+  let green = 0;
+  let blue = 0;
   let agreeing = 0;
   for (let frame = 0; frame < count; frame += 1) {
     if (hidden[frame] !== 0) continue;
-    if (distanceTo(colors, frame * RGB, seed) > AGREEMENT_LEVELS) continue;
+    const start = frame * RGB;
+    if (distanceTo(colors, start, colors, seed) > AGREEMENT_LEVELS) continue;
     agreeing += 1;
-    for (const channel of CHANNELS)
-      sums[channel] += colors[frame * RGB + channel];
+    red += colors[start];
+    green += colors[start + 1];
+    blue += colors[start + 2];
   }
-  for (const channel of CHANNELS)
-    color[channel] = Math.round(sums[channel] / agreeing);
+  color[0] = Math.round(red / agreeing);
+  color[1] = Math.round(green / agreeing);
+  color[2] = Math.round(blue / agreeing);
 }
 
-/** The median of one channel over the visible frames, rounded like selectMedian. */
+/** The median of one channel over the visible frames, rounded. */
 function visibleMedian(
   samples: PixelSamples,
-  at: { readonly channel: number; readonly scratch: Uint8Array },
+  channel: number,
+  scratch: Uint8Array,
 ): number {
   const { colors, hidden, count } = samples;
   let visible = 0;
   for (let frame = 0; frame < count; frame += 1) {
     if (hidden[frame] !== 0) continue;
-    at.scratch[visible] = colors[frame * RGB + at.channel];
+    scratch[visible] = colors[frame * RGB + channel];
     visible += 1;
   }
-  const sorted = at.scratch.subarray(0, visible).sort();
-  return Math.round((sorted[(visible - 1) >> 1] + sorted[visible >> 1]) / 2);
+  sortBytes(scratch, visible);
+  return medianOfSorted(scratch, 0, visible);
 }
 
+/** The L1 distance between the colour at `start` of `colors` and the one at `at` of `target`. */
 function distanceTo(
   colors: Uint8Array,
   start: number,
-  target: ArrayLike<number>,
+  target: Uint8Array,
+  at: number,
 ): number {
   return (
-    Math.abs(colors[start] - target[0]) +
-    Math.abs(colors[start + 1] - target[1]) +
-    Math.abs(colors[start + 2] - target[2])
+    Math.abs(colors[start] - target[at]) +
+    Math.abs(colors[start + 1] - target[at + 1]) +
+    Math.abs(colors[start + 2] - target[at + 2])
   );
 }

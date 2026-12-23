@@ -1,4 +1,3 @@
-import { indices } from '../indices';
 import { selectMedian } from '../stack/stack';
 import { areasOf } from './areas';
 import type { GrayImage, RgbaImage } from '../types';
@@ -32,12 +31,10 @@ export function medianFrame(frames: readonly RgbaImage[]): RgbaImage {
     OPAQUE,
   );
   const samples = new Uint8Array(frames.length);
-  for (const pixel of indices(size.width * size.height)) {
-    for (const channel of indices(CHANNELS)) {
-      const at = pixel * RGBA + channel;
-      frames.forEach((frame, index) => {
-        samples[index] = frame.data[at];
-      });
+  for (let pixel = 0; pixel < size.width * size.height; pixel += 1) {
+    for (let at = pixel * RGBA; at < pixel * RGBA + CHANNELS; at += 1) {
+      for (let index = 0; index < frames.length; index += 1)
+        samples[index] = frames[index].data[at];
       data[at] = selectMedian(samples, frames.length);
     }
   }

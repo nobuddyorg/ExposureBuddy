@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { fractalNoise, valueNoise } from './noise';
+import { fractalNoise, noiseRows, valueNoise } from './noise';
 
 const coordinate = fc.double({ min: -1000, max: 1000, noNaN: true });
 
@@ -72,5 +72,33 @@ describe('fractalNoise', () => {
         valueNoise(x * 4, y * 4, 7)) /
       7;
     expect(fractalNoise(x, y, 5)).toBeCloseTo(expected, 12);
+  });
+});
+
+describe('noiseRows', () => {
+  it('fills a row with exactly the fractal noise of each of its samples', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 500 }),
+        fc.integer({ min: 1, max: 40 }),
+        fc.double({ min: 0.5, max: 90, noNaN: true }),
+        fc.array(fc.integer({ min: 0, max: 500 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        (start, length, scale, rows) => {
+          const fill = noiseRows({ start, length, scale }, 3);
+          const row = new Float64Array(length).fill(9);
+          for (const y of rows) {
+            fill(y, row);
+            expect(Array.from(row)).toEqual(
+              Array.from(row, (_, at) =>
+                fractalNoise((start + at) / scale, y / scale, 3),
+              ),
+            );
+          }
+        },
+      ),
+    );
   });
 });

@@ -1,7 +1,7 @@
 import { invertHomography } from '../geometry/homography';
 import { createBandedRows, rowOf } from '../image/banded';
 import { indices } from '../indices';
-import { flatMesh, isFlat, meshRow, type DisplacementMesh } from './mesh';
+import { flatMesh, isFlat, meshRows, type DisplacementMesh } from './mesh';
 import type {
   AlignedFrame,
   Homography,
@@ -33,24 +33,25 @@ export function kernelForNoise(noise: number): WarpKernel {
   return noise <= SHARP_KERNEL_MAX_NOISE ? SHARP_KERNEL : SOFT_KERNEL;
 }
 
-function cubic(distance: number, kernel: WarpKernel): number {
-  const { b, c } = kernel;
-  const d = Math.abs(distance);
-  if (d < 1)
-    return (
-      ((12 - 9 * b - 6 * c) * d * d * d +
-        (-18 + 12 * b + 6 * c) * d * d +
-        (6 - 2 * b)) /
-      6
-    );
+/** A kernel as its two cubic pieces, highest power first: up to one sample away (no linear term), and from one to two. */
+interface CubicPieces {
+  readonly near: readonly [number, number, number];
+  readonly far: readonly [number, number, number, number];
+}
+
+/** `kernel` worked out once for a whole warp. */
+export function cubicPieces({ b, c }: WarpKernel): CubicPieces {
+  return {
+    near: [12 - 9 * b - 6 * c, -18 + 12 * b + 6 * c, 6 - 2 * b],
+    far: [-b - 6 * c, 6 * b + 30 * c, -12 * b - 48 * c, 8 * b + 24 * c],
+  };
+}
+
+/** The kernel at `d` samples from its centre, `d` never negative. */
+function cubic(d: number, { near, far }: CubicPieces): number {
+  if (d < 1) return (near[0] * d * d * d + near[1] * d * d + near[2]) / 6;
   if (d < 2)
-    return (
-      ((-b - 6 * c) * d * d * d +
-        (6 * b + 30 * c) * d * d +
-        (-12 * b - 48 * c) * d +
-        (8 * b + 24 * c)) /
-      6
-    );
+    return (far[0] * d * d * d + far[1] * d * d + far[2] * d + far[3]) / 6;
   return 0;
 }
 
@@ -58,23 +59,25 @@ function cubic(distance: number, kernel: WarpKernel): number {
 export function cubicWeights(
   fraction: number,
   weights: Float64Array,
-  kernel: WarpKernel,
+  pieces: CubicPieces,
 ): void {
-  weights[0] = cubic(1 + fraction, kernel);
-  weights[1] = cubic(fraction, kernel);
-  weights[2] = cubic(1 - fraction, kernel);
-  weights[3] = cubic(2 - fraction, kernel);
+  weights[0] = cubic(1 + fraction, pieces);
+  weights[1] = cubic(fraction, pieces);
+  weights[2] = cubic(1 - fraction, pieces);
+  weights[3] = cubic(2 - fraction, pieces);
 }
 
 interface Sampler {
   readonly source: RgbaImage;
-  readonly kernel: WarpKernel;
-  // Scratch for one sample: the weights along each axis and the byte offsets of the taps they apply to.
+  readonly pieces: CubicPieces;
+  // Scratch for one sample: the weights along each axis.
   readonly weightsX: Float64Array;
   readonly weightsY: Float64Array;
-  readonly columnOffsets: Int32Array;
-  readonly rowOffsets: Int32Array;
 }
+
+/** `index` held inside [0, last]. */
+const held = (index: number, last: number) =>
+  Math.min(Math.max(index, 0), last);
 
 /** Writes the RGB at (`sourceX`, `sourceY`) of the source into `row` from `output` on: a 4 × 4 neighbourhood, taps clamped to the image. */
 function resample(
@@ -84,33 +87,56 @@ function resample(
   sourceX: number,
   sourceY: number,
 ): void {
-  const { source, kernel, weightsX, weightsY, columnOffsets, rowOffsets } =
-    sampler;
-  const x0 = Math.floor(sourceX);
-  const y0 = Math.floor(sourceY);
-  cubicWeights(sourceX - x0, weightsX, kernel);
-  cubicWeights(sourceY - y0, weightsY, kernel);
+  const { source, pieces, weightsX, weightsY } = sampler;
+  const { width, height, data } = source;
+  // Never negative, so cutting the fraction off is the floor.
+  const x0 = sourceX | 0;
+  const y0 = sourceY | 0;
+  cubicWeights(sourceX - x0, weightsX, pieces);
+  cubicWeights(sourceY - y0, weightsY, pieces);
+  const stride = width * RGBA;
+  // The columns' byte offsets and weights are the same for all four rows, so they are read once.
+  const column0 = held(x0 - 1, width - 1) * RGBA;
+  const column1 = held(x0, width - 1) * RGBA;
+  const column2 = held(x0 + 1, width - 1) * RGBA;
+  const column3 = held(x0 + 2, width - 1) * RGBA;
+  const weight0 = weightsX[0];
+  const weight1 = weightsX[1];
+  const weight2 = weightsX[2];
+  const weight3 = weightsX[3];
+  let red = 0;
+  let green = 0;
+  let blue = 0;
   for (let tap = 0; tap < TAPS; tap += 1) {
-    columnOffsets[tap] =
-      Math.min(Math.max(x0 + tap - 1, 0), source.width - 1) * RGBA;
-    rowOffsets[tap] =
-      Math.min(Math.max(y0 + tap - 1, 0), source.height - 1) *
-      source.width *
-      RGBA;
+    const start = held(y0 + tap - 1, height - 1) * stride;
+    const at0 = start + column0;
+    const at1 = start + column1;
+    const at2 = start + column2;
+    const at3 = start + column3;
+    const down = weightsY[tap];
+    red +=
+      down *
+      (weight0 * data[at0] +
+        weight1 * data[at1] +
+        weight2 * data[at2] +
+        weight3 * data[at3]);
+    green +=
+      down *
+      (weight0 * data[at0 + 1] +
+        weight1 * data[at1 + 1] +
+        weight2 * data[at2 + 1] +
+        weight3 * data[at3 + 1]);
+    blue +=
+      down *
+      (weight0 * data[at0 + 2] +
+        weight1 * data[at1 + 2] +
+        weight2 * data[at2 + 2] +
+        weight3 * data[at3 + 2]);
   }
-  for (let channel = 0; channel < RGB; channel += 1) {
-    let value = 0;
-    for (let tapY = 0; tapY < TAPS; tapY += 1) {
-      let across = 0;
-      for (let tapX = 0; tapX < TAPS; tapX += 1)
-        across +=
-          weightsX[tapX] *
-          source.data[rowOffsets[tapY] + columnOffsets[tapX] + channel];
-      value += weightsY[tapY] * across;
-    }
-    // The row clamps to 0–255: the cubic overshoots at a hard edge.
-    row[output + channel] = value;
-  }
+  // The row clamps to 0–255: the cubic overshoots at a hard edge.
+  row[output] = red;
+  row[output + 1] = green;
+  row[output + 2] = blue;
 }
 
 /** The frame to warp into; with `rows`, only those rows are computed and only their bands allocated, the rest left empty and uncovered. */
@@ -133,13 +159,14 @@ type RowLocator = (
 ) => void;
 
 // The homography alone: homogeneous coordinates of (0, y), advanced by one column per step.
-function homographyRows(inverse: Homography): RowLocator {
+function homographyRows(inverse: Homography, width: number): RowLocator {
   const [stepX, , , stepY, , , stepW] = inverse;
+  const columns = indices(width);
   return (y, sourceXs, sourceYs) => {
     let homogeneousX = inverse[1] * y + inverse[2];
     let homogeneousY = inverse[4] * y + inverse[5];
     let homogeneousW = inverse[7] * y + inverse[8];
-    for (const x of indices(sourceXs.length)) {
+    for (const x of columns) {
       // w ≤ 0 is behind the camera; w = 0 yields NaN by itself.
       const ahead = homogeneousW > 0;
       sourceXs[x] = ahead ? homogeneousX / homogeneousW : NaN;
@@ -157,13 +184,15 @@ function meshedRows(
   mesh: DisplacementMesh,
   size: Size,
 ): RowLocator {
+  const columns = indices(size.width);
+  const shiftRow = meshRows(mesh, size);
   const shifts = {
     dx: new Float32Array(size.width),
     dy: new Float32Array(size.width),
   };
   return (y, sourceXs, sourceYs) => {
-    meshRow(mesh, { size, y }, shifts);
-    for (const x of indices(sourceXs.length)) {
+    shiftRow(y, shifts);
+    for (const x of columns) {
       const pointX = x + shifts.dx[x];
       const pointY = y + shifts.dy[x];
       const w = inverse[6] * pointX + inverse[7] * pointY + inverse[8];
@@ -209,22 +238,21 @@ export function warpPlaced(
   const sourceYs = new Float64Array(width);
   const sampler: Sampler = {
     source,
-    kernel,
+    pieces: cubicPieces(kernel),
     weightsX: new Float64Array(TAPS),
     weightsY: new Float64Array(TAPS),
-    columnOffsets: new Int32Array(TAPS),
-    rowOffsets: new Int32Array(TAPS),
   };
   const maxX = source.width - 1;
   const maxY = source.height - 1;
   const locate = isFlat(mesh)
-    ? homographyRows(inverse)
+    ? homographyRows(inverse, width)
     : meshedRows(inverse, mesh, target);
+  const columns = indices(width);
   for (let y = rows.start; y < rows.end; y += 1) {
     locate(y, sourceXs, sourceYs);
     let first = width;
     let last = -1;
-    for (const x of indices(width)) {
+    for (const x of columns) {
       // NaN, behind the camera, fails every range check.
       const covered =
         sourceXs[x] >= 0 &&

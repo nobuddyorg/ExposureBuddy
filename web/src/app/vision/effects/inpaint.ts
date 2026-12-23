@@ -24,14 +24,16 @@ function sampleGrid(image: RgbaImage, hole: GrayImage): Grid {
   const rows = Math.ceil(image.height / cell);
   const sums = new Float64Array(columns * rows * 3);
   const counts = new Uint32Array(columns * rows);
-  for (const y of indices(image.height)) {
-    for (const x of indices(image.width)) {
+  for (let y = 0; y < image.height; y += 1) {
+    const gridRow = Math.floor(y / cell) * columns;
+    for (let x = 0; x < image.width; x += 1) {
       const pixel = y * image.width + x;
       if (hole.data[pixel] >= HALF) continue;
-      const target = Math.floor(y / cell) * columns + Math.floor(x / cell);
+      const target = gridRow + Math.floor(x / cell);
       counts[target] += 1;
-      for (const channel of [0, 1, 2])
-        sums[target * 3 + channel] += image.data[pixel * 4 + channel];
+      sums[target * 3] += image.data[pixel * 4];
+      sums[target * 3 + 1] += image.data[pixel * 4 + 1];
+      sums[target * 3 + 2] += image.data[pixel * 4 + 2];
     }
   }
   const colors = new Float32Array(columns * rows * 3);
@@ -69,8 +71,9 @@ function sumKnownNeighbourhood(
       const neighbour = r * grid.columns + c;
       if (grid.known[neighbour] === 0) continue;
       count += 1;
-      for (const channel of [0, 1, 2])
-        sum[channel] += grid.colors[neighbour * 3 + channel];
+      sum[0] += grid.colors[neighbour * 3];
+      sum[1] += grid.colors[neighbour * 3 + 1];
+      sum[2] += grid.colors[neighbour * 3 + 2];
     }
   }
   return count;
@@ -149,11 +152,11 @@ export function fillHole(image: RgbaImage, hole: GrayImage): RgbaImage {
   );
   fillUnknown(grid, unknown);
   relax(grid, unknown);
-  for (const y of indices(image.height)) {
-    for (const x of indices(image.width)) {
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
       const pixel = y * image.width + x;
       if (hole.data[pixel] < HALF) continue;
-      for (const channel of [0, 1, 2])
+      for (let channel = 0; channel < 3; channel += 1)
         data[pixel * 4 + channel] = colorAt(grid, x, y, channel);
     }
   }

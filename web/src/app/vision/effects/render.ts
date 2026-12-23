@@ -1,14 +1,13 @@
 import { featherMask, growRect, maskBounds } from './mask';
 import { dilateMask } from './dilateMask';
 import { blurAlongLine } from './lineBlur';
-import { displaceLayer } from './displace';
+import { displaceLayer, type RowOffsets } from './displace';
 import { composeOver, liftLayer, mixByMask, type Layer } from './layer';
 import { fillHole } from './inpaint';
-import { fractalNoise } from './noise';
+import { noiseRows } from './noise';
 import { featureSize, liquidOffset, smokeDrift, smokeKeep } from './shapes';
-import { indices } from '../indices';
 import type { EffectParams } from './effectParams';
-import type { GrayImage, Rect, RgbaImage } from '../types';
+import type { GrayImage, Point, Rect, RgbaImage } from '../types';
 
 /** The longest the effect reaches at full strength, as a share of the photo's long edge. */
 const REACH_SHARE = 0.15;
@@ -70,6 +69,26 @@ export function reachPixels(
   return Math.round(strength * longEdgeOf(image) * REACH_SHARE);
 }
 
+/** Per row of `region`, the offsets `offsetAt` gives for two noise values per pixel, of features `scale` pixels wide. */
+function noiseOffsets(
+  region: Rect,
+  scale: number,
+  offsetAt: (noiseX: number, noiseY: number) => Point,
+): (y: number, offsets: RowOffsets) => void {
+  const span = { start: region.x, length: region.width, scale };
+  const noiseX = noiseRows(span, NOISE_SEEDS.x);
+  const noiseY = noiseRows(span, NOISE_SEEDS.y);
+  return (y, offsets) => {
+    noiseX(y, offsets.x);
+    noiseY(y, offsets.y);
+    for (let column = 0; column < region.width; column += 1) {
+      const offset = offsetAt(offsets.x[column], offsets.y[column]);
+      offsets.x[column] = offset.x;
+      offsets.y[column] = offset.y;
+    }
+  };
+}
+
 function smoke(
   layer: Layer,
   region: Rect,
@@ -88,24 +107,26 @@ function smoke(
   });
   const swirl = featureSize(longEdgeOf(layer), 25, 8);
   const wisp = featureSize(longEdgeOf(layer), 70, 4);
-  const rising = displaceLayer(softer, region, (x, y) =>
-    smokeDrift(
-      reach,
-      fractalNoise(x / swirl, y / swirl, NOISE_SEEDS.x),
-      fractalNoise(x / swirl, y / swirl, NOISE_SEEDS.y),
+  const rising = displaceLayer(
+    softer,
+    region,
+    noiseOffsets(region, swirl, (noiseX, noiseY) =>
+      smokeDrift(reach, noiseX, noiseY),
     ),
   );
   // Wisps torn in the cloud: where the fine noise is low, the plate shows through.
-  for (const y of indices(region.height)) {
-    for (const x of indices(region.width)) {
-      const px = region.x + x;
-      const py = region.y + y;
-      const keep = smokeKeep(
-        strength,
-        fractalNoise(px / wisp, py / wisp, NOISE_SEEDS.dissolve),
-      );
-      const offset = (py * layer.width + px) * 4;
-      for (const channel of [0, 1, 2, 3]) rising.data[offset + channel] *= keep;
+  const noise = new Float64Array(region.width);
+  const wispsOfRow = noiseRows(
+    { start: region.x, length: region.width, scale: wisp },
+    NOISE_SEEDS.dissolve,
+  );
+  for (let y = region.y; y < region.y + region.height; y += 1) {
+    wispsOfRow(y, noise);
+    for (let column = 0; column < region.width; column += 1) {
+      const keep = smokeKeep(strength, noise[column]);
+      const offset = (y * layer.width + region.x + column) * 4;
+      for (let channel = 0; channel < 4; channel += 1)
+        rising.data[offset + channel] *= keep;
     }
   }
   return rising;
@@ -113,11 +134,11 @@ function smoke(
 
 function liquid(layer: Layer, region: Rect, reach: number): Layer {
   const scale = featureSize(longEdgeOf(layer), 10, 8);
-  return displaceLayer(layer, region, (x, y) =>
-    liquidOffset(
-      reach,
-      fractalNoise(x / scale, y / scale, NOISE_SEEDS.x),
-      fractalNoise(x / scale, y / scale, NOISE_SEEDS.y),
+  return displaceLayer(
+    layer,
+    region,
+    noiseOffsets(region, scale, (noiseX, noiseY) =>
+      liquidOffset(reach, noiseX, noiseY),
     ),
   );
 }

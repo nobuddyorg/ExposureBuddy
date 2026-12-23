@@ -2,6 +2,7 @@ import { indices } from '../indices';
 import type { Rect } from '../types';
 import { emptyLayer, type Layer } from './layer';
 
+const RGBA = 4;
 /** Taps along the line: more would not change what the eye sees, only the cost. */
 const MAX_TAPS = 48;
 /** How fast a trailing smear fades: the weight at its far end is exp(−FADE) of the weight at its head. */
@@ -51,18 +52,41 @@ export function blurAlongLine(
   const { width, height } = layer;
   const result = emptyLayer(width, height);
   const taps = tapsOf(kernel);
-  for (const y of indices(region.height)) {
-    for (const x of indices(region.width)) {
-      const target = ((region.y + y) * width + region.x + x) * 4;
-      for (const tap of taps) {
-        const sx = Math.min(width - 1, Math.max(0, region.x + x + tap.dx));
-        const sy = Math.min(height - 1, Math.max(0, region.y + y + tap.dy));
-        const source = (sy * width + sx) * 4;
-        for (const channel of [0, 1, 2, 3])
-          result.data[target + channel] +=
-            layer.data[source + channel] * tap.weight;
-      }
+  for (let y = region.y; y < region.y + region.height; y += 1) {
+    const target = result.data.subarray(
+      y * width * RGBA,
+      (y + 1) * width * RGBA,
+    );
+    for (const tap of taps) {
+      const row = clamp(y + tap.dy, 0, height - 1) * width * RGBA;
+      const source = layer.data.subarray(row, row + width * RGBA);
+      addShiftedRow(target, source, region, tap);
     }
   }
   return result;
+}
+
+/** Adds `source`, moved by the tap's `dx` and weighted, to `target` over the columns of `region`, its first and last pixel replicated. */
+function addShiftedRow(
+  target: Float32Array,
+  source: Float32Array,
+  region: Rect,
+  { dx, weight }: Tap,
+): void {
+  const shift = dx * RGBA;
+  const start = region.x * RGBA;
+  const end = start + region.width * RGBA;
+  const inside = clamp(-shift, start, end);
+  const beyond = clamp(source.length - shift, start, end);
+  const last = source.length - RGBA;
+  for (let at = start; at < inside; at += 1)
+    target[at] += source[at % RGBA] * weight;
+  for (let at = inside; at < beyond; at += 1)
+    target[at] += source[at + shift] * weight;
+  for (let at = beyond; at < end; at += 1)
+    target[at] += source[last + (at % RGBA)] * weight;
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
 }

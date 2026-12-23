@@ -18,20 +18,34 @@ function dotAt(x: number, y: number, value = 255): GrayImage {
   return { ...SIZE, data };
 }
 
+const at = (frame: RgbaImage, weight: GrayImage) => ({
+  frame,
+  weight,
+  origin: { x: 0, y: 0 },
+});
+
 const coverageRow = (sum: ReturnType<typeof emptySmearSum>, y: number) =>
   Array.from(sum.coverage.slice(y * SIZE.width, (y + 1) * SIZE.width));
 
 describe('addSmear', () => {
   it('puts a mover that goes nowhere where it is, once', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(200), dotAt(5, 3), { dx: 0, dy: 0, centred: false });
+    addSmear(sum, at(frameOf(200), dotAt(5, 3)), {
+      dx: 0,
+      dy: 0,
+      centred: false,
+    });
     expect(coverageRow(sum, 3).filter((value) => value > 0)).toEqual([1]);
     expect(sum.colour[(3 * SIZE.width + 5) * 3]).toBeCloseTo(200);
   });
 
   it('draws a streak from the mover to where it went, with the coverage spread evenly', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(100), dotAt(5, 3), { dx: 9, dy: 0, centred: false });
+    addSmear(sum, at(frameOf(100), dotAt(5, 3)), {
+      dx: 9,
+      dy: 0,
+      centred: false,
+    });
     const row = coverageRow(sum, 3);
     expect(row.slice(5, 15).every((value) => value > 0)).toBe(true);
     expect(
@@ -45,13 +59,21 @@ describe('addSmear', () => {
 
   it('follows a diagonal path', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(100), dotAt(5, 2), { dx: 4, dy: 4, centred: false });
+    addSmear(sum, at(frameOf(100), dotAt(5, 2)), {
+      dx: 4,
+      dy: 4,
+      centred: false,
+    });
     expect(sum.coverage[6 * SIZE.width + 9]).toBeGreaterThan(0);
   });
 
   it('spreads a centred path around the mover', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(100), dotAt(20, 3), { dx: 10, dy: 0, centred: true });
+    addSmear(sum, at(frameOf(100), dotAt(20, 3)), {
+      dx: 10,
+      dy: 0,
+      centred: true,
+    });
     const row = coverageRow(sum, 3);
     expect(row[15]).toBeGreaterThan(0);
     expect(row[25]).toBeGreaterThan(0);
@@ -61,7 +83,7 @@ describe('addSmear', () => {
 
   it('takes a half-covered pixel at half strength and leaves out what is not covered', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(200), dotAt(5, 3, 128), {
+    addSmear(sum, at(frameOf(200), dotAt(5, 3, 128)), {
       dx: 0,
       dy: 0,
       centred: false,
@@ -75,7 +97,7 @@ describe('addSmear', () => {
 
   it('lets a path run off the edge without writing outside', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(100), dotAt(38, 3), {
+    addSmear(sum, at(frameOf(100), dotAt(38, 3)), {
       dx: 30,
       dy: 0,
       centred: false,
@@ -90,7 +112,11 @@ describe('addSmear', () => {
       [1, -30],
     ]) {
       const sum = emptySmearSum(SIZE);
-      addSmear(sum, frameOf(100), dotAt(x, 3), { dx, dy: 0, centred: false });
+      addSmear(sum, at(frameOf(100), dotAt(x, 3)), {
+        dx,
+        dy: 0,
+        centred: false,
+      });
       expect(coverageRow(sum, 2).every((value) => value === 0)).toBe(true);
       expect(coverageRow(sum, 4).every((value) => value === 0)).toBe(true);
       expect(
@@ -101,7 +127,7 @@ describe('addSmear', () => {
 
   it('adds each colour channel, weighted by its share of the streak, to its own place only', () => {
     const sum = emptySmearSum(SIZE);
-    addSmear(sum, frameOf(10, 20, 30), dotAt(5, 3), {
+    addSmear(sum, at(frameOf(10, 20, 30), dotAt(5, 3)), {
       dx: 1,
       dy: 0,
       centred: false,
@@ -117,8 +143,10 @@ describe('addSmear', () => {
     data[0] = 255;
     addSmear(
       sum,
-      { width: 5000, height: 1, data: new Uint8ClampedArray(5000 * 4) },
-      { width: 5000, height: 1, data },
+      at(
+        { width: 5000, height: 1, data: new Uint8ClampedArray(5000 * 4) },
+        { width: 5000, height: 1, data },
+      ),
       { dx: 4000, dy: 0, centred: false },
     );
     const stamped = Array.from(sum.coverage).filter((value) => value > 0);

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   flatMesh,
   isFlat,
-  meshRow,
+  meshRows,
   nodeCentre,
   nodeCoordinate,
   type DisplacementMesh,
@@ -19,7 +19,7 @@ function rowOfShifts(
     dx: new Float32Array(size.width),
     dy: new Float32Array(size.width),
   };
-  meshRow(mesh, { size, y }, shifts);
+  meshRows(mesh, size)(y, shifts);
   return { dx: Array.from(shifts.dx), dy: Array.from(shifts.dy) };
 }
 

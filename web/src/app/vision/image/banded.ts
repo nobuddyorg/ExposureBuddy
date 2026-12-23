@@ -1,4 +1,3 @@
-import { indices } from '../indices';
 import { BAND_ROWS } from './bandRows';
 import type { BandedRgb, Rect, RgbaImage, RowRange, Size } from '../types';
 
@@ -90,12 +89,15 @@ export function bandedFromRgba(
   bandRows = BAND_ROWS,
 ): BandedRgb {
   const banded = createBandedRgb(image, bandRows);
-  for (const y of indices(image.height)) {
-    const rowStart = y * image.width * RGBA;
-    // Byte i of an RGB row is byte i + ⌊i / 3⌋ of the RGBA row: one alpha byte skipped per pixel before it.
-    rowOf(banded, y).forEach((_, index, row) => {
-      row[index] = image.data[rowStart + index + Math.floor(index / RGB)];
-    });
+  let source = 0;
+  for (let y = 0; y < image.height; y += 1) {
+    const row = rowOf(banded, y);
+    for (let target = 0; target < row.length; target += RGB) {
+      row[target] = image.data[source];
+      row[target + 1] = image.data[source + 1];
+      row[target + 2] = image.data[source + 2];
+      source += RGBA;
+    }
   }
   return banded;
 }

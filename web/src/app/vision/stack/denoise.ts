@@ -52,40 +52,46 @@ export function guidedFilter(
   radius: number,
   epsilon: number,
 ): Float32Array {
-  const mean = Float32Array.from(channel);
-  const meanSquare = channel.map((value) => value * value);
+  const mean = channel.slice();
+  const meanSquare = new Float32Array(channel.length);
+  for (let pixel = 0; pixel < channel.length; pixel += 1)
+    meanSquare[pixel] = channel[pixel] * channel[pixel];
   boxBlurInPlace(mean, size, radius, 1);
   boxBlurInPlace(meanSquare, size, radius, 1);
-  const slope = new Float32Array(channel.length);
-  const offset = new Float32Array(channel.length);
-  for (const pixel of indices(channel.length)) {
-    const variance = Math.max(0, meanSquare[pixel] - mean[pixel] * mean[pixel]);
+  // The slope and the offset of the filter take the place of the two means they are computed from.
+  const offset = mean;
+  const slope = meanSquare;
+  for (let pixel = 0; pixel < channel.length; pixel += 1) {
+    const average = mean[pixel];
+    const variance = Math.max(0, meanSquare[pixel] - average * average);
     slope[pixel] = variance / (variance + epsilon);
-    offset[pixel] = mean[pixel] - slope[pixel] * mean[pixel];
+    offset[pixel] = average - slope[pixel] * average;
   }
   boxBlurInPlace(slope, size, radius, 1);
   boxBlurInPlace(offset, size, radius, 1);
-  return slope.map((a, pixel) => a * channel[pixel] + offset[pixel]);
+  for (let pixel = 0; pixel < channel.length; pixel += 1)
+    offset[pixel] += slope[pixel] * channel[pixel];
+  return offset;
 }
 
 /** `layer` with each colour channel smoothed by `guidedFilter` for noise of `noise` levels; a new image, the input is untouched. */
 export function denoiseBanded(layer: BandedRgb, noise: number): BandedRgb {
-  const size = { width: layer.width, height: layer.height };
-  const radius = denoiseRadius(Math.max(size.width, size.height));
+  const { width, height } = layer;
+  const radius = denoiseRadius(Math.max(width, height));
   const epsilon = (DENOISE_STRENGTH * noise) ** 2;
-  const result = createBandedRgb(size, layer.bandRows);
-  for (const channel of indices(RGB)) {
-    const values = new Float32Array(size.width * size.height);
-    for (const y of indices(size.height)) {
+  const result = createBandedRgb(layer, layer.bandRows);
+  const values = new Float32Array(width * height);
+  for (let channel = 0; channel < RGB; channel += 1) {
+    for (let y = 0; y < height; y += 1) {
       const row = rowOf(layer, y);
-      for (const x of indices(size.width))
-        values[y * size.width + x] = row[x * RGB + channel];
+      for (let x = 0; x < width; x += 1)
+        values[y * width + x] = row[x * RGB + channel];
     }
-    const smooth = guidedFilter(values, size, radius, epsilon);
-    for (const y of indices(size.height)) {
+    const smooth = guidedFilter(values, layer, radius, epsilon);
+    for (let y = 0; y < height; y += 1) {
       const row = rowOf(result, y);
-      for (const x of indices(size.width))
-        row[x * RGB + channel] = smooth[y * size.width + x];
+      for (let x = 0; x < width; x += 1)
+        row[x * RGB + channel] = smooth[y * width + x];
     }
   }
   return result;

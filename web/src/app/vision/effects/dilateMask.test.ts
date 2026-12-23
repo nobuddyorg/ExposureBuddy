@@ -41,4 +41,32 @@ describe('dilateMask', () => {
       ),
     );
   });
+
+  it('takes the largest value of the square around each pixel, whatever the size, the radius and the greys', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 12 }),
+        fc.integer({ min: 1, max: 12 }),
+        fc.integer({ min: 0, max: 14 }),
+        fc.uint8Array({ minLength: 144, maxLength: 144 }),
+        (width, height, radius, values) => {
+          const data = values.slice(0, width * height);
+          const largest = Uint8Array.from(data, (_, pixel) => {
+            let found = 0;
+            data.forEach((value, at) => {
+              const dx = Math.abs((at % width) - (pixel % width));
+              const dy = Math.abs(
+                Math.floor(at / width) - Math.floor(pixel / width),
+              );
+              if (dx <= radius && dy <= radius) found = Math.max(found, value);
+            });
+            return found;
+          });
+          expect(dilateMask({ width, height, data }, radius).data).toEqual(
+            largest,
+          );
+        },
+      ),
+    );
+  });
 });

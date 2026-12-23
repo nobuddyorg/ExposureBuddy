@@ -18,13 +18,15 @@ export function hiddenFlagsOfRow(
   );
   return (x, flags) => {
     const across = (x + 0.5) / size.width;
-    hidden.forEach((mask, frame) => {
+    let shown = false;
+    for (let frame = 0; frame < hidden.length; frame += 1) {
+      const mask = hidden[frame];
       const column = Math.floor(across * mask.width);
-      flags[frame] =
-        mask.data[rowStarts[frame] + column] >= HIDDEN_FROM ? 1 : 0;
-    });
-    // One flag per frame: stackRows sizes `flags` to the frame count and the masks to match it.
-    return flags.includes(0);
+      const hides = mask.data[rowStarts[frame] + column] >= HIDDEN_FROM;
+      flags[frame] = hides ? 1 : 0;
+      shown ||= !hides;
+    }
+    return shown;
   };
 }
 
@@ -34,8 +36,13 @@ export function pixelColors(
   x: number,
   colors: Uint8Array,
 ): Uint8Array {
-  rows.forEach((row, frame) =>
-    colors.set(row.subarray(x * RGB, x * RGB + RGB), frame * RGB),
-  );
+  const source = x * RGB;
+  for (let frame = 0; frame < rows.length; frame += 1) {
+    const row = rows[frame];
+    const target = frame * RGB;
+    colors[target] = row[source];
+    colors[target + 1] = row[source + 1];
+    colors[target + 2] = row[source + 2];
+  }
   return colors;
 }

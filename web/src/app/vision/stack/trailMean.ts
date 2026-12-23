@@ -32,12 +32,14 @@ export function trailMean(input: TrailMeanInput): BandedRgb {
     const behind = rowOf(background, y);
     const sumRow = (rect.y + y) * sum.width + rect.x;
     for (let x = 0; x < mean.width; x += 1) {
-      const covered = Math.min(1, sum.coverage[sumRow + x] / frames);
+      // Movers that overlap in a frame cover a pixel more than once; their colours are averaged then, never added up past full.
+      const weight = Math.max(frames, sum.coverage[sumRow + x]);
+      const covered = sum.coverage[sumRow + x] / weight;
       for (let channel = 0; channel < RGB; channel += 1) {
         const offset = x * RGB + channel;
         const trailed =
           behind[offset] * (1 - covered) +
-          sum.colour[(sumRow + x) * RGB + channel] / frames;
+          sum.colour[(sumRow + x) * RGB + channel] / weight;
         out[offset] = Math.round(
           plain[offset] + amount * (trailed - plain[offset]),
         );

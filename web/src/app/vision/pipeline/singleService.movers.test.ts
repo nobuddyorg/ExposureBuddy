@@ -57,6 +57,14 @@ async function findMovers(
   });
 }
 
+/** Steps for a request that must not reach the model. */
+const unusedSteps: SingleSteps = {
+  decode: () => Promise.reject(new Error('unused')),
+  decodeAt: () => Promise.reject(new Error('unused')),
+  segmentPeople: () => Promise.reject(new Error('unused')),
+  segmentMovers: () => Promise.reject(new Error('unused')),
+};
+
 function setup(decoded: RgbaImage, found: FoundInstances[]) {
   const progress: SingleWorkerResponse[] = [];
   const seen: {
@@ -295,7 +303,8 @@ describe('createSingleService, movers', () => {
       const { service, seen } = setup(decoded, found);
       await findMovers(service, { working, trail });
       const exact = seen.filter((call) => call.longEdge === -100);
-      expect(exact.map((call) => call.file)).toEqual([FIRST, SECOND]);
+      // The reference first, for its exposure.
+      expect(exact.map((call) => call.file)).toEqual([FIRST, FIRST, SECOND]);
     });
 
     it('counts the smeared frames as a phase of their own, after the searched ones', async () => {
@@ -386,8 +395,43 @@ describe('createSingleService, movers', () => {
       await service(again(0));
       expect(seen.map((call) => [call.longEdge, call.file])).toEqual([
         [-100, FIRST],
+        [-100, FIRST],
         [-100, SECOND],
       ]);
+    });
+
+    it('exposes each smeared frame like the reference, as the stack holds it', async () => {
+      const service = createSingleService(
+        {
+          ...unusedSteps,
+          decodeAt: async (file) =>
+            solidImage(
+              100,
+              50,
+              file === FIRST ? [120, 120, 120] : [100, 104, 109],
+            ),
+        },
+        () => undefined,
+      );
+      const nobody = rectMask(100, 50, { x: 0, y: 0, width: 0, height: 0 });
+      const standing = rectMask(100, 50, {
+        x: 40,
+        y: 10,
+        width: 20,
+        height: 20,
+      });
+      const { response } = await service({
+        ...again(0.02),
+        masks: [nobody, nobody],
+        standing: [nobody, standing],
+      });
+      if (response.type !== 'movers-trailed') throw new Error('wrong response');
+      const { colour, coverage } = response.trail.sum;
+      const pixel = 20 * 100 + 50;
+      expect(coverage[pixel]).toBeCloseTo(1);
+      expect(
+        Array.from(colour.subarray(pixel * 3, pixel * 3 + 3), Math.round),
+      ).toEqual([120, 120, 120]);
     });
 
     it('answers with the trail the search would have drawn, moved out of the worker', async () => {

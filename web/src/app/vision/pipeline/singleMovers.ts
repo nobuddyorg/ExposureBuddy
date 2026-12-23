@@ -3,7 +3,8 @@ import { dilateMask } from '../effects/dilateMask';
 import type { FoundInstances } from '../effects/instanceMask';
 import type { DetectionDetail } from '../effects/detectionDetail';
 import { emptySmearSum } from '../effects/smear';
-import { toRgba } from '../image/banded';
+import { bandedFromRgba, toRgba } from '../image/banded';
+import { applyGain, estimateGain } from '../stack/exposure';
 import { warpRgba } from '../warp/warp';
 import type { GrayImage, Homography, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
@@ -50,15 +51,19 @@ type MoversItems = Extract<
   { type: 'movers-masks' }
 >['items'];
 
+/** Whether `homography` leaves everything where it is: the reference's own. */
+function isIdentity(homography: Homography): boolean {
+  const identity = identityHomography();
+  return homography.every((entry, index) => entry === identity[index]);
+}
+
 /** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
 export function alignedTo(
   image: RgbaImage,
   homography: Homography,
   size: Size,
 ): RgbaImage {
-  const identity = identityHomography();
-  if (homography.every((entry, index) => entry === identity[index]))
-    return image;
+  if (isIdentity(homography)) return image;
   return toRgba(warpRgba(image, homography, size).image);
 }
 
@@ -93,12 +98,22 @@ export function createMoversService(
     onFrame(0, chosen.length);
     const tracked = trackAreas(chosen.map((index) => found.moving[index]));
     const sum = emptySmearSum(working);
+    const reference = bandedFromRgba(
+      await steps.decodeAt(
+        items.filter((item) => isIdentity(item.homography))[0].file,
+        working,
+      ),
+    );
     for (const [done, index] of chosen.entries()) {
-      const decoded = await steps.decodeAt(items[index].file, working);
+      const { file, homography } = items[index];
+      const decoded = await steps.decodeAt(file, working);
+      // Exposed like the reference, as the stack holds the frame: a streak carries some of the ground around its mover.
+      const placed = warpRgba(decoded, homography, working);
+      applyGain(placed, estimateGain(placed, reference));
       addTrailFrame(
         sum,
         {
-          image: alignedTo(decoded, items[index].homography, working),
+          image: toRgba(placed.image),
           moving: tracked[done],
           standing: found.standing[index],
         },

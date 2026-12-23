@@ -77,84 +77,11 @@ interface Planes {
   readonly data: Float32Array;
 }
 
-/** Adds one input channel's contribution to one output plane: `weightBase` is where that channel's k × k weights start. */
-function accumulate(
-  target: Float32Array,
-  input: Planes,
-  channel: number,
-  conv: {
-    readonly layer: ConvLayer;
-    readonly weightBase: number;
-    readonly width: number;
-    readonly height: number;
-  },
-): void {
-  const { layer, weightBase, width, height } = conv;
-  const { kernel, stride, padding } = layer;
-  const source = channel * input.width * input.height;
-  for (let ky = 0; ky < kernel; ky += 1) {
-    for (let kx = 0; kx < kernel; kx += 1) {
-      const weight = layer.weights[weightBase + ky * kernel + kx];
-      if (weight === 0) continue;
-      // The columns whose source column lies inside the image: x · stride + kx − padding in [0, width).
-      const first = Math.max(0, Math.ceil((padding - kx) / stride));
-      const last = Math.min(
-        width - 1,
-        Math.floor((input.width - 1 + padding - kx) / stride),
-      );
-      const shift = kx - padding;
-      for (let y = 0; y < height; y += 1) {
-        const sy = y * stride + ky - padding;
-        if (sy < 0 || sy >= input.height) continue;
-        const row = source + sy * input.width + shift;
-        const out = y * width;
-        const values = input.data;
-        for (let x = first; x <= last; x += 1)
-          target[out + x] += weight * values[row + x * stride];
-      }
-    }
-  }
-}
-
 function activate(plane: Float32Array, layer: ConvLayer): void {
-  for (const pixel of indices(plane.length)) {
+  for (let pixel = 0; pixel < plane.length; pixel += 1) {
     if (layer.relu && plane[pixel] < 0) plane[pixel] = 0;
     if (layer.sigmoid) plane[pixel] = 1 / (1 + Math.exp(-plane[pixel]));
   }
-}
-
-/** accumulator[i] += weight × values[source + i] for the first `length` entries: the inner loop of the convolution. */
-function shiftedAdd(
-  accumulator: Float32Array,
-  values: Float32Array,
-  shift: {
-    readonly weight: number;
-    readonly source: number;
-    readonly length: number;
-  },
-): void {
-  const { weight, source, length } = shift;
-  for (let i = 0; i < length; i += 1)
-    accumulator[i] += weight * values[source + i];
-}
-
-/** Copies the first `width` columns of each row of `accumulator` (rows `wide` long) into plane `out` of `data`. */
-function copyRows(
-  accumulator: Float32Array,
-  data: Float32Array,
-  layout: {
-    readonly wide: number;
-    readonly width: number;
-    readonly height: number;
-    readonly out: number;
-  },
-): void {
-  const { wide, width, height, out } = layout;
-  for (const y of indices(height))
-    data.set(
-      accumulator.subarray(y * wide, y * wide + width),
-      (out * height + y) * width,
-    );
 }
 
 /** `input` with `padding` zeros around every plane. */
@@ -174,61 +101,97 @@ function padded(input: Planes, padding: number): Planes {
   return { channels: input.channels, width, height, data };
 }
 
-/**
- * A stride-1 convolution that keeps the size: every (kernel row, kernel column) is one shifted multiply-add over the whole padded plane in
- * one long loop, and the columns that wrapped around the padding are dropped afterwards.
- */
-function convolveSame(input: Planes, layer: ConvLayer): Planes {
-  const { kernel, padding } = layer;
-  const { width, height } = input;
-  const wide = padded(input, padding);
-  const plane = wide.width * wide.height;
-  const length = (height - 1) * wide.width + width;
-  const data = new Float32Array(layer.cout * width * height);
-  const accumulator = new Float32Array(height * wide.width);
-  for (const out of indices(layer.cout)) {
-    accumulator.fill(layer.bias[out]);
-    for (let channel = 0; channel < layer.cin; channel += 1) {
-      const weightBase = (out * layer.cin + channel) * kernel * kernel;
-      for (let ky = 0; ky < kernel; ky += 1) {
-        for (let kx = 0; kx < kernel; kx += 1) {
-          const weight = layer.weights[weightBase + ky * kernel + kx];
-          if (weight === 0) continue;
-          shiftedAdd(accumulator, wide.data, {
-            weight,
-            source: channel * plane + ky * wide.width + kx,
-            length,
-          });
-        }
-      }
-    }
-    copyRows(accumulator, data, { wide: wide.width, width, height, out });
-    activate(
-      data.subarray(out * width * height, (out + 1) * width * height),
-      layer,
-    );
-  }
-  return { channels: layer.cout, width, height, data };
+/** One output plane under way, and the padded input and the weights it is made from. */
+interface Pass {
+  readonly target: Float32Array;
+  readonly width: number;
+  readonly height: number;
+  readonly stride: number;
+  readonly input: Planes;
+  readonly weights: Float32Array;
 }
 
+/** Adds one input channel (its plane starts at `source`, its 3 × 3 weights at `at`) to the output plane, the nine taps of a pixel together. */
+function addSquareTaps(pass: Pass, source: number, at: number): void {
+  const { target, width, height, stride, input, weights } = pass;
+  const { data, width: wide } = input;
+  const w0 = weights[at];
+  const w1 = weights[at + 1];
+  const w2 = weights[at + 2];
+  const w3 = weights[at + 3];
+  const w4 = weights[at + 4];
+  const w5 = weights[at + 5];
+  const w6 = weights[at + 6];
+  const w7 = weights[at + 7];
+  const w8 = weights[at + 8];
+  for (let y = 0; y < height; y += 1) {
+    let top = source + y * stride * wide;
+    const end = (y + 1) * width;
+    for (let pixel = y * width; pixel < end; pixel += 1) {
+      const middle = top + wide;
+      const bottom = middle + wide;
+      let sum = target[pixel] + w0 * data[top];
+      sum += w1 * data[top + 1];
+      sum += w2 * data[top + 2];
+      sum += w3 * data[middle];
+      sum += w4 * data[middle + 1];
+      sum += w5 * data[middle + 2];
+      sum += w6 * data[bottom];
+      sum += w7 * data[bottom + 1];
+      target[pixel] = sum + w8 * data[bottom + 2];
+      top += stride;
+    }
+  }
+}
+
+/** A 1 × 1 convolution's output plane from `channels` input planes, four at a time. */
+function addPointTaps(pass: Pass, at: number): void {
+  const { target, input, weights } = pass;
+  const { data, channels } = input;
+  const plane = target.length;
+  let channel = 0;
+  for (; channel + 4 <= channels; channel += 4) {
+    const w0 = weights[at + channel];
+    const w1 = weights[at + channel + 1];
+    const w2 = weights[at + channel + 2];
+    const w3 = weights[at + channel + 3];
+    const s0 = channel * plane;
+    const s1 = s0 + plane;
+    const s2 = s1 + plane;
+    const s3 = s2 + plane;
+    for (let pixel = 0; pixel < plane; pixel += 1) {
+      let sum = target[pixel] + w0 * data[s0 + pixel];
+      sum += w1 * data[s1 + pixel];
+      sum += w2 * data[s2 + pixel];
+      target[pixel] = sum + w3 * data[s3 + pixel];
+    }
+  }
+  for (; channel < channels; channel += 1)
+    for (let pixel = 0; pixel < plane; pixel += 1)
+      target[pixel] += weights[at + channel] * data[channel * plane + pixel];
+}
+
+/** `input` through one layer of the network, whose kernels are 1 × 1 (stride 1, unpadded) or 3 × 3. */
 function convolve(input: Planes, layer: ConvLayer): Planes {
-  if (layer.stride === 1 && 2 * layer.padding === layer.kernel - 1)
-    return convolveSame(input, layer);
-  const { kernel, stride, padding } = layer;
+  const { kernel, stride, padding, weights } = layer;
   const width = Math.floor((input.width + 2 * padding - kernel) / stride) + 1;
   const height = Math.floor((input.height + 2 * padding - kernel) / stride) + 1;
   const plane = width * height;
   const data = new Float32Array(layer.cout * plane);
+  const wide = padding === 0 ? input : padded(input, padding);
   for (const out of indices(layer.cout)) {
     const target = data.subarray(out * plane, (out + 1) * plane);
     target.fill(layer.bias[out]);
-    for (const channel of indices(layer.cin))
-      accumulate(target, input, channel, {
-        layer,
-        weightBase: (out * layer.cin + channel) * kernel * kernel,
-        width,
-        height,
-      });
+    const pass = { target, width, height, stride, input: wide, weights };
+    const base = out * layer.cin * kernel * kernel;
+    if (kernel === 1) addPointTaps(pass, base);
+    else
+      for (const channel of indices(layer.cin))
+        addSquareTaps(
+          pass,
+          channel * wide.width * wide.height,
+          base + channel * kernel * kernel,
+        );
     activate(target, layer);
   }
   return { channels: layer.cout, width, height, data };

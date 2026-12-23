@@ -1,5 +1,4 @@
-import { indices } from '../indices';
-import type { GrayImage, RgbaImage, Size } from '../types';
+import type { GrayImage, Point, RgbaImage, Size } from '../types';
 
 const CHANNELS = 3;
 const RGBA = 4;
@@ -32,43 +31,56 @@ export function emptySmearSum(size: Size): SmearSum {
   };
 }
 
-/**
- * Adds the part of `frame` under `weight` (0 is none, 255 is all of it; the frame's size) to `sum`, spread evenly along `path`:
- * the mover as a streak, as a long exposure would have drawn it, with the weight as the streak's opacity.
- */
-export function addSmear(
-  sum: SmearSum,
-  frame: RgbaImage,
-  weight: GrayImage,
-  path: Path,
-): void {
+/** A mover to smear: the part of `frame` under `weight` (0 is none, 255 is all of it), whose first pixel lies at `origin`. */
+export interface Mover {
+  readonly frame: RgbaImage;
+  readonly weight: GrayImage;
+  readonly origin: Point;
+}
+
+/** Adds `mover` to `sum`, spread evenly along `path`: a streak, as a long exposure would have drawn it, the weight as its opacity. */
+export function addSmear(sum: SmearSum, mover: Mover, path: Path): void {
   const stamps = Math.min(
     MAX_STAMPS,
     Math.max(1, Math.ceil(Math.hypot(path.dx, path.dy)) + 1),
   );
-  const each = 1 / stamps;
-  const origin = path.centred ? -0.5 : 0;
-  const offsets = indices(stamps).map((stamp) => {
-    const along = stamps === 1 ? 0 : stamp / (stamps - 1) + origin;
-    return {
+  const start = path.centred ? -0.5 : 0;
+  for (let stamp = 0; stamp < stamps; stamp += 1) {
+    const along = stamps === 1 ? 0 : stamp / (stamps - 1) + start;
+    const offset = {
       x: Math.round(along * path.dx),
       y: Math.round(along * path.dy),
     };
-  });
-  for (const pixel of indices(weight.data.length)) {
-    const covered = weight.data[pixel] / OPAQUE;
-    if (covered === 0) continue;
-    const x = pixel % sum.width;
-    const y = Math.floor(pixel / sum.width);
-    for (const offset of offsets) {
-      const tx = x + offset.x;
-      const ty = y + offset.y;
-      if (tx < 0 || tx >= sum.width || ty < 0 || ty >= sum.height) continue;
-      const target = ty * sum.width + tx;
-      sum.coverage[target] += covered * each;
+    addStamp(sum, mover, { offset, share: 1 / stamps });
+  }
+}
+
+/** Adds `share` of the mover, moved by `offset`; what falls outside `sum` is dropped. */
+function addStamp(
+  sum: SmearSum,
+  { frame, weight, origin }: Mover,
+  stamp: { readonly offset: Point; readonly share: number },
+): void {
+  const { offset, share } = stamp;
+  const left = origin.x + offset.x;
+  const top = origin.y + offset.y;
+  const firstColumn = Math.max(0, -left);
+  const lastColumn = Math.min(weight.width, sum.width - left);
+  const lastRow = Math.min(weight.height, sum.height - top);
+  for (let row = Math.max(0, -top); row < lastRow; row += 1) {
+    const weightRow = row * weight.width;
+    const sourceRow = (origin.y + row) * sum.width + origin.x;
+    const targetRow = (top + row) * sum.width + left;
+    for (let column = firstColumn; column < lastColumn; column += 1) {
+      const value = weight.data[weightRow + column];
+      if (value === 0) continue;
+      const covered = value / OPAQUE;
+      const source = (sourceRow + column) * RGBA;
+      const target = targetRow + column;
+      sum.coverage[target] += covered * share;
       for (let channel = 0; channel < CHANNELS; channel += 1)
         sum.colour[target * CHANNELS + channel] +=
-          frame.data[pixel * RGBA + channel] * covered * each;
+          frame.data[source + channel] * covered * share;
     }
   }
 }

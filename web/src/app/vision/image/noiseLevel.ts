@@ -8,20 +8,23 @@ const IMMERKAER_SCALE = Math.sqrt(Math.PI / 2) / 6;
 export function noiseLevel(image: GrayImage): number {
   const { width, height, data } = image;
   if (width < 3 || height < 3) return 0;
+  const columns = indices(width - 2);
   let total = 0;
   for (const y of indices(height - 2)) {
-    for (const x of indices(width - 2)) {
-      const at = (dx: number, dy: number) => data[(y + dy) * width + x + dx];
+    const top = y * width;
+    const middle = top + width;
+    const bottom = middle + width;
+    for (const x of columns) {
       total += Math.abs(
-        at(0, 0) -
-          2 * at(1, 0) +
-          at(2, 0) -
-          2 * at(0, 1) +
-          4 * at(1, 1) -
-          2 * at(2, 1) +
-          at(0, 2) -
-          2 * at(1, 2) +
-          at(2, 2),
+        data[top + x] -
+          2 * data[top + x + 1] +
+          data[top + x + 2] -
+          2 * data[middle + x] +
+          4 * data[middle + x + 1] -
+          2 * data[middle + x + 2] +
+          data[bottom + x] -
+          2 * data[bottom + x + 1] +
+          data[bottom + x + 2],
       );
     }
   }

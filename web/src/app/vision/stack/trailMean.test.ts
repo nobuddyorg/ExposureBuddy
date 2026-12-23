@@ -78,10 +78,12 @@ describe('trailMean', () => {
     expect(valuesOf(trailMean(banded), 1)).toEqual([50, 50, 50, 50]);
   });
 
-  it('caps the coverage at one frame’s worth', () => {
+  it('averages movers that cover a pixel more often than there are frames, never brighter than they are', () => {
     const crowded = input(1);
     crowded.sum.coverage[2] = 5;
-    crowded.sum.colour.set([300, 300, 300], 2 * 3);
-    expect(valuesOf(trailMean(crowded), 0)[1]).toBe(150);
+    crowded.sum.colour.set([5 * 80, 5 * 90, 5 * 100], 2 * 3);
+    expect(Array.from(rowOf(trailMean(crowded), 0).subarray(3, 6))).toEqual([
+      80, 90, 100,
+    ]);
   });
 });
