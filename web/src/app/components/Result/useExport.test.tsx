@@ -260,10 +260,12 @@ describe('useExport: another picture', () => {
 
   it('is not marked saved by an export that began before it was drawn', async () => {
     const pending = deferred<void>();
-    const { result, rerender } = setup({ save: () => pending.promise });
+    const save = vi.fn(() => pending.promise);
+    const { result, rerender } = setup({ save });
+    const download = result.current.download();
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    rerender({ picture: rgbaImage(4, 3) });
     await act(async () => {
-      const download = result.current.download();
-      rerender({ picture: rgbaImage(4, 3) });
       pending.resolve();
       await download;
     });
