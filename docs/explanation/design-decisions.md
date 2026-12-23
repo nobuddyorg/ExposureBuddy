@@ -732,7 +732,9 @@ the per-channel median of the visible ones, and averages it with every visible
 frame within 30 levels of it over the three channels (L1). Taken alone, the
 chosen frame would keep its noise; averaging only what agrees keeps the median's
 noise reduction where the frames show the same surface, and never mixes two
-surfaces. The unit tests hold it to what the issue asked: every channel stays
+surfaces. Of two frames equally near, the earlier photo wins, so the frames are
+kept in the order of the burst and not in the order the align workers finished:
+the same photos give the same picture on every run. The unit tests hold it to what the issue asked: every channel stays
 within what the visible frames showed, a frame that agrees with no other comes
 out exactly, and three frames that are each bright in one channel give the first
 of them, where the per-channel median gave a grey none showed.

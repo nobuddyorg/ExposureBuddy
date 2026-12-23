@@ -235,6 +235,42 @@ describe('createStackSession, masks', () => {
     });
   });
 
+  it('gives the same picture whatever order the frames and their masks arrived in', () => {
+    // Two frames as far from their median as each other, and too far apart to be averaged: the earlier photo has to win.
+    const size = { width: 32, height: 32 };
+    const spot = 5 * size.width + 5;
+    const plain = new Uint8ClampedArray(32 * 32 * 4).fill(100);
+    const spotted = (level: number): AlignedFrame => {
+      const image = flatBanded(size, SCENE);
+      paintRect(image, { x: 5, y: 5, width: 1, height: 1 }, [
+        level,
+        level,
+        level,
+      ]);
+      return { image, spans: rectSpans(size, { x: 0, y: 0, ...size }) };
+    };
+    const onSpot: GrayImage = { ...size, data: new Uint8Array(32 * 32) };
+    onSpot.data[spot] = 255;
+    const clear: GrayImage = { ...size, data: new Uint8Array(32 * 32) };
+    const levels = [80, 120, 240];
+    const masks = [clear, clear, onSpot];
+    const arriving = (order: readonly number[]) => {
+      const session = createStackSession();
+      session.addReference({ ...size, data: plain.slice() }, size.height);
+      session.addMask('reference', onSpot);
+      for (const index of order) {
+        session.addFrame(index, spotted(levels[index]));
+        session.addMask(index, masks[index]);
+      }
+      session.crop();
+      session.stackRows({ start: 0, end: size.height });
+      return session.render(MEDIAN).data[spot * 4];
+    };
+    expect(arriving([0, 1, 2])).toBe(80);
+    expect(arriving([2, 1, 0])).toBe(80);
+    expect(arriving([1, 2, 0])).toBe(80);
+  });
+
   it('counts no unseen pixel without masks', () => {
     const session = burst();
     session.crop();

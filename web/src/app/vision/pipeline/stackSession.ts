@@ -107,16 +107,20 @@ export function createStackSession(): StackSession {
     if (!cropped) throw new Error('Nothing has been stacked yet.');
     return cropped;
   };
+  // Where frames are equally good the stack takes the earlier one, so the order must not depend on which frame arrived first.
+  const inBurstOrder = () =>
+    [...frames].sort(([first], [second]) => first - second);
   // The masks count only when every frame has one: a frame without is one that might show a mover where the others do not.
   const hiddenMasks = (): GrayImage[] | undefined => {
-    const ordered = ['reference' as const, ...frames.keys()].map((key) =>
-      masks.get(key),
-    );
+    const ordered = [
+      masks.get('reference'),
+      ...inBurstOrder().map(([index]) => masks.get(index)),
+    ];
     return ordered.every((mask) => mask !== undefined) ? ordered : undefined;
   };
   const allFrames = (): AlignedFrame[] => [
     requireReference(),
-    ...[...frames.values()].map((kept) => kept.frame),
+    ...inBurstOrder().map(([, kept]) => kept.frame),
   ];
 
   const replaceMedian = (current: Cropped, median: RgbaImage): void => {

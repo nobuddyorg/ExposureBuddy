@@ -344,7 +344,8 @@ squares are computed once, and both go out: the features and the squares (about
 2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
 inside one align worker and then forwarded, still as a transferable, to the
 stack worker (`add-frame`), which applies the exposure gain against the
-reference and keeps its first strip. `drop-frame` forgets a frame again
+reference and keeps its first strip. The frames are stacked in burst order, whatever order
+they arrived in. `drop-frame` forgets a frame again
 that turned out blurred. `crop` then fixes the crop, and
 `stack-rows` stacks one strip and answers `stacked` with how many pixels of
 the crop so far every frame's mask hides (`unseen`); the coordinator reports
