@@ -25,7 +25,7 @@ import { GHOSTS_EVERYWHERE } from '../vision/stack/ghostMask';
 
 // The real services and kernels behind in-process workers: a burst stacked in strips must render exactly as in one pass.
 
-// Four bands tall and six frames deep: strips of one band hold far less than every frame whole.
+// Four bands tall and twelve frames deep: strips of one band peak well below every frame whole.
 const SCENE = { width: 128, height: 256 };
 
 /** The scene shifted by the "dx dy" a file names, with a bright walker at the x its third number gives. */
@@ -80,8 +80,8 @@ function realWorkers(): WorkerFactory {
 }
 
 const BURST = Array.from(
-  { length: 6 },
-  (_, index) => `${(index % 5) - 2} ${(index % 3) - 1} ${8 + index * 11}`,
+  { length: 12 },
+  (_, index) => `${(index % 5) - 2} ${(index % 3) - 1} ${8 + index * 9}`,
 );
 
 async function combine(budgetBytes: number) {
