@@ -64,6 +64,8 @@ test.describe('one photo, correcting who the effect covers', () => {
     await expect(persons.first()).toHaveAccessibleName('Person 1, included');
     // A tap leaves a person out; a press held too long must not open the browser's menu over them instead.
     expect(await app.people.do.opensBrowserMenu()).toBe(false);
+    // From the top: scrolled, the sticky header lies over the controls beneath it, which axe reports as too small a target.
+    await app.result.do.scrollToTop();
     await expectNoSeriousA11yViolations(page, testInfo);
 
     // A tap on the walker leaves them out: exactly one person is, and where they walked is the photo again.
