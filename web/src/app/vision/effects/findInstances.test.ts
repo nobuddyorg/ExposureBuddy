@@ -44,6 +44,11 @@ const SMALL_PERSON = {
   ...PERSON,
   small: { share: 1 / 3, minimumProbability: 0.2 },
 };
+/** From three quarters of the region on, a person counts from 0.4 only. */
+const LARGE_PERSON = {
+  ...SMALL_PERSON,
+  large: { share: 3 / 4, minimumProbability: 0.4 },
+};
 const SHAPE = { slots: 4, maskSide: 2 };
 const NOWHERE = [-1, -1, -1, -1];
 const logitOf = (probability: number) =>
@@ -170,6 +175,17 @@ describe('isSureEnough', () => {
   it('does not keep an instance exactly at its bar', () => {
     expect(isSureEnough(SMALL_PERSON, { score: 0.2, share: 0.1 })).toBe(false);
     expect(isSureEnough(SMALL_PERSON, { score: 0.3, share: 0.5 })).toBe(false);
+    expect(isSureEnough(LARGE_PERSON, { score: 0.4, share: 0.8 })).toBe(false);
+  });
+
+  it('holds an instance from the large share on to the large bar, where there is one', () => {
+    expect(isSureEnough(LARGE_PERSON, { score: 0.35, share: 0.75 })).toBe(
+      false,
+    );
+    expect(isSureEnough(LARGE_PERSON, { score: 0.41, share: 0.75 })).toBe(true);
+    expect(isSureEnough(LARGE_PERSON, { score: 0.35, share: 0.74 })).toBe(true);
+    expect(isSureEnough(LARGE_PERSON, { score: 0.25, share: 0.3 })).toBe(true);
+    expect(isSureEnough(SMALL_PERSON, { score: 0.35, share: 1 })).toBe(true);
   });
 });
 

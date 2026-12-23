@@ -5,6 +5,9 @@ import type { FoundInstances, InstanceMask } from './instanceMask';
 /** Two instances that share at least this share of the smaller one's pixels are one instance seen twice, as overlapping passes see it. */
 export const SAME_INSTANCE_SHARE = 0.5;
 
+/** From this intersection over union on, a close-up shows the person the whole-photo pass saw, with the finer outline. */
+export const SAME_OUTLINE_IOU = 0.5;
+
 /** How many pixels of a mask are marked. */
 export function markedArea(mask: Pick<GrayImage, 'data'>): number {
   let area = 0;
@@ -100,6 +103,37 @@ export function addInstance(
     ...kept.filter((instance) => !same.includes(instance)),
     same.reduce(unite, found),
   ];
+}
+
+/** `instances` with every one seen more than once merged, added one after the other (`addInstance`). */
+export function mergeInstances(
+  instances: readonly InstanceMask[],
+): InstanceMask[] {
+  return instances.reduce<InstanceMask[]>(addInstance, []);
+}
+
+/** Whether two instances have the same outline: they share at least SAME_OUTLINE_IOU of the pixels on either. */
+function haveSameOutline(first: InstanceMask, second: InstanceMask): boolean {
+  const shared = sharedArea(first, second);
+  return (
+    shared > 0 &&
+    shared >=
+      SAME_OUTLINE_IOU * (markedArea(first) + markedArea(second) - shared)
+  );
+}
+
+/**
+ * The instances of a pass over the `whole` photo and of the `closeUps`, each person once. Shrunk to the model's input, the whole
+ * photo gives outlines pixels too wide, so what a close-up shows with the same outline is taken from the close-up alone.
+ */
+export function preferCloseUps(
+  whole: readonly InstanceMask[],
+  closeUps: readonly InstanceMask[],
+): InstanceMask[] {
+  const seenFromAfar = whole.filter(
+    (coarse) => !closeUps.some((fine) => haveSameOutline(coarse, fine)),
+  );
+  return mergeInstances([...seenFromAfar, ...closeUps]);
 }
 
 /**

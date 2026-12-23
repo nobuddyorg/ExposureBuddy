@@ -32,6 +32,11 @@ export interface InstanceChoice {
     readonly share: number;
     readonly minimumProbability: number;
   };
+  /** Where given, a query whose mask covers at least `share` of the region is kept from the higher `minimumProbability` here. */
+  readonly large?: {
+    readonly share: number;
+    readonly minimumProbability: number;
+  };
 }
 
 const probability = (logit: number) => 1 / (1 + Math.exp(-logit));
@@ -52,7 +57,7 @@ function queryScores(
   );
 }
 
-/** The queries the model is surer than the lower of `choice`'s two bars show one of `classes`, in query order. */
+/** The queries the model is surer than the lowest of `choice`'s bars show one of `classes`, in query order. */
 export function foundQueries(
   outputs: SegmentationOutputs,
   choice: InstanceChoice,
@@ -76,10 +81,10 @@ export function isSureEnough(
 
 /** The probability `choice` asks of a mask that covers `share` of its region. */
 function barFor(choice: InstanceChoice, share: number): number {
-  const { small } = choice;
-  return share < small.share
-    ? small.minimumProbability
-    : choice.minimumProbability;
+  const { small, large } = choice;
+  if (share < small.share) return small.minimumProbability;
+  if (large && share >= large.share) return large.minimumProbability;
+  return choice.minimumProbability;
 }
 
 /** `mask` cut to `bounds`, placed at `offset` plus the bounds in the photo. */

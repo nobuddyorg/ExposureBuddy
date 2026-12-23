@@ -484,9 +484,9 @@ never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebG
 it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
 for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person, or 25 % when its mask covers
-less than 512 of the 384² input pixels, is marked where its
+less than 512 of the 384² input pixels, or 40 % when it covers 4096 or more of them in a tile, is marked where its
 mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds
-(`effects/findInstances.ts`); an
+(`effects/findInstances.ts`); the whole photo's outline of a person goes where a tile shows the same one finer, an
 instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
 person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
 reject the photo when no instance is left; decode the photo again at the output

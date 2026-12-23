@@ -4,7 +4,11 @@ import {
   type InstanceChoice,
   type SegmentationOutputs,
 } from '../../vision/effects/findInstances';
-import { addInstance, readingOrder } from '../../vision/effects/instances';
+import {
+  mergeInstances,
+  preferCloseUps,
+  readingOrder,
+} from '../../vision/effects/instances';
 import type {
   FoundInstances,
   InstanceMask,
@@ -32,44 +36,71 @@ export type OpenModel = (
   onProgress: (loaded: number, total: number) => void,
 ) => Promise<SegmentationModel>;
 
+/** What a search keeps of the pass over the whole photo and of the passes over its tiles, and how the two become one list. */
+interface Search {
+  readonly whole: InstanceChoice;
+  readonly closeUps: InstanceChoice;
+  readonly merge: (
+    whole: readonly InstanceMask[],
+    closeUps: readonly InstanceMask[],
+  ) => InstanceMask[];
+}
+
 /** RF-DETR-Seg keeps COCO's category ids as its class slots: 1 is a person. */
-const PEOPLE: InstanceChoice = {
+const PERSON: InstanceChoice = {
   classes: [1],
   minimumProbability: 0.3,
   // The model is less sure of what it sees small: under 512 of its 384² input pixels, a person counts from 0.25.
   small: { share: 512 / 384 ** 2, minimumProbability: 0.25 },
 };
+const PEOPLE: Search = {
+  whole: PERSON,
+  // A tile shows a statue of this size with a score between the two bars.
+  closeUps: {
+    ...PERSON,
+    large: { share: 4096 / 384 ** 2, minimumProbability: 0.4 },
+  },
+  merge: preferCloseUps,
+};
 /** What can leave the scene between two shots: people, vehicles (bicycle to boat, no truck) and animals; a parked car stays. */
-const MOVERS: InstanceChoice = {
+const MOVER: InstanceChoice = {
   classes: [1, 2, 3, 4, 5, 6, 7, 9, 16, 17, 18, 19, 20, 21],
   // Lower than for people, at any size: the burst's motion confirms or drops the unsure ones (movingInstances.ts).
   minimumProbability: SEARCH_FLOOR,
   small: { share: 0, minimumProbability: SEARCH_FLOOR },
 };
+const MOVERS: Search = {
+  whole: MOVER,
+  closeUps: MOVER,
+  merge: (whole, closeUps) => mergeInstances([...whole, ...closeUps]),
+};
 
 type OnProgress = Parameters<SingleSteps['segmentPeople']>[1]['onProgress'];
 
-/** What `choice` finds in `image`: the model reads every region `detail` asks for, and an instance seen in two merges into one. */
+/** What `search` finds in `image`: the model reads every region `detail` asks for, and an instance seen in two counts once. */
 async function segmentRegions(
   model: SegmentationModel,
   image: RgbaImage,
   settings: {
-    readonly choice: InstanceChoice;
+    readonly search: Search;
     readonly detail: DetectionDetail;
     readonly onSection: (done: number, total: number) => void;
   },
 ): Promise<FoundInstances> {
-  const { choice, detail, onSection } = settings;
+  const { search, detail, onSection } = settings;
   const regions = detectionRegions(image, { detail, tile: model.resolution });
-  let instances: InstanceMask[] = [];
+  const passes: InstanceMask[][] = [];
   for (const [index, region] of regions.entries()) {
     onSection(index, regions.length);
     const outputs = await model.run(
       toInputTensor(image, region, model.resolution),
     );
-    for (const found of findInstances(outputs, { ...choice, region }))
-      instances = addInstance(instances, found);
+    // The first region is the whole photo.
+    const choice = index === 0 ? search.whole : search.closeUps;
+    passes.push(findInstances(outputs, { ...choice, region }));
   }
+  const [whole, ...closeUps] = passes;
+  const instances = search.merge(whole, closeUps.flat());
   onSection(regions.length, regions.length);
   return {
     width: image.width,
@@ -104,7 +135,7 @@ export function createInstanceSegmenter(
     segmentPeople: (image, { assetBase, detail, onProgress }) =>
       withModel(assetBase, onProgress, (model) =>
         segmentRegions(model, image, {
-          choice: PEOPLE,
+          search: PEOPLE,
           detail,
           onSection: (done, total) => onProgress('detect', done, total),
         }),
@@ -118,7 +149,7 @@ export function createInstanceSegmenter(
           for (const image of images) {
             found.push(
               await segmentRegions(model, image, {
-                choice: MOVERS,
+                search: MOVERS,
                 detail,
                 onSection: () => {},
               }),

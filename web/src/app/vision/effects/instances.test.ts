@@ -1,11 +1,15 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import type { Rect } from '../types';
 import {
   addInstance,
   includedMask,
+  mergeInstances,
+  preferCloseUps,
   readingOrder,
   SAME_INSTANCE_SHARE,
+  SAME_OUTLINE_IOU,
   unionMask,
 } from './instances';
 import type { FoundInstances, InstanceMask } from './instanceMask';
@@ -149,6 +153,79 @@ describe('addInstance', () => {
       { x: 10, y: 0, width: 2, height: 2 },
       { x: 0, y: 0, width: 6, height: 2 },
     ]);
+  });
+});
+
+describe('mergeInstances', () => {
+  it('is each instance once: those seen more than once merged, the others as they are', () => {
+    const left = block({ x: 0, y: 0, width: 4, height: 2 });
+    const right = block({ x: 9, y: 0, width: 2, height: 2 });
+    const again = block({ x: 1, y: 0, width: 4, height: 2 });
+    expect(
+      mergeInstances([left, right, again]).map((instance) => instance.bounds),
+    ).toEqual([
+      { x: 9, y: 0, width: 2, height: 2 },
+      { x: 0, y: 0, width: 5, height: 2 },
+    ]);
+    expect(mergeInstances([])).toEqual([]);
+  });
+});
+
+describe('preferCloseUps', () => {
+  const row = (x: number, width: number) =>
+    block({ x, y: 0, width, height: 1 });
+
+  it(`drops the whole photo's outline of a person from an intersection over union of ${SAME_OUTLINE_IOU} with a close-up on`, () => {
+    // 10 pixels against 5 of them: exactly half of the union. Against 5 and one beside: 5 of 11.
+    const coarse = row(0, 10);
+    expect(preferCloseUps([coarse], [row(0, 5)])).toEqual([row(0, 5)]);
+    expect(preferCloseUps([coarse], [row(5, 6)])).toEqual([row(0, 11)]);
+  });
+
+  it('keeps a person only the whole photo showed, before the close-ups', () => {
+    const alone = row(20, 4);
+    const [near, finer] = [row(0, 10), row(1, 8)];
+    expect(preferCloseUps([near, alone], [finer])).toEqual([alone, finer]);
+  });
+
+  it('keeps an outline over two people, which joins them as before', () => {
+    const both = row(0, 10);
+    expect(preferCloseUps([both], [row(0, 4), row(6, 4)])).toEqual([both]);
+  });
+
+  it('merges the whole photo alone as before', () => {
+    const passes = [row(0, 4), row(1, 4), row(9, 2)];
+    expect(preferCloseUps(passes, [])).toEqual(mergeInstances(passes));
+  });
+
+  it('keeps an empty instance: it shares no outline with anyone', () => {
+    const empty = { ...row(0, 3), data: new Uint8Array(3) };
+    expect(preferCloseUps([empty], [empty])).toEqual([empty, empty]);
+  });
+
+  it('marks every pixel of the close-ups, and none that neither pass marked', () => {
+    const instance = fc
+      .record({ x: fc.nat(8), y: fc.nat(8) })
+      .chain(({ x, y }) =>
+        fc.array(fc.boolean(), { minLength: 16, maxLength: 16 }).map((on) => ({
+          bounds: { x, y, width: 4, height: 4 },
+          data: Uint8Array.from(on, (inside) => (inside ? 255 : 0)),
+          score: 0.9,
+        })),
+      );
+    const passes = fc.array(instance, { maxLength: 4 });
+    const unionOf = (instances: readonly InstanceMask[]) =>
+      unionMask({ width: 12, height: 12, instances }).data;
+    fc.assert(
+      fc.property(passes, passes, (whole, closeUps) => {
+        const marked = unionOf(preferCloseUps(whole, closeUps));
+        const seen = unionOf([...whole, ...closeUps]);
+        unionOf(closeUps).forEach((value, at) => {
+          expect(marked[at]).toBeGreaterThanOrEqual(value);
+          expect(marked[at]).toBeLessThanOrEqual(seen[at]);
+        });
+      }),
+    );
   });
 });
 

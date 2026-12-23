@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SegmentationOutputs } from '../../vision/effects/findInstances';
 import { unionMask } from '../../vision/effects/instances';
 import { DETECTION_UNSUPPORTED_MESSAGE } from '../../vision/pipeline/singleProtocol';
-import type { RgbaImage } from '../../vision/types';
+import type { Rect, RgbaImage } from '../../vision/types';
 import {
   createInstanceSegmenter,
   type OpenModel,
@@ -22,12 +22,18 @@ function oneInstance(slot: number, probability = 0.9): SegmentationOutputs {
 }
 
 const NOBODY = oneInstance(1, 0.01);
+const RIGHT_HALF = { ...oneInstance(1), masks: Float32Array.of(-1, 1, -1, 1) };
+/** On a region four pixels wide, all but its first column. */
+const NARROWER = { ...oneInstance(1), masks: Float32Array.of(-1, 5, -1, 5) };
 
 /** A model that answers pass number `n` with `answers(n)`, and records what it was given. */
-function fakeModel(answers: (pass: number) => SegmentationOutputs) {
+function fakeModel(
+  answers: (pass: number) => SegmentationOutputs,
+  resolution = RESOLUTION,
+) {
   const inputs: Float32Array[] = [];
   const model: SegmentationModel & { released: number } = {
-    resolution: RESOLUTION,
+    resolution,
     released: 0,
     run: async (input) => {
       inputs.push(input);
@@ -109,12 +115,8 @@ describe('segmentPeople', () => {
   it('keeps one instance per person: one seen whole and again in an overlapping tile merges, others stay apart, in reading order', async () => {
     // 8 × 4 at a resolution of 4: the whole photo, then tiles at x = 0, 2 and 4. The whole photo sees one person on the
     // right; the last tile sees the same one, and the first tile someone else on the left.
-    const rightHalf = {
-      ...oneInstance(1),
-      masks: Float32Array.of(-1, 1, -1, 1),
-    };
     const { open } = fakeModel(
-      (pass) => [rightHalf, oneInstance(1), NOBODY, oneInstance(1)][pass],
+      (pass) => [RIGHT_HALF, oneInstance(1), NOBODY, oneInstance(1)][pass],
     );
     const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
     const found = await segmentPeople(image(8, 4), {
@@ -186,6 +188,48 @@ describe('segmentPeople', () => {
       });
       expect(people.instances).toHaveLength(found ? 1 : 0);
     }
+  });
+
+  it("takes a person who covers 4096 or more of the model's 384² input pixels of a tile from 40 % only, and of the whole photo from 30 %", async () => {
+    // On a tile of 12 × 12 pixels, 4 of them are the same share as 4096 of 384².
+    const onCells = (cells: number, probability: number) => ({
+      ...oneInstance(1, probability),
+      masks: new Float32Array(144).fill(-1).fill(1, 0, cells),
+      maskSide: 12,
+    });
+    const wholePhoto = 0;
+    const firstTile = 1;
+    const cases: [number, SegmentationOutputs, boolean][] = [
+      [firstTile, onCells(4, 0.39), false],
+      [firstTile, onCells(4, 0.41), true],
+      [firstTile, onCells(3, 0.39), true],
+      [wholePhoto, onCells(144, 0.31), true],
+    ];
+    for (const [pass, answer, found] of cases) {
+      const { open } = fakeModel((at) => (at === pass ? answer : NOBODY), 12);
+      const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
+      const people = await segmentPeople(image(24, 12), {
+        assetBase: ASSETS,
+        detail: 'thorough',
+        onProgress: () => {},
+      });
+      expect(people.instances).toHaveLength(found ? 1 : 0);
+    }
+  });
+
+  it("takes a person's outline from the tile alone where the whole photo showed about the same", async () => {
+    const { open } = fakeModel(
+      (pass) => [RIGHT_HALF, NOBODY, NOBODY, NARROWER][pass],
+    );
+    const { segmentPeople } = createInstanceSegmenter(open, SUPPORTED);
+    const found = await segmentPeople(image(8, 4), {
+      assetBase: ASSETS,
+      detail: 'thorough',
+      onProgress: () => {},
+    });
+    expect(found.instances.map((instance) => instance.bounds)).toEqual([
+      { x: 5, y: 0, width: 3, height: 4 },
+    ]);
   });
 
   it('says the browser cannot run it, before anything is downloaded, without WebAssembly SIMD', async () => {
@@ -272,6 +316,31 @@ describe('segmentMovers', () => {
     expect(inputs).toHaveLength(4);
     expect(found.instances).toHaveLength(1);
     expect(found.instances[0].score).toBeCloseTo(0.11, 6);
+  });
+
+  it('keeps what only a tile shows from the same 10 %, and unites its outline with that of the whole photo', async () => {
+    const passes: [SegmentationOutputs[], Rect][] = [
+      [
+        [NOBODY, NOBODY, NOBODY, oneInstance(18, 0.11)],
+        { x: 4, y: 0, width: 4, height: 4 },
+      ],
+      [
+        [RIGHT_HALF, NOBODY, NOBODY, NARROWER],
+        { x: 4, y: 0, width: 4, height: 4 },
+      ],
+    ];
+    for (const [answers, bounds] of passes) {
+      const { open } = fakeModel((pass) => answers[pass]);
+      const { segmentMovers } = createInstanceSegmenter(open, SUPPORTED);
+      const [found] = await segmentMovers([image(8, 4)], {
+        assetBase: ASSETS,
+        detail: 'thorough',
+        onFrame: () => {},
+      });
+      expect(found.instances.map((instance) => instance.bounds)).toEqual([
+        bounds,
+      ]);
+    }
   });
 
   it('leaves out what is 10 % certain or less', async () => {
