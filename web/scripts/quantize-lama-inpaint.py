@@ -2,7 +2,10 @@
 # as Carve's ONNX port, lama_fp32.onnx (fixed 512² input, opset 17), with every Conv and ConvTranspose
 # weight stored as int8 with one scale per output channel and dequantized in the graph, so it still computes in float.
 # The first and last convolutions (4 channels in, 3 out) stay float: quantizing them tints the fill.
-# Run once, with Python that has `onnx`, on the downloaded port (its SHA-256 is checked before anything is written):
+# The batch size is then fixed to 1 and onnxsim folds the shape arithmetic that hung on it, about 7,000 nodes ONNX Runtime
+# otherwise works through each time it opens the model; the 64 KB limit keeps the int8 weights from folding back to float.
+# Run once, with Python that has onnx 1.24.0, onnxsim 0.9.0 and numpy 2.5.5, on the downloaded port (its SHA-256 is checked
+# before anything is written). The same environment writes the same bytes; another may differ in folded sine tables:
 #   python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx> [output folder, default public/ml]
 # It prints the input and output shapes, the size and the SHA-256 that docs/explanation/design-decisions.md records.
 import hashlib
@@ -12,12 +15,14 @@ from pathlib import Path
 
 import numpy as np
 import onnx
+import onnxsim
 from onnx import helper, numpy_helper
 
 SOURCE_SHA256 = "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"
 MODEL_FILE = "lama-inpaint.q8.onnx"
 SMALLEST_QUANTIZED = 4096
 FLOAT_CHANNELS = 4
+LARGEST_FOLDED = "64KB"
 
 
 def shape_of(value):
@@ -77,6 +82,18 @@ def quantize(model):
     return len(dequantizers)
 
 
+def with_fixed_batch(model):
+    """The model for one image at a time, its shape arithmetic folded into constants."""
+    for value in [*model.graph.input, *model.graph.output]:
+        batch = value.type.tensor_type.shape.dim[0]
+        batch.ClearField("dim_param")
+        batch.dim_value = 1
+    folded, same = onnxsim.simplify(model, tensor_size_threshold=LARGEST_FOLDED)
+    if not same:
+        sys.exit("The folded model does not answer as the quantized one does.")
+    return folded
+
+
 def main():
     source = Path(sys.argv[1])
     folder = Path(sys.argv[2] if len(sys.argv) > 2 else "public/ml")
@@ -85,6 +102,7 @@ def main():
         sys.exit(f"{source} has SHA-256 {digest}, not the measured port's {SOURCE_SHA256}.")
     model = onnx.load(str(source))
     count = quantize(model)
+    model = with_fixed_batch(model)
     onnx.checker.check_model(model)
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / MODEL_FILE
