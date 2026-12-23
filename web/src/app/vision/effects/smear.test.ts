@@ -187,6 +187,18 @@ describe('addSmear', () => {
     expect(Array.from(sum.colour)).toEqual(expected);
   });
 
+  it('takes all three channels of a partly covered pixel from that pixel, at its share', () => {
+    const frame = frameOf(200, 200, 200);
+    frame.data.set([40, 80, 120], (3 * SIZE.width + 5) * 4);
+    const sum = emptySmearSum(SIZE);
+    addSmear(sum, at(frame, dotAt(5, 3, 51)), { dx: 0, dy: 0, centred: false });
+    const first = (3 * SIZE.width + 5) * 3;
+    const colour = Array.from(sum.colour.subarray(first, first + 3));
+    [8, 16, 24].forEach((value, channel) =>
+      expect(colour[channel]).toBeCloseTo(value, 4),
+    );
+  });
+
   it('caps the copies of a very long path', () => {
     const sum = emptySmearSum({ width: 5000, height: 1 });
     const data = new Uint8Array(5000);
