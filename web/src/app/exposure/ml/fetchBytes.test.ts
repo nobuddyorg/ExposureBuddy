@@ -144,10 +144,13 @@ describe('firstAvailable', () => {
   });
 
   it('fails as the first one did when none works', async () => {
-    const attempt = (name: string) =>
-      Promise.reject(new Error(`${name} answered 404.`));
-    await expect(firstAvailable(['plain', 'webgpu'], attempt)).rejects.toThrow(
-      'plain answered 404.',
+    const first = new Error('plain answered 404.');
+    const attempt = vi
+      .fn()
+      .mockRejectedValueOnce(first)
+      .mockRejectedValueOnce(new Error('webgpu answered 404.'));
+    await expect(firstAvailable(['plain', 'webgpu'], attempt)).rejects.toBe(
+      first,
     );
   });
 });

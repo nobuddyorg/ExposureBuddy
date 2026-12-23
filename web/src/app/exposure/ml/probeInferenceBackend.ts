@@ -9,10 +9,9 @@ export interface GpuNavigator {
 export async function probeInferenceBackend(
   device: GpuNavigator,
 ): Promise<InferenceBackend> {
-  try {
-    const adapter = await device.gpu?.requestAdapter();
-    return adapter ? 'webgpu' : 'wasm';
-  } catch {
-    return 'wasm';
-  }
+  if (!device.gpu) return 'wasm';
+  return device.gpu.requestAdapter().then(
+    (adapter) => (adapter ? 'webgpu' : 'wasm'),
+    () => 'wasm',
+  );
 }

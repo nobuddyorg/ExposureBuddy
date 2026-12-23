@@ -116,6 +116,18 @@ describe('openWithFallback', () => {
     expect(job).toHaveBeenCalledTimes(2);
   });
 
+  it('throws a later failure on Wasm at once, the GPU long given up', async () => {
+    const opener = fakeOpener();
+    const model = await openWithFallback('webgpu', opener);
+    await model.run(passOnWasm);
+    const broken = new Error('broken');
+    const job = vi.fn(() => Promise.reject(broken));
+
+    await expect(model.run(job)).rejects.toBe(broken);
+    expect(job).toHaveBeenCalledTimes(1);
+    expect(opener.open).toHaveBeenCalledTimes(2);
+  });
+
   it('has nothing to fall back to from Wasm: neither opening nor a pass is repeated', async () => {
     const opener = fakeOpener();
     const broken = new Error('broken');
