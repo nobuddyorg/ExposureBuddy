@@ -154,6 +154,73 @@ describe('readShotDate', () => {
     expect(readShotDate(jpeg(JFIF))).toEqual({ kind: 'undated' });
   });
 
+  /** What the reader makes of `text` as the DateTime of IFD0. */
+  const readText = (text: string) =>
+    readShotDate(
+      jpeg(
+        exifSegment(
+          tiff(true, { ifd0: [{ tag: 0x0132, type: 2, value: 80 }], text }),
+        ),
+      ),
+    );
+
+  it.each([
+    '0001:01:01 00:00:00',
+    '2026:09:09 09:09:09',
+    '2026:10:10 10:10:10',
+    '2026:12:19 19:19:19',
+    '2026:01:20 20:20:20',
+    '2026:01:29 23:59:59',
+    '2026:01:30 12:30:00',
+    '2026:01:31 12:00:30',
+  ])('takes %s for a date', (text) => {
+    expect(readText(text)).toEqual(dated(text));
+  });
+
+  it.each([
+    '0000:00:00 00:00:00',
+    '0000:01:01 00:00:00',
+    '2026:00:10 12:00:00',
+    '2026:13:10 12:00:00',
+    '2026:20:10 12:00:00',
+    '2026:10:00 12:00:00',
+    '2026:10:32 12:00:00',
+    '2026:10:40 12:00:00',
+    '2026:10:10 24:00:00',
+    '2026:10:10 30:00:00',
+    '2026:10:10 12:60:00',
+    '2026:10:10 12:00:60',
+  ])('does not take %s for a date', (text) => {
+    expect(readText(text)).toEqual({ kind: 'undated' });
+  });
+
+  it('falls back to DateTime when the camera wrote zeros as the original date', () => {
+    const block = tiff(true, {
+      ifd0: [
+        { tag: 0x0132, type: 2, value: 100 },
+        { tag: 0x8769, type: 4, value: 40, count: 1 },
+      ],
+      exif: [{ tag: 0x9003, type: 2, value: 80 }],
+      text: `0000:00:00 00:00:00\0${WHEN}`,
+    });
+    expect(readShotDate(jpeg(exifSegment(block)))).toEqual(dated(WHEN));
+  });
+
+  it('follows only the first Exif IFD pointer', () => {
+    // The first pointer leads to an IFD with no entry (the zeros at 70), the second to a date.
+    const block = tiff(true, {
+      ifd0: [
+        { tag: 0x8769, type: 4, value: 70, count: 1 },
+        { tag: 0x8769, type: 4, value: 40, count: 1 },
+      ],
+      exif: [{ tag: 0x9003, type: 2, value: 80 }],
+      text: WHEN,
+    });
+    expect(readShotDate(jpeg(exifSegment(block)))).toEqual({
+      kind: 'undated',
+    });
+  });
+
   it('stops at the image data: EXIF after the start of scan is not looked at', () => {
     const block = tiff(true, {
       ifd0: [{ tag: 0x0132, type: 2, value: 80 }],
