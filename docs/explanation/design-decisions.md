@@ -1029,7 +1029,20 @@ single photo. With Catmull-Rom the warped frame keeps 71 % and the stack 66 %
 lower than bilinear where the noise is high, since there blur is a denoiser. So
 the kernel follows the frame's own noise estimate (`image/noiseLevel.ts`): up to
 3 levels the sharp kernel (Catmull-Rom), above it Mitchell–Netravali (B = C = ⅓,
-about as soft as bilinear without its steps). The choice is made once per frame
+about as soft as bilinear without its steps).
+
+The estimate is the median response of Immerkær's mask, not the mean he uses.
+The mean takes texture for noise: on 13 photos of the facade (540 × 960) it read
+2.8 to 3.4 levels, on both sides of the threshold, and 8 of the 12 frames got
+the soft kernel; the median reads 1.0 on all of them. With every frame sampled
+sharp, the median stack of 12 photos at 900 × 1600 keeps 69 to 82 % of the
+reference's Laplacian variance in five patches, where it kept 53 to 65 %. The
+synthetic benchmark does not change. Pixels clipped to 0 or 255 are left out,
+because they have lost their noise: with 80 % of a photo crushed to black and
+noise of 12 levels added, a plain median reads 0, and this one 8.4. Texture that
+fills more than half of a picture still counts as noise.
+
+The choice is made once per frame
 when it is aligned and travels with the transform, so a strip warped again later
 is sampled the same way. Cost, 3 MP in Node: about 0.7 s for either kernel. The
 golden digests of the stack, gain and composite stages keep their recorded
@@ -1047,8 +1060,8 @@ samples the median absolute deviation across the frames at one pixel in 32
 (green channel only); the typical value is the noise of one frame, and
 `stackedNoise` turns it into the noise the stacked result keeps (divided by the
 root of the frame count, times 1.25 for the median). It does not come from the
-picture itself, because a Laplacian estimate takes texture for noise: on a
-textured facade it reports more noise than a night burst has. From 1.5 levels on,
+picture itself, because a Laplacian estimate can take texture for noise:
+averaged over a textured facade it reported more noise than a night burst has. From 1.5 levels on,
 the first render smooths the median background and the mean once with a guided
 filter (flat areas become their local mean, edges and texture above
 1.5 × the noise stay); below that the picture is left exactly as stacked, so a
