@@ -20,7 +20,7 @@ describe('boxBlurGray', () => {
     const image = impulse(5, 5, 2, 2);
     const copy = boxBlurGray(image, 0);
     expect(copy.data).toEqual(image.data);
-    expect(copy.data).not.toBe(image.data);
+    expect(copy.data.buffer).not.toBe(image.data.buffer);
   });
 
   it('keeps a constant image constant, edges included', () => {

@@ -41,6 +41,7 @@ describe('sharpness', () => {
     ).toBe(0);
     expect(sharpness(gray(2, 9, (x) => x * 200))).toBe(0);
     expect(sharpness(gray(9, 2, (x) => x * 20))).toBe(0);
+    expect(sharpness(gray(1, 1, () => 200))).toBe(0);
   });
 
   it('is 0 for a smooth curve, whose Laplacian is the same everywhere', () => {

@@ -8,7 +8,6 @@ import type { GrayImage } from '../types';
  */
 export function sharpness(image: GrayImage): number {
   const { width, height, data } = image;
-  if (width < 3 || height < 3) return 0;
   // Sums of integers, so exact; scaled by the count, which cancels in the ratio, a variance is count × Σx² − (Σx)².
   let sum = 0;
   let squares = 0;
@@ -34,6 +33,7 @@ export function sharpness(image: GrayImage): number {
   }
   const count = (width - 2) * (height - 2);
   const pixelSpread = count * squares - sum * sum;
+  // No contrast, or no interior: a side below 3 leaves nothing to sum.
   if (pixelSpread === 0) return 0;
   return (count * edgeSquares - edgeSum * edgeSum) / pixelSpread;
 }

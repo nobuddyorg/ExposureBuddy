@@ -83,7 +83,7 @@ describe('nodeCoordinate and nodeCentre', () => {
   });
 });
 
-describe('meshRow', () => {
+describe('meshRows', () => {
   it('interpolates bilinearly between the nodes', () => {
     const near = rowOfShifts(GRID, SIZE, 7);
     // Down a quarter: the columns' nodes are 2 and 6 in x; across a quarter of that.
@@ -109,6 +109,19 @@ describe('meshRow', () => {
     expect(dx).toHaveLength(30);
     expect(dx[19]).toBeCloseTo(5.8, 5);
     expect(dy[19]).toBeCloseTo(8.7, 5);
+  });
+
+  it('mixes only the two nodes around a pixel, in every interval of a mesh that does not grow evenly', () => {
+    const mesh: DisplacementMesh = {
+      columns: 4,
+      rows: 1,
+      dx: Float32Array.of(0, 8, -4, 6),
+      dy: Float32Array.of(5, -3, 1, 9),
+    };
+    // Tiles of 10 px: pixels 7, 17 and 27 lie a quarter of the way into the first, second and third interval.
+    const { dx, dy } = rowOfShifts(mesh, { width: 40, height: 10 }, 4);
+    expect([dx[7], dx[17], dx[27]]).toEqual([2, 5, -1.5]);
+    expect([dy[7], dy[17], dy[27]]).toEqual([3, -2, 3]);
   });
 
   it('holds the outer nodes beyond them', () => {

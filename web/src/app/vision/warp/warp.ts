@@ -79,7 +79,7 @@ interface Sampler {
 const held = (index: number, last: number) =>
   Math.min(Math.max(index, 0), last);
 
-/** Writes the RGB at (`sourceX`, `sourceY`) of the source into `row` from `output` on: a 4 × 4 neighbourhood, taps clamped to the image. */
+/** Writes the RGB at (`sourceX`, `sourceY`), a point inside the source, into `row` from `output` on: a 4 × 4 neighbourhood, taps clamped to the image. */
 function resample(
   row: Uint8ClampedArray,
   output: number,
@@ -96,10 +96,10 @@ function resample(
   cubicWeights(sourceY - y0, weightsY, pieces);
   const stride = width * RGBA;
   // The columns' byte offsets and weights are the same for all four rows, so they are read once.
-  const column0 = held(x0 - 1, width - 1) * RGBA;
-  const column1 = held(x0, width - 1) * RGBA;
-  const column2 = held(x0 + 1, width - 1) * RGBA;
-  const column3 = held(x0 + 2, width - 1) * RGBA;
+  const column0 = Math.max(x0 - 1, 0) * RGBA;
+  const column1 = x0 * RGBA;
+  const column2 = Math.min(x0 + 1, width - 1) * RGBA;
+  const column3 = Math.min(x0 + 2, width - 1) * RGBA;
   const weight0 = weightsX[0];
   const weight1 = weightsX[1];
   const weight2 = weightsX[2];

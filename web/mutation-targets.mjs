@@ -21,6 +21,7 @@ export const MUTATE_TARGETS = [
   'src/app/vision/warp/warp.ts',
   'src/app/vision/warp/mesh.ts',
   'src/app/vision/warp/meshSquares.ts',
+  'src/app/vision/warp/squareCorrelation.ts',
   'src/app/vision/warp/squareShift.ts',
   'src/app/vision/warp/residualMesh.ts',
   'src/app/vision/stack/exposure.ts',
