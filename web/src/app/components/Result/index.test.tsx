@@ -162,6 +162,22 @@ describe('Result: mounting', () => {
         'Something went wrong: lost',
       ),
     );
+    // Nothing is in flight any more, so the status must not claim the picture is being drawn.
+    expect(screen.getByTestId('export-status')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('download')).toBeDisabled();
+  });
+
+  it('drops the message of a failed render once the next change is drawn', async () => {
+    const render = vi
+      .fn(async () => rgbaImage(4, 3))
+      .mockRejectedValueOnce(new Error('lost'));
+    renderResult(fakeResult({ render }));
+    const slider = screen.getByTestId('ghost-slider');
+    fireEvent.change(slider, { target: { value: '40' } });
+    await screen.findByRole('alert');
+    fireEvent.change(slider, { target: { value: '50' } });
+    await waitFor(() => expect(screen.getByTestId('download')).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

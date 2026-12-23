@@ -53,6 +53,8 @@ export default function Result({
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || composite.image;
   const showingReference = shown !== composite.image;
+  // Nothing is being drawn once it failed; the message below says why.
+  const drawing = composite.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
   const exporter = useExport(canvasRef, { shotDate });
@@ -204,9 +206,7 @@ export default function Result({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {composite.final
-            ? statusText(exporter.status)
-            : t('result.rendering')}
+          {composite.final ? statusText(exporter.status) : drawing}
         </p>
         {composite.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

@@ -215,7 +215,11 @@ is `aria-busy`, Save, Share and the full-screen button are disabled and the
 status line says the picture is being drawn (`LiveRenderController.final`;
 `renderLanes.ts` decides, pure, which answer replaces the picture shown and
 when it is final). The canvas keeps the result's full size throughout: a
-smaller preview is stretched over it, so the layout never moves.
+smaller preview is stretched over it, so the layout never moves. A render that
+fails shows its message and the status line falls silent; the message goes with
+the next change or once the full-size picture of the same change arrives after
+all. A saved or shared picture counts as such (`useExport`) only until another
+one replaces it on the screen.
 
 ### The ghost mask
 
@@ -593,7 +597,9 @@ device and what the host sees.
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy
-line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
+line (`footer-privacy`) and its link to the privacy page (`privacy-link`). That
+link, the way back and the 404 page's are document navigations, not `next/link`:
+only leaving the document raises the question `useLeaveWarning` asks.
 
 ## Static hosting
 

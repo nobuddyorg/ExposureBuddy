@@ -171,8 +171,9 @@ sharper thumbnail in the picker to use that as the reference instead.
 The screen stays on while the photos are combined, so the phone does not
 lock half way through. Keep the app in front: a phone may pause or close a
 tab in the background. Where the browser allows it, closing or reloading the
-tab asks for confirmation while a burst is combining and while a result has
-not been saved or shared yet; phone browsers often skip that question.
+tab, or following the **Privacy** link, asks for confirmation while a burst is
+combining and while the picture as it is now has not been saved or shared yet;
+phone browsers often skip that question.
 
 ## Adjust the result
 

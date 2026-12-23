@@ -51,6 +51,8 @@ export default function SingleResult({
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || render.image;
   const showingOriginal = shown !== render.image;
+  // Nothing is being drawn once it failed; the message below says why.
+  const drawing = render.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
   const exporter = useExport(canvasRef, { shotDate });
@@ -213,7 +215,7 @@ export default function SingleResult({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {render.final ? statusText(exporter.status) : t('result.rendering')}
+          {render.final ? statusText(exporter.status) : drawing}
         </p>
         {render.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

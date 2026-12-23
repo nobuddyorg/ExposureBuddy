@@ -1,17 +1,24 @@
 'use client';
 
-import Link from 'next/link';
+import { useEffect } from 'react';
 
 import AppShell from '../components/AppShell';
 import { buttonClasses } from '../components/ui/buttonClasses';
 import { useI18n } from '../i18n/useI18n';
 
+// A document navigation, as the footer's link here: the browser's Back then asks before an unsaved result is lost.
+const APP_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/`;
 const GITHUB_PRIVACY_URL =
   'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement';
 
 /** What the app keeps, what it sends (nothing) and what its host sees, in the visitor's language. */
 export default function Privacy() {
   const { t } = useI18n();
+  const title = t('privacy.title');
+  // Set here, not as Next metadata, whose tags are duplicated on hydration (layout.tsx).
+  useEffect(() => {
+    document.title = `${title} · ExposureBuddy`;
+  }, [title]);
   // Spelled out, not built from the id: the i18n parity test only sees literal t('…') keys.
   const topics = [
     {
@@ -49,7 +56,7 @@ export default function Privacy() {
       >
         <div className="space-y-2">
           <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-4xl">
-            {t('privacy.title')}
+            {title}
           </h1>
           <p className="text-muted-foreground">{t('privacy.intro')}</p>
         </div>
@@ -76,14 +83,13 @@ export default function Privacy() {
             {t('privacy.hosting_link')}
           </a>
         </p>
-        <Link
-          href="/"
-          prefetch={false}
+        <a
+          href={APP_URL}
           data-testid="privacy-back"
           className={buttonClasses({ variant: 'secondary' })}
         >
           {t('privacy.back')}
-        </Link>
+        </a>
       </article>
     </AppShell>
   );

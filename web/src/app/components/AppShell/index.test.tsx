@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../i18n/I18nProvider';
 import AppShell from './index';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -51,7 +56,23 @@ describe('AppShell', () => {
     );
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute(
       'href',
-      '/privacy',
+      '/privacy/',
+    );
+  });
+
+  it('keeps the privacy link under the base path the build serves the app from', async () => {
+    vi.stubEnv('NEXT_PUBLIC_BASE_PATH', '/ExposureBuddy');
+    vi.resetModules();
+    const { I18nProvider: Provider } = await import('../../i18n/I18nProvider');
+    const { Footer } = await import('./Footer');
+    render(
+      <Provider>
+        <Footer />
+      </Provider>,
+    );
+    expect(screen.getByTestId('privacy-link')).toHaveAttribute(
+      'href',
+      '/ExposureBuddy/privacy/',
     );
   });
 

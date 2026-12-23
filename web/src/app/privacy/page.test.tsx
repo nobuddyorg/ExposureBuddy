@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -75,6 +75,14 @@ describe('Privacy', () => {
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'Sprache, Farbschema und Ausgabegröße',
     );
+  });
+
+  it('titles the tab after the page, in the language shown', () => {
+    renderPrivacy('en');
+    expect(document.title).toBe('Privacy · ExposureBuddy');
+    cleanup();
+    renderPrivacy('de');
+    expect(document.title).toBe('Datenschutz · ExposureBuddy');
   });
 
   it('keeps the app chrome around it', () => {

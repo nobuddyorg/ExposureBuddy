@@ -4,7 +4,12 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readShotDate } from '../../exposure/exifDate';
-import { installCanvasStubs, type CanvasStubs } from './canvas.test-support';
+import {
+  deferred,
+  installCanvasStubs,
+  rgbaImage,
+  type CanvasStubs,
+} from './canvas.test-support';
 import { useExport, type ExportOptions } from './useExport';
 
 let stubs: CanvasStubs;
@@ -19,12 +24,15 @@ afterEach(() => {
 
 const NOW = () => new Date(2026, 8, 28, 14, 32);
 const EXPECTED_NAME = 'exposurebuddy-2026-09-28-1432.jpg';
+const PICTURE = rgbaImage(4, 3);
 
 function setup(options: Partial<ExportOptions> = {}) {
   const canvas = document.createElement('canvas');
   const save = vi.fn();
-  const hook = renderHook(() =>
-    useExport({ current: canvas }, { save, now: NOW, ...options }),
+  const hook = renderHook(
+    ({ picture }) =>
+      useExport({ current: canvas }, { save, now: NOW, ...options, picture }),
+    { initialProps: { picture: PICTURE } },
   );
   return { ...hook, save };
 }
@@ -79,7 +87,7 @@ describe('useExport: download', () => {
   it('reports a missing canvas instead of throwing', async () => {
     const save = vi.fn();
     const { result } = renderHook(() =>
-      useExport({ current: null }, { save, now: NOW }),
+      useExport({ current: null }, { picture: PICTURE, save, now: NOW }),
     );
     await act(() => result.current.download());
     expect(result.current.status).toMatchObject({ kind: 'failed' });
@@ -121,7 +129,7 @@ describe('useExport: share support', () => {
     function Probe() {
       const { shareSupported } = useExport(
         { current: null },
-        { sharer: { canShare, share: vi.fn() } },
+        { picture: PICTURE, sharer: { canShare, share: vi.fn() } },
       );
       return <span>{String(shareSupported)}</span>;
     }
@@ -195,5 +203,71 @@ describe('useExport: share', () => {
     expect(stubs.toBlob).not.toHaveBeenCalled();
     expect(result.current.status).toEqual({ kind: 'idle' });
     expect(result.current.exported).toBe(false);
+  });
+
+  it('reports the fallback save that failed too, and counts nothing as exported', async () => {
+    const save = vi.fn(() => Promise.reject(new Error('disk full')));
+    const share = vi.fn(() => Promise.reject(new Error('no target')));
+    const { result } = setup({ save, sharer: sharer(share) });
+    await act(() => result.current.share('x'));
+    expect(result.current.status).toEqual({
+      kind: 'failed',
+      message: 'disk full',
+    });
+    expect(result.current.exported).toBe(false);
+  });
+});
+
+describe('useExport: a double tap', () => {
+  it('saves once, and saves again once the first is done', async () => {
+    const pending = deferred<void>();
+    const save = vi.fn(() => pending.promise);
+    const { result } = setup({ save });
+    await act(async () => {
+      const first = result.current.download();
+      await result.current.download();
+      pending.resolve();
+      await first;
+    });
+    expect(save).toHaveBeenCalledOnce();
+    await act(() => result.current.download());
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares once, and a share sheet that never answers does not block saving', async () => {
+    const share = vi.fn(() => new Promise<void>(() => {}));
+    const { result, save } = setup({ sharer: sharer(share) });
+    await act(async () => {
+      void result.current.share('x');
+      await result.current.share('x');
+      await result.current.download();
+    });
+    expect(share).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
+describe('useExport: another picture', () => {
+  it('counts as unsaved and carries no notice of the one before', async () => {
+    const { result, rerender } = setup();
+    await act(() => result.current.download());
+    rerender({ picture: PICTURE });
+    expect(result.current.exported).toBe(true);
+    rerender({ picture: rgbaImage(4, 3) });
+    expect(result.current.exported).toBe(false);
+    expect(result.current.status).toEqual({ kind: 'idle' });
+  });
+
+  it('is not marked saved by an export that began before it was drawn', async () => {
+    const pending = deferred<void>();
+    const { result, rerender } = setup({ save: () => pending.promise });
+    await act(async () => {
+      const download = result.current.download();
+      rerender({ picture: rgbaImage(4, 3) });
+      pending.resolve();
+      await download;
+    });
+    expect(result.current.exported).toBe(false);
+    expect(result.current.status).toEqual({ kind: 'idle' });
   });
 });

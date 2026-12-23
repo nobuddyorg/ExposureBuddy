@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
-
 import AppShell from './components/AppShell';
 import { buttonClasses } from './components/ui/buttonClasses';
 import { useI18n } from './i18n/useI18n';
+
+const APP_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/`;
 
 /** The 404 screen, inside the same chrome as the app. */
 export default function NotFound() {
@@ -20,9 +20,9 @@ export default function NotFound() {
           {t('not_found.title')}
         </p>
         <p className="text-muted-foreground">{t('not_found.body')}</p>
-        <Link href="/" className={buttonClasses({ variant: 'secondary' })}>
+        <a href={APP_URL} className={buttonClasses({ variant: 'secondary' })}>
           {t('not_found.home')}
-        </Link>
+        </a>
       </section>
     </AppShell>
   );

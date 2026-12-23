@@ -211,6 +211,20 @@ describe('SingleResult', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('out of memory');
   });
 
+  it('claims no drawing once a render failed, and drops the message with the next change', async () => {
+    const render = vi
+      .fn<Result['render']>(async () => rgbaImage(4, 3, 100))
+      .mockRejectedValueOnce(new Error('lost'));
+    renderSingle({ render });
+    const slider = screen.getByTestId('strength-slider');
+    fireEvent.change(slider, { target: { value: '80' } });
+    await screen.findByRole('alert');
+    expect(screen.getByTestId('export-status')).toBeEmptyDOMElement();
+    fireEvent.change(slider, { target: { value: '70' } });
+    await waitFor(() => expect(screen.getByTestId('download')).toBeEnabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows the original while the picture is held, and the effect again on release', async () => {
     renderSingle();
     await waitFor(() =>
