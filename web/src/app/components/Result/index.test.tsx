@@ -12,7 +12,7 @@ import {
   rgbaImage,
   type CanvasStubs,
 } from './canvas.test-support';
-import { fakeResult, renderResult } from './result.test-support';
+import { fakeResult, frameReports, renderResult } from './result.test-support';
 
 let stubs: CanvasStubs;
 
@@ -67,28 +67,31 @@ describe('Result: mounting', () => {
     );
   });
 
-  it('names the photos that were left out, and says nothing when none were', () => {
-    renderResult(fakeResult({ alignedCount: 5 }));
+  it('names the photos that did not line up', () => {
+    renderResult(
+      fakeResult({
+        frames: frameReports(['aligned', 'reference', 'skipped']),
+      }),
+    );
     expect(screen.getByTestId('result-skipped')).toHaveTextContent(
       '1 photo did not line up with the others and was left out.',
     );
   });
 
-  it('tells the blurred photos apart from those that did not line up', () => {
-    const report = (index: number, status: 'aligned' | 'blurred') => ({
-      index,
-      status,
-      matches: 90,
-      inliers: 60,
-    });
+  it('tells blurred and unreadable photos apart from those that did not line up', () => {
     renderResult(
       fakeResult({
-        alignedCount: 3,
-        frames: [
-          report(0, 'blurred'),
-          report(1, 'aligned'),
-          report(2, 'blurred'),
-        ],
+        alignedCount: 2,
+        frames: frameReports([
+          'blurred',
+          'unreadable',
+          'skipped',
+          'reference',
+          'blurred',
+          'unreadable',
+          'aligned',
+          'unreadable',
+        ]),
       }),
     );
     expect(screen.getByTestId('result-blurred')).toHaveTextContent(
@@ -97,11 +100,17 @@ describe('Result: mounting', () => {
     expect(screen.getByTestId('result-skipped')).toHaveTextContent(
       '1 photo did not line up',
     );
+    expect(screen.getByTestId('result-unreadable')).toHaveTextContent(
+      '3 photos could not be read by this browser and were left out.',
+    );
   });
 
-  it('shows no blurred notice when no photo was blurred', () => {
-    renderResult(fakeResult({ alignedCount: 5 }));
-    expect(screen.queryByTestId('result-blurred')).toBeNull();
+  it('says nothing about photos left out when every one lined up', () => {
+    renderResult(
+      fakeResult({ frames: frameReports(['aligned', 'reference']) }),
+    );
+    for (const leftOut of ['skipped', 'blurred', 'unreadable'])
+      expect(screen.queryByTestId(`result-${leftOut}`)).toBeNull();
   });
 
   it('says how much of the picture no photo showed behind the movers, to a tenth of a percent', () => {
@@ -119,11 +128,6 @@ describe('Result: mounting', () => {
   it('says nothing about unseen ground when every pixel was seen', () => {
     renderResult(fakeResult({ unseenShare: 0 }));
     expect(screen.queryByTestId('result-unseen')).toBeNull();
-  });
-
-  it('shows no skipped notice when every photo lined up', () => {
-    renderResult(fakeResult({ alignedCount: 6 }));
-    expect(screen.queryByTestId('result-skipped')).toBeNull();
   });
 
   it('puts the compare hint under the image', () => {

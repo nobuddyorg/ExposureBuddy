@@ -13,6 +13,7 @@ interface Picker {
   (): Locator;
   do: {
     addPhotos(paths: readonly string[]): Promise<void>;
+    addUnreadablePhoto(name: string): Promise<void>;
     choosePhotos(paths: readonly string[]): Promise<void>;
     dragAway(): Promise<void>;
     dragOver(paths: readonly string[]): Promise<void>;
@@ -115,6 +116,14 @@ export function initPicker(page: Page): Picker {
     // Straight into the hidden file input, as the chooser hands the files over.
     addPhotos: async (paths: readonly string[]) => {
       await locators.input.setInputFiles([...paths]);
+    },
+    // Taken for a photo by its type, but nothing a browser can decode, as a HEIC photo is in most of them.
+    addUnreadablePhoto: async (name: string) => {
+      await locators.input.setInputFiles({
+        name,
+        mimeType: 'image/heic',
+        buffer: Buffer.from('not an image'),
+      });
     },
     // The visible button's way: it opens the chooser, which Playwright answers with the files.
     choosePhotos: async (paths: readonly string[]) => {

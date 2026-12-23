@@ -168,6 +168,8 @@
     "skipped": "{count} Fotos ließen sich nicht auf die anderen ausrichten und blieben draußen. Das Handy zwischen den Aufnahmen möglichst ruhig halten.",
     "blurred_one": "{count} Foto war verwackelt und blieb draußen, damit es das Ergebnis nicht weichzeichnet.",
     "blurred": "{count} Fotos waren verwackelt und blieben draußen, damit sie das Ergebnis nicht weichzeichnen.",
+    "unreadable_one": "{count} Foto konnte dieser Browser nicht lesen, es blieb draußen.",
+    "unreadable": "{count} Fotos konnte dieser Browser nicht lesen, sie blieben draußen.",
     "unseen": "{percent} % des Bildes zeigten in jedem Foto etwas Bewegtes, kein Foto zeigte also, was dahinter liegt: Dieser Teil wird aus der Umgebung aufgefüllt.",
     "unseen_learned": "{percent} % des Bildes zeigten in jedem Foto etwas Bewegtes, kein Foto zeigte also, was dahinter liegt: Diesen Teil hat ein gelerntes Modell erfunden.",
     "fill_failed": "Das gelernte Auffüllen hat nicht geklappt ({message}), deshalb wird dieser Teil aus der Umgebung aufgefüllt.",
@@ -187,7 +189,7 @@
   },
   "errors": {
     "title": "Das hat nicht geklappt",
-    "too_few_aligned_one": "Nur {count} Foto ließ sich auf die anderen ausrichten. Die Serie von einer Stelle aus aufnehmen, ohne das Handy zu bewegen, und noch einmal versuchen.",
+    "too_few_aligned_one": "Keines der anderen Fotos ließ sich auf das Referenzfoto ausrichten. Die Serie von einer Stelle aus aufnehmen, ohne das Handy zu bewegen, und noch einmal versuchen.",
     "too_few_aligned": "Nur {count} Fotos ließen sich aufeinander ausrichten. Die Serie von einer Stelle aus aufnehmen, ohne das Handy zu bewegen, und noch einmal versuchen.",
     "no_overlap": "Die Fotos überlappen sich zu wenig, um eine gemeinsame Fläche zu haben. Die Serie von einer Stelle aus aufnehmen und noch einmal versuchen.",
     "decode_failed": "{name} konnte nicht gelesen werden.",

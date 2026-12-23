@@ -48,6 +48,43 @@ test.describe('when the burst is not a burst', () => {
     await expect(app.picker()).toBeVisible();
   });
 
+  test('photos the browser cannot read are named as such, not as shaky', async ({
+    on,
+    page,
+  }) => {
+    test.setTimeout(PIPELINE_TIMEOUT * 2);
+    const app = on(page);
+    const tiny = listBurst('burst-tiny');
+    await app.picker.do.open();
+    await app.picker.do.addPhotos(tiny.slice(0, 1));
+    await app.picker.do.addUnreadablePhoto('IMG_0042.HEIC');
+    await app.picker.do.chooseReference(0);
+    await app.picker.do.selectQuality('low');
+    await app.picker.do.combine();
+    await expect(app.pipelineError()).toBeVisible({
+      timeout: PIPELINE_TIMEOUT,
+    });
+    await expect(app.pipelineError()).toContainText(
+      'IMG_0042.HEIC could not be read.',
+    );
+    await app.pipelineError.do.openDiagnostics();
+    await expect(app.pipelineError.locators.diagnosticsText).toContainText(
+      'Failure: decode_failed',
+    );
+    await expect(app.pipelineError.locators.diagnosticsText).not.toContainText(
+      'IMG_0042',
+    );
+
+    await app.pipelineError.do.retry();
+    await app.picker.do.addPhotos(tiny.slice(1));
+    await app.picker.do.combine();
+    await expect(app.result()).toBeVisible({ timeout: PIPELINE_TIMEOUT });
+    await expect(app.result.locators.unreadable).toContainText(
+      '1 photo could not be read',
+    );
+    await expect(app.result.locators.skipped).toHaveCount(0);
+  });
+
   test('a file that is not an image is refused with a notice', async ({
     on,
     page,
