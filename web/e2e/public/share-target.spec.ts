@@ -39,6 +39,8 @@ test.describe('sharing photos to the app from another app', () => {
         .toBe(320);
     // The marker goes, so a reload does not look for the share again.
     expect(new URL(page.url()).search).toBe('');
+    // The page a share opens is served by the worker like any other, isolation headers included.
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     expect(await app.shareSheet.do.storedShareCount()).toBe(0);
 
     await app.picker.do.selectQuality('low');
