@@ -89,10 +89,11 @@ The journey spec checks correctness, not only that a result appeared: it
 renders the fixture's known background through the reference frame's transform
 (`e2e/burst.ts`), finds that crop in the result canvas, and asserts the road
 band with ghosts off is within a tolerance of the person-free scene, and
-further from it with ghosts on. `e2e/helpers.ts` fails any spec on an
-uncaught error or a console error, and stands in for the two device APIs a
-headless browser lacks: the screen wake lock and the share sheet, each a
-recorder the spec reads back.
+further from it with ghosts on. `e2e/fixture.ts` fails every test on an
+uncaught error or a console error in its page; a test that provokes a console
+error names it in `expectedConsoleErrors`. `e2e/helpers.ts` stands in for the
+two device APIs a headless browser lacks: the screen wake lock and the share
+sheet, each a recorder the spec reads back.
 
 ### The e2e coverage report
 

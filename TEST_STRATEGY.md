@@ -378,7 +378,9 @@ beyond a dedicated hook and the platform's own tooling.
 ### Setup that must not be weakened
 
 - **Fail on an unexpected console or runtime error.** This catches a worker
-  error swallowed behind a passing assertion.
+  error swallowed behind a passing assertion. It is an automatic fixture, so
+  no test can forget it; a test that provokes a console error names that error
+  and says why.
 - **Flush browser coverage before every full navigation.** V8 keeps counts
   only for the live document; a reload or `goto` discards everything the
   test did before it, silently.

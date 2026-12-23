@@ -1,10 +1,6 @@
 import { expect, test } from '../fixture';
 
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 
 // What a unit test cannot reach from sw.js's source: registration, scope, cache, offline.
 test.use({ locale: 'en-GB' });
@@ -224,7 +220,6 @@ test.describe('the service worker', () => {
       "Playwright's WebKit reports an internal error on a navigation served by the service worker while offline",
     );
     test.setTimeout(TINY_PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     await page.goto('');
     await waitForController(page);
     await waitForPrecache(page);
@@ -248,6 +243,5 @@ test.describe('the service worker', () => {
     } finally {
       await context.setOffline(false);
     }
-    expectNoPageProblems(problems);
   });
 });
