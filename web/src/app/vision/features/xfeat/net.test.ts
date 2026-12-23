@@ -64,7 +64,7 @@ describe('runXFeat', () => {
     expect(worstDifference(maps.heatmap, reference.hm)).toBeLessThan(1e-3);
   });
 
-  it('skips weights that are zero, in every layer, without a different answer to the rest', () => {
+  it('is left with the biases alone, the same in every cell, when every weight is zero', () => {
     const silent = new Map(
       [...weights].map(([name, layer]) => [
         name,
@@ -75,6 +75,19 @@ describe('runXFeat', () => {
     // With every weight zero only the folded biases are left, the same everywhere: the maps are flat per channel.
     expect(result.features.every((value) => Number.isFinite(value))).toBe(true);
     expect(new Set(result.heatmap).size).toBe(1);
+  });
+
+  it('refuses a convolution it has no loop for, rather than give a wrong map', () => {
+    const skip1 = weights.get('skip1');
+    if (!skip1) throw new Error('the weights have a skip1 layer');
+    const changed = (change: Partial<typeof skip1>) =>
+      new Map(weights).set('skip1', { ...skip1, ...change });
+    expect(skip1).toMatchObject({ kernel: 1, stride: 1, padding: 0 });
+    for (const change of [{ kernel: 5 }, { stride: 2 }, { padding: 1 }])
+      expect(() => runXFeat(changed(change), input)).toThrow(RangeError);
+    expect(() => runXFeat(changed({ kernel: 5 }), input)).toThrow(
+      'XFeat has no 5 × 5 convolution with stride 1 and padding 0.',
+    );
   });
 
   it('names a layer the weights lack', () => {

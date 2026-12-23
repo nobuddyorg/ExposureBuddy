@@ -171,9 +171,14 @@ function addPointTaps(pass: Pass, at: number): void {
       target[pixel] += weights[at + channel] * data[channel * plane + pixel];
 }
 
-/** `input` through one layer of the network, whose kernels are 1 × 1 (stride 1, unpadded) or 3 × 3. */
+/** `input` through one layer of the network; a RangeError for any kernel but 3 × 3 and 1 × 1 with stride 1 and no padding. */
 function convolve(input: Planes, layer: ConvLayer): Planes {
   const { kernel, stride, padding, weights } = layer;
+  const pointwise = kernel === 1 && stride === 1 && padding === 0;
+  if (!pointwise && kernel !== 3)
+    throw new RangeError(
+      `XFeat has no ${kernel} × ${kernel} convolution with stride ${stride} and padding ${padding}.`,
+    );
   const width = Math.floor((input.width + 2 * padding - kernel) / stride) + 1;
   const height = Math.floor((input.height + 2 * padding - kernel) / stride) + 1;
   const plane = width * height;
@@ -184,7 +189,7 @@ function convolve(input: Planes, layer: ConvLayer): Planes {
     target.fill(layer.bias[out]);
     const pass = { target, width, height, stride, input: wide, weights };
     const base = out * layer.cin * kernel * kernel;
-    if (kernel === 1) addPointTaps(pass, base);
+    if (pointwise) addPointTaps(pass, base);
     else
       for (const channel of indices(layer.cin))
         addSquareTaps(

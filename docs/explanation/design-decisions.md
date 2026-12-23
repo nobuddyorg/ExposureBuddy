@@ -1080,9 +1080,11 @@ script is not kept; the file's layout is what `parseXFeatWeights` reads, and the
 served file's SHA-256 is `1f724bd66b9881e7f6f519bbeb1cb53154c5cb1fe45aca4c6393fcf2daa9b636`). Checked
 against PyTorch on a 64 × 64 crop of a real frame: descriptors, keypoint logits
 and heatmap within 1e-3; on a 128 × 96 crop the same 40 keypoints in the same
-order, descriptors within 5e-3. The network runs at a long edge of 640 px, 1 500
-keypoints at most: about 5 s per picture in Node on a cloud machine, which
-costs the reference once and then each skipped frame; the phone is not
-measured. On a synthetic textured scene shifted by (6.5, −4.25) px it recovers
+order, descriptors within 5e-3. At a long edge of 640 px and 1 500 keypoints, in
+Node on a shared cloud machine: about 1 to 1.5 s for the network and 0.1 s for
+the keypoints, which the reference costs once and each skipped frame again, and
+0.3 to 0.5 s to match a skipped frame with the reference; the phone is not
+measured. The network sums the taps of a convolution pixel by pixel, which is why
+it only accepts the two kinds its weights use, 3 × 3 and 1 × 1. On a synthetic textured scene shifted by (6.5, −4.25) px it recovers
 the shift to under a pixel and skips an unrelated or a flat frame. Not measured
 on a real burst ORB gave up on, because the owner's series never needed it.
