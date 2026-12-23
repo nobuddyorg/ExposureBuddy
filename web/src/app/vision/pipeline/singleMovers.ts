@@ -16,10 +16,11 @@ import type {
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import { spreadOut } from './blurFrames';
 import { moverShadows, SHADOW_REACH_SHARE } from './moverShadows';
-import { sortInstances } from './movingInstances';
+import { placeInstances, sortInstances } from './movingInstances';
 import {
   frameDeviation,
   medianFrame,
+  sceneMedian,
   standingAreas,
   temporalDeviation,
 } from './staticMovers';
@@ -192,13 +193,22 @@ export function createMoversService(
     const aligned = images.map((image, index) =>
       likeReference(image, onReference(index), base),
     );
+    const placed = found.map((instances, index) =>
+      placeInstances(instances, onReference(index)),
+    );
     const median = medianFrame(aligned);
     const change = temporalDeviation(aligned, median);
+    const scene = sceneMedian(aligned, {
+      median,
+      covered: placed.map((instances) =>
+        instances.flatMap(({ pixels }) => pixels),
+      ),
+    });
     // Each detection is judged on its own before any growing: a statue next to a walker stays out, a faint walker that moves comes in.
-    const sorted = found.map((instances, index) =>
+    const sorted = placed.map((instances, index) =>
       sortInstances(instances, {
-        homography: onReference(index),
-        motion: frameDeviation(aligned[index], median),
+        size: base,
+        motion: frameDeviation(aligned[index], scene),
         change,
       }),
     );

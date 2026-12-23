@@ -394,8 +394,9 @@ answered, in the order of the photos; it lays every frame over the reference at 
 exposure (the stack's tone curve), moves
 each instance there too (`effects/warpMask.ts`) and judges it
 (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
-a mover is an instance whose own frame lies at least 18 levels over its pixels from the per-pixel median of
-all frames, or one the model is more than 30 % sure of that is under 200 pixels
+a mover is an instance whose own frame lies at least 18 levels over its pixels from the scene
+(`sceneMedian`: per pixel the median of the frames no detection covers there, or of all frames where
+fewer than a quarter are left), or one the model is more than 30 % sure of that is under 200 pixels
 or whose pixels change by 18 levels or more on average over the burst. An instance the model is
 unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
 someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into

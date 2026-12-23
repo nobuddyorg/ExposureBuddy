@@ -7,7 +7,7 @@ import { identityHomography } from '../geometry/homography';
 import type { GrayImage, Rect, RgbaImage } from '../types';
 import { createMoversService } from './singleMovers';
 
-// What counts as a mover when the photos differ in exposure: the judging behind movers-masks.
+// What counts as a mover when the photos differ in exposure, or too few of them show the scene: the judging behind movers-masks.
 
 const SIZE = { width: 120, height: 80 };
 const STATUE: Rect = { x: 10, y: 10, width: 20, height: 40 };
@@ -140,6 +140,35 @@ describe('the movers of a burst whose exposure changes', () => {
     expect(markedIn(standing, STATUE)).toEqual([]);
     expect(markedIn(masks, bus.at)).toEqual(expect.arrayContaining([1, 3]));
     expect(shadows.map(pixelsIn)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('the movers of a burst, judged against the scene behind them', () => {
+  it('finds a faint walker in both photos of a burst of two', async () => {
+    const walkerAt = (x: number): Thing => ({
+      at: { x, y: 30, width: 10, height: 30 },
+      level: (scene) => scene - 25,
+      score: 0.8,
+    });
+    const shots = [40, 90].map((x) => ({ things: [statue, walkerAt(x)] }));
+    const { masks } = await judge(shots);
+    expect(markedIn(masks, walkerAt(40).at)).toContain(0);
+    expect(markedIn(masks, walkerAt(90).at)).toContain(1);
+    expect(markedIn(masks, STATUE)).toEqual([]);
+  });
+
+  it('leaves a statue alone that one photo of twelve hides behind somebody the model missed', async () => {
+    const passer: Thing = {
+      at: { x: 6, y: 6, width: 30, height: 50 },
+      level: () => 40,
+    };
+    const shots = Array.from({ length: 12 }, (_, index) => ({
+      things:
+        index === 11 ? [{ ...statue, score: undefined }, passer] : [statue],
+    }));
+    const { masks, standing } = await judge(shots);
+    expect(markedIn(masks, STATUE)).toEqual([]);
+    expect(markedIn(standing, STATUE)).toEqual([]);
   });
 });
 

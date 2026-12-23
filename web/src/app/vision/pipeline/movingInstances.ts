@@ -1,6 +1,6 @@
 import type { FoundInstances } from '../effects/instanceMask';
 import { placedPixels } from '../effects/warpMask';
-import type { GrayImage, Homography } from '../types';
+import type { GrayImage, Homography, Size } from '../types';
 import { MIN_JUDGED_AREA, STATIC_LEVEL } from './staticMovers';
 
 const MARKED = 255;
@@ -16,14 +16,14 @@ export interface JudgedInstance {
   readonly score: number;
   /** Its pixels on the reference. */
   readonly area: number;
-  /** Mean distance of its own frame from the per-pixel median over its pixels (`frameDeviation`). */
+  /** Mean distance of its own frame from the scene without detections over its pixels (`frameDeviation` from `sceneMedian`). */
   readonly motion: number;
   /** Mean of the burst's `temporalDeviation` over its pixels. */
   readonly change: number;
 }
 
 /**
- * Whether a detection is a mover: its own frame is as far from the median as a mover's pixels are over the burst (`STATIC_LEVEL`), or
+ * Whether a detection is a mover: its own frame is as far from the scene as a mover's pixels are over the burst (`STATIC_LEVEL`), or
  * the model is sure of it and it is too small to judge or its pixels change between the frames as a crowd's do. A statue the model is
  * sure of does neither; an unsure detection needs to move. A lone walker changes a pixel in one frame of many, which only the first sees.
  */
@@ -47,32 +47,50 @@ function markAll(target: Uint8Array, pixels: readonly number[]): void {
   for (const pixel of pixels) target[pixel] = MARKED;
 }
 
+/** One detection laid onto the reference. */
+export interface PlacedInstance {
+  readonly score: number;
+  /** Its pixels on the reference, as indices. */
+  readonly pixels: readonly number[];
+}
+
+/** Every detection of `found` (one photo, as searched) moved through `homography` onto the reference. */
+export function placeInstances(
+  found: FoundInstances,
+  homography: Homography,
+): PlacedInstance[] {
+  return found.instances.map((instance) => ({
+    score: instance.score,
+    pixels: placedPixels(instance, homography, found),
+  }));
+}
+
 /**
- * Moves every detection of `found` (one photo, as searched) through `homography` onto the reference, judges it by `isMover` against
- * `motion` (that photo's `frameDeviation`) and `change` (the burst's `temporalDeviation`), and adds it to the movers or, when the
- * model is sure of it, to the still ones; an unsure detection that does not move is left out.
+ * Judges every detection of one photo by `isMover` against `motion` (that photo's `frameDeviation`) and `change` (the burst's
+ * `temporalDeviation`), and adds it to the movers or, when the model is sure of it, to the still ones; an unsure detection that does
+ * not move is left out.
  */
 export function sortInstances(
-  found: FoundInstances,
+  placed: readonly PlacedInstance[],
   burst: {
-    readonly homography: Homography;
+    readonly size: Size;
     readonly motion: Float32Array;
     readonly change: Float32Array;
   },
 ): SortedInstances {
-  const size = { width: found.width, height: found.height };
+  const { width, height } = burst.size;
+  const size = { width, height };
   const moving = new Uint8Array(size.width * size.height);
   const still = new Uint8Array(size.width * size.height);
-  for (const instance of found.instances) {
-    const pixels = placedPixels(instance, burst.homography, size);
+  for (const { score, pixels } of placed) {
     const judged = {
-      score: instance.score,
+      score,
       area: pixels.length,
       motion: meanAt(pixels, burst.motion),
       change: meanAt(pixels, burst.change),
     };
     if (isMover(judged)) markAll(moving, pixels);
-    else if (judged.score > SURE_SCORE) markAll(still, pixels);
+    else if (score > SURE_SCORE) markAll(still, pixels);
   }
   return {
     moving: { ...size, data: moving },

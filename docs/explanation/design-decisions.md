@@ -696,6 +696,48 @@ cores, load 1.2 to 1.9; at a load of 6.7 to 8.1 the median went from 3.0 to
 3.2 s); the model's passes are unchanged. A photo's detections
 travel cut to their bounds instead of as a mask the photo's size.
 
+**Judged at one exposure, against the scene behind the detections.** Two
+mistakes of the rule showed later. First, the frames were compared as the camera
+had metered them (or, in the trails, with a mean gain): a photo a sixth darker
+than the others made a bright statue move, and turned lit ground beside a walker
+into their shadow. The frames are now brought to the reference's exposure first,
+by the same tone curve as in the stack
+([above](#why-exposure-is-normalised-per-channel-with-a-tone-curve)), and so are
+the photos the trails are drawn from. In synthetic bursts with a level 220 statue
+and every other photo at 0.7 to 1 times the exposure, the statue was marked as
+moving from 0.83 down and as somebody standing at 0.85; now it is marked at none
+of them. A bus over 10 to 41 % of some frames, which would fool a mean, moves no
+statue and grows no shadow.
+
+Second, a detection was measured against the median of all frames, which it is
+part of: with two photos the median lies halfway between the walker and the
+ground, so a walker needed twice the contrast. The median is now taken over the
+frames whose detections leave the pixel free (`sceneMedian`), where at least a
+quarter of the frames do; elsewhere the plain median stays, so one odd frame of
+twelve does not make a statue move that was found in the other eleven. Of the
+walkers of 20 to 35 levels of contrast in a synthetic pair, neither was found
+before and both are now. A quarter is one photo of four, so in
+a burst of three or four photos a statue that somebody hides in one of them, with
+the model missing it there, is still taken for a mover in the others, as before;
+where only a shade falls on it in one of four photos it is now taken for a mover
+too, where it was taken for somebody standing.
+
+On the cathedral burst (540 × 960, the same detections, random subsets around
+the reference), the background over the frames without a mover, against one put
+together from all photos where at least four agree:
+
+| Photos (subsets) | Mean error in levels, before → now | Ghost pixels, before → now | Shadow pixels per photo, before → now |
+| ---------------- | ---------------------------------- | -------------------------- | ------------------------------------- |
+| 2 (8)            | 11.3 → 10.3                        | 6.7 % → 5.8 %              | 2 861 → 761                           |
+| 3 (6)            | 11.4 → 11.1                        | 8.3 % → 7.8 %              | 2 073 → 512                           |
+| 6 (2)            | 6.6 → 6.5                          | 3.8 % → 3.7 %              | 1 449 → 387                           |
+| 12 (1)           | 0.9 → 0.5                          | 0.2 % → 0.1 %              | 2 518 → 958                           |
+
+The scene behind the detections matters for two photos only (11.4 levels without
+it, 10.3 with it; from three on the difference is below 0.1), the rest comes from
+the exposure. The background was composed from frames matched by a separate
+script, the same for both columns, so the table shows the masks alone.
+
 **Edge refinement: declined.** The candidate refined each mask against the photo
 with the guided filter of the denoising (`stack/denoise.ts`, the mask as the
 input, the photo's luma as the guide), to follow hair, bags and legs and to replace
@@ -799,6 +841,12 @@ the rest unchanged (variants swapped in locally for the run, not shipped):
 | Nearest frame alone                                  | 11.2 / 1.3                    | 8.72 %                     |
 | Nearest frame, averaged with those that agree (kept) | 11.2 / 1.2                    | 8.72 %                     |
 | Kept, without the shadows                            | 11.2 / 1.2                    | 8.59 %                     |
+
+With the frames matched by a tone curve and the movers judged at one exposure
+(2026-12, same burst, the tables above not rerun), Remove leaves 9.7 levels in
+luma and 1.5 in colour on the ground at Original and 9.2 / 1.3 at Standard,
+against 11.6 / 1.2 and 11.2 / 1.2 just before the change: less in luma, a little
+more in colour. No photo showed 8.74 % and 8.65 % of the result.
 
 What the numbers say:
 
