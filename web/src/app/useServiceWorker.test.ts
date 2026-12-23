@@ -1,10 +1,21 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useServiceWorker } from './useServiceWorker';
 
+/** Opens the app in a browser tab, or in its own window as an installed app does. */
+function openedAs(display: 'browser' | 'standalone') {
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    matches: media === `(display-mode: ${display})`,
+  }));
+}
+
 describe('useServiceWorker', () => {
+  beforeEach(() => {
+    openedAs('browser');
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -45,6 +56,48 @@ describe('useServiceWorker', () => {
   it('does nothing when the browser has no serviceWorker support', () => {
     vi.stubGlobal('navigator', {});
     expect(() => renderHook(() => useServiceWorker())).not.toThrow();
+  });
+
+  describe('and the storage the worker lives in', () => {
+    function visit(persist?: () => Promise<boolean>) {
+      const register = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', {
+        serviceWorker: { register },
+        storage: { persist },
+      });
+      renderHook(() => useServiceWorker());
+    }
+
+    // An evicted worker no longer answers the share target, and the browser would post the photos to the host.
+    it('asks the browser to keep it once the app is installed', () => {
+      openedAs('standalone');
+      const persist = vi.fn().mockResolvedValue(true);
+      visit(persist);
+      expect(persist).toHaveBeenCalledOnce();
+    });
+
+    it('does not ask in a browser tab, where Firefox would ask the visitor', () => {
+      const persist = vi.fn().mockResolvedValue(true);
+      visit(persist);
+      expect(persist).not.toHaveBeenCalled();
+    });
+
+    it('carries on when the browser refuses with an error', async () => {
+      openedAs('standalone');
+      const persist = vi.fn().mockRejectedValue(new TypeError('refused'));
+      visit(persist);
+      // An unhandled rejection would fail the run.
+      await vi.waitFor(() => expect(persist).toHaveBeenCalled());
+    });
+
+    it('carries on where the browser has no way to ask', () => {
+      openedAs('standalone');
+      expect(() => visit()).not.toThrow();
+      vi.stubGlobal('navigator', {
+        serviceWorker: { register: vi.fn().mockResolvedValue(undefined) },
+      });
+      expect(() => renderHook(() => useServiceWorker())).not.toThrow();
+    });
   });
 
   it('reports a failed registration rather than swallowing it', async () => {

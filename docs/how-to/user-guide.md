@@ -302,8 +302,10 @@ only, up to 100, one photo opens the single-photo card). It works offline
 too. The photos are handed over on the device: the app keeps them in the
 browser's cache only until it has opened, then deletes them there. If the
 share delivered no photo, the picker says so; share again or choose them by
-hand. Some desktop browsers offer the same once the app is installed; Safari
-on iPhone and iPad and Firefox do not support sharing to a web app.
+hand. If you cleared this site's data in the browser, open the app once before
+you share to it again: until then the browser would send the photos to the web
+host instead of the app. Some desktop browsers offer the same once the app is
+installed; Safari on iPhone and iPad and Firefox do not support sharing to a web app.
 
 ## Language and theme
 

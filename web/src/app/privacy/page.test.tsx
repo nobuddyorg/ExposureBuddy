@@ -35,6 +35,9 @@ describe('Privacy', () => {
       'Bug reports',
       'Hosting',
     ]);
+    expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
+      "if this site's data was cleared, by you or by the browser to free space, open the app once before you share photos to it",
+    );
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'no cookies',
     );
@@ -71,6 +74,9 @@ describe('Privacy', () => {
     ).toBeVisible();
     expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
       'nicht hochgeladen',
+    );
+    expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
+      'würde der Browser die geteilten Fotos an den Webhoster schicken',
     );
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'Sprache, Farbschema und Ausgabegröße',

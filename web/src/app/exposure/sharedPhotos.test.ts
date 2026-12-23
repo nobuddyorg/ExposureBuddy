@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  discardSharedPhotos,
   isSharedLaunch,
   SHARED_PHOTOS_CACHE,
   takeSharedPhotos,
@@ -53,6 +54,27 @@ describe('withoutSharedParam', () => {
     expect(withoutSharedParam(`${BASE}/?a=b&shared=1#top`)).toBe(
       `${BASE}/?a=b#top`,
     );
+  });
+});
+
+describe('discardSharedPhotos', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('deletes the cache the service worker writes to, without reading it', async () => {
+    const storage = fakeCacheStorage([[`${BASE}/shared-photo/0/a.jpg`, '']]);
+
+    await discardSharedPhotos();
+
+    expect(storage.delete).toHaveBeenCalledWith('exposurebuddy-shared-photos');
+    expect(storage.open).not.toHaveBeenCalled();
+  });
+
+  it('has nothing to do where the browser has no Cache Storage', async () => {
+    vi.stubGlobal('caches', undefined);
+
+    await expect(discardSharedPhotos()).resolves.toBeUndefined();
   });
 });
 
@@ -132,6 +154,16 @@ describe('takeSharedPhotos', () => {
     const files = await takeSharedPhotos();
 
     expect(files.map((file) => file.name)).toEqual(['kept.jpg']);
+  });
+
+  it('empties the cache even when a photo in it cannot be read', async () => {
+    const storage = fakeCacheStorage([[`${BASE}/shared-photo/0/a.jpg`, '']]);
+    const failure = new Error('disk error');
+    const cache = await storage.open();
+    cache.match.mockRejectedValue(failure);
+
+    await expect(takeSharedPhotos()).rejects.toBe(failure);
+    expect(storage.delete).toHaveBeenCalledWith(SHARED_PHOTOS_CACHE);
   });
 
   it('gives nothing back, and still empties the cache, when nothing was shared', async () => {

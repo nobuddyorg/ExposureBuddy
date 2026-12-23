@@ -2,6 +2,13 @@
 
 import { useEffect } from 'react';
 
+/** Asks the browser of an installed app never to evict its storage: without its service worker a share from the gallery would go to the host. */
+function keepStorage(): void {
+  // Only when installed, since Firefox asks the visitor; a refusal changes nothing the app could act on.
+  if (window.matchMedia('(display-mode: standalone)').matches)
+    navigator.storage?.persist?.().catch(() => {});
+}
+
 /** Registers `public/sw.js` once, under the base path and versioned by the build id; returns nothing. */
 export function useServiceWorker(): void {
   useEffect(() => {
@@ -17,5 +24,6 @@ export function useServiceWorker(): void {
       .catch((error: unknown) => {
         console.error('Service worker registration failed:', error);
       });
+    keepStorage();
   }, []);
 }

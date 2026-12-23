@@ -71,6 +71,20 @@ test.describe('sharing photos to the app from another app', () => {
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
   });
 
+  test('deletes a share no page ever took on the next plain visit', async ({
+    on,
+    page,
+  }) => {
+    const app = on(page);
+    await app.shareSheet.do.shareAndLeave(listBurst('burst-tiny'));
+    expect(await app.shareSheet.do.storedShareCount()).toBe(3);
+
+    await app.picker.do.open();
+
+    await expect.poll(() => app.shareSheet.do.storedShareCount()).toBe(0);
+    await expect(app.picker.locators.thumbnails).toHaveCount(0);
+  });
+
   // Shared from the gallery where there is no signal: the worker and the cached shell need none.
   test('takes a share with the network gone', async ({
     on,

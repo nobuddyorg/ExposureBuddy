@@ -165,6 +165,8 @@ Cache Storage: one `exposurebuddy-<build>` cache per build, holding the app
 shell and its hashed assets, and `exposurebuddy-ml-2`, the models and their
 runtime once used. Photos shared to the installed app wait in
 `exposurebuddy-shared-photos` only from the share until the page opens,
-which takes and deletes them at once. Nothing else: no result, no
-identifier. The footer and the help dialog say so; a change here updates
-`help.privacy_body` and `footer.privacy` in both dictionaries.
+which takes and deletes them at once; a share no page ever took goes on the
+next launch. Nothing else: no result, no identifier. The privacy page says
+so; a change here updates
+`privacy.stored_body` (and `privacy.photos_body` for shared photos) in both
+dictionaries.

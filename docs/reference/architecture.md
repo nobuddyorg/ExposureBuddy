@@ -620,7 +620,10 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   (`exposure/useSharedPhotos.ts`) drops it from the address, takes the files
   in order and empties the cache (`exposure/sharedPhotos.ts`), and hands them
   to the picker as if chosen there (`usePickedPhotos.addShared`); a share that
-  delivered nothing shows the `share-empty` notice.
+  delivered nothing shows the `share-empty` notice. Any other launch deletes a
+  share no page ever took. An installed app asks the browser not to evict its
+  storage (`useServiceWorker.ts`), since without the worker the `POST` goes to
+  the host ([why](../explanation/design-decisions.md#why-shared-photos-reach-the-picker-through-the-service-worker-and-cache-storage)).
 - Response headers cannot be set on GitHub Pages, so the CSP is a `<meta>`
   tag and a frame-busting script deters casual framing in place of
   `frame-ancestors` (a sandboxed frame that forbids top navigation defeats
