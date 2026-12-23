@@ -72,7 +72,14 @@ const single: FakeHandler = async (
   return { response, transfer: [] };
 };
 
-function start(reference: number, overrides: { kept?: KeptWork } = {}) {
+function start(
+  reference: number,
+  overrides: {
+    kept?: KeptWork;
+    files?: ReturnType<typeof file>[];
+    names?: string[];
+  } = {},
+) {
   const factory = createFakeFactory(lastFirst, stackHandler(), single);
   const onKeep = vi.fn<(work: KeptWork) => void>();
   const { result } = run([], {
@@ -120,6 +127,7 @@ describe('runPipeline, the order the movers are followed in', () => {
       const [search, masks] = factory.singles[0].sent;
       expect(search.files).toEqual(PHOTOS);
       expect(filesOf(masks)).toEqual(PHOTOS);
+      expect(masks.reference).toBe(reference);
       expect(masksGiven(factory)).toEqual(
         ['a', 'b', 'c', 'd', 'e'].map((letter, index) => [
           index === reference ? 'reference' : index,
@@ -128,6 +136,24 @@ describe('runPipeline, the order the movers are followed in', () => {
       );
     },
   );
+
+  it('leaves out a photo that could not be aligned, and names the reference among the others', async () => {
+    const files = [PHOTOS[0], file('skip'), PHOTOS[2], PHOTOS[3]];
+    const { factory, result } = start(2, {
+      files,
+      names: files.map(({ name }) => name),
+    });
+    await result;
+    const [search, masks] = factory.singles[0].sent;
+    expect(search.files).toEqual([PHOTOS[0], PHOTOS[2], PHOTOS[3]]);
+    expect(filesOf(masks)).toEqual([PHOTOS[0], PHOTOS[2], PHOTOS[3]]);
+    expect(masks.reference).toBe(1);
+    expect(masksGiven(factory)).toEqual([
+      [0, 'a'],
+      ['reference', 'c'],
+      [3, 'd'],
+    ]);
+  });
 
   it('draws the trails of a second run in the same order, over the masks kept from the first', async () => {
     const first = start(2);
@@ -138,6 +164,7 @@ describe('runPipeline, the order the movers are followed in', () => {
     const [again] = second.factory.singles[0].sent;
     expect(again.type).toBe('movers-trail');
     expect(filesOf(again)).toEqual(PHOTOS);
+    expect(again.reference).toBe(2);
     expect(masksGiven(second.factory)).toEqual(masksGiven(first.factory));
   });
 });

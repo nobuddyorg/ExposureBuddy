@@ -10,7 +10,11 @@ import type { SmearSum } from '../effects/smear';
 import { composite } from '../stack/composite';
 import { trailMean } from '../stack/trailMean';
 import { DENOISE_FROM, denoiseBanded, stackedNoise } from '../stack/denoise';
-import { applyGain, estimateGain, type Gain } from '../stack/exposure';
+import {
+  applyToneCurve,
+  estimateToneCurve,
+  type ToneCurve,
+} from '../stack/exposure';
 import { emptyStack, fullCoverageRect, stackRows } from '../stack/stack';
 import type {
   AlignedFrame,
@@ -53,7 +57,7 @@ export interface StackSession {
   takeUnseen: () => UnseenArea;
   /** Puts `image`, the background with its unseen pixels filled another way, in the median's place; after `takeUnseen`. */
   adoptFill: (image: RgbaImage) => void;
-  /** Brings `rows` of frame `index` in again, warped anew, with the exposure gain its first strip got. */
+  /** Brings `rows` of frame `index` in again, warped anew, with the tone curve its first strip got. */
   addRows: (index: number, frame: AlignedFrame, rows: RowRange) => void;
   /** The composite for `params`, crop-sized; only after the rows are stacked. */
   render: (params: CompositeParams) => RgbaImage;
@@ -70,7 +74,7 @@ interface UnseenArea {
 
 interface Kept {
   readonly frame: AlignedFrame;
-  readonly gain: Gain;
+  readonly curve: ToneCurve;
 }
 
 interface Cropped {
@@ -203,11 +207,11 @@ export function createStackSession(): StackSession {
         throw new Error('Every aligned frame must have the working size.');
       }
       if (frames.has(index)) throw new Error(`Frame ${index} came twice.`);
-      const gain = estimateGain(frame, base);
+      const curve = estimateToneCurve(frame, base);
       const kept = { start: 0, end: Math.min(stripRows, base.height) };
-      applyGain(frame, gain, kept);
+      applyToneCurve(frame, curve, kept);
       releaseBandsFrom(frame.image, kept.end);
-      frames.set(index, { frame, gain });
+      frames.set(index, { frame, curve });
     },
     dropFrame(index) {
       if (cropped) throw new Error('A frame cannot be dropped after the crop.');
@@ -286,7 +290,7 @@ export function createStackSession(): StackSession {
     addRows(index, frame, rows) {
       const kept = frames.get(index);
       if (!kept) throw new Error(`Frame ${index} was never added.`);
-      applyGain(frame, kept.gain, rows);
+      applyToneCurve(frame, kept.curve, rows);
       adoptBands(kept.frame.image, frame.image);
     },
     render(params) {

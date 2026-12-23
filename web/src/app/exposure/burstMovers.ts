@@ -185,8 +185,11 @@ async function withFinder<Result>(
   }
 }
 
-const itemsOf = (photos: readonly StackedPhoto[]) =>
-  photos.map(({ file, homography }) => ({ file, homography }));
+/** The photos as the single-photo worker takes them, and which of them is the reference. */
+const itemsOf = (photos: readonly StackedPhoto[]) => ({
+  items: photos.map(({ file, homography }) => ({ file, homography })),
+  reference: photos.findIndex(({ key }) => key === 'reference'),
+});
 
 const trailProgress =
   (step: MoversStep) =>
@@ -210,7 +213,7 @@ function searchAndMask(
       {
         type: 'movers-masks',
         id: nextId(),
-        items: itemsOf(photos),
+        ...itemsOf(photos),
         working,
         searched,
         ...(options.trail && { trail: options.trail }),
@@ -247,7 +250,7 @@ function trailAgain(
       {
         type: 'movers-trail',
         id: nextId(),
-        items: itemsOf(run.photos),
+        ...itemsOf(run.photos),
         working: run.working,
         masks: found.moving,
         standing: found.standing,

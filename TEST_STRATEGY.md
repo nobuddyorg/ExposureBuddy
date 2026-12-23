@@ -177,7 +177,7 @@ incidents happen.
 | Behavior | Owning layer | Not this |
 | --- | --- | --- |
 | Kernel arithmetic (conversion, resize, blur, features, matching, geometry, warp, stacking, compositing, the budget) | Unit + property + mutation | Not the browser |
-| The pipeline's decisions: reference choice, skip rule, gain, crop, progress reporting, cancellation | Pure-handler tests with faked workers | Not the browser, except one journey |
+| The pipeline's decisions: reference choice, skip rule, exposure, crop, progress reporting, cancellation | Pure-handler tests with faked workers | Not the browser, except one journey |
 | Rendering, disabled states, focus, keyboard paths, a11y attributes | Component | Not E2E, unless the journey depends on it |
 | Decoding a file to pixels, orientation, canvas export | Browser suite | Not unit — it does not exist in Node |
 | The algorithm's end-to-end correctness on a known scene | Browser fixture with ground truth | Not a screenshot |
@@ -511,8 +511,8 @@ unbounded, so properties are adopted up front rather than after a near-miss:
 - **Invariants of the budget.** The chosen size never exceeds the source,
   never exceeds the cap, and the byte formula never exceeds the budget unless
   the floor forced it.
-- **Symmetry.** A distance is symmetric and zero on identical inputs; a gain
-  estimated between identical frames is one.
+- **Symmetry.** A distance is symmetric and zero on identical inputs; a tone
+  curve estimated between identical frames changes nothing.
 
 Seeded and deterministic, one dependency, beside the example tests rather
 than replacing them, inside the unit suite's time budget: generated images

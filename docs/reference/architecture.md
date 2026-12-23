@@ -42,7 +42,7 @@ web/src/app/
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
-    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
+    stack/         exposure matching, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
                    paints; ghostMaskRows: feathered and stretched over the rows at a render), in-place blur; the background
                    that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
     effects/       the single-photo mode's kernels: how hard to look (detectionDetail), the detection's regions (tiles), input tensor
@@ -145,8 +145,8 @@ the items left times the time per item since the step was first seen, shown as
       inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
       an RGB image in bands of 64 rows and, per row, the one run of columns the
       source covers (a warped rectangle is convex, so a row never covers two
-      runs). A per-channel gain estimated over the
-      overlap flattens auto-exposure flicker between frames. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
+      runs). A tone curve per channel (`vision/stack/exposure.ts`), estimated over the
+      overlap, brings each frame to the reference's exposure. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
       few inliers is **skipped**, not guessed at, and so is one that finds less
       than 0.7 of the burst's lower median share of the reference's squares
       (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
@@ -171,11 +171,11 @@ the items left times the time per item since the step was first seen, shown as
 
    When the burst does not fit whole, the plan splits the rows into up to
    eight **strips** (`WorkingPlan.stripRows`, whole bands). Each frame then
-   keeps only its first strip on arrival, after its exposure gain is taken
+   keeps only its first strip on arrival, after its tone curve is taken
    from the whole frame; the crop still follows from every frame's row runs.
    For every later strip each aligned frame is decoded and warped again,
    only those rows, with the homography and the mesh its alignment returned, gets the
-   same gain, and is stacked before the next strip is fetched. The result is
+   same tone curve, and is stacked before the next strip is fetched. The result is
    the same, bit for bit, as one pass (`runPipeline.strips.test.ts` runs the
    real services both ways); the price is one more decode of every photo
    per strip.
@@ -343,8 +343,8 @@ the working size, the align workers and the strips), its features and its
 squares are computed once, and both go out: the features and the squares (about
 2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
 inside one align worker and then forwarded, still as a transferable, to the
-stack worker (`add-frame`), which applies the exposure gain against the
-reference and keeps its first strip. The frames are stacked in burst order, whatever order
+stack worker (`add-frame`), which brings it to the reference's exposure
+and keeps its first strip. The frames are stacked in burst order, whatever order
 they arrived in. `drop-frame` forgets a frame again
 that turned out blurred. `crop` then fixes the crop, and
 `stack-rows` stacks one strip and answers `stacked` with how many pixels of
@@ -388,12 +388,14 @@ page opens, and assumes WebGPU until it has answered), else as many as the pool
 has workers, at most two, while every model past the first fits in a quarter of
 the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memory
 (768 MiB) searches on one. The others stop once their share is searched. The first
-then gets `movers-masks` with every file and transform and what all the searches
-answered, in the order of the photos; it moves
-each instance onto the reference (`effects/warpMask.ts`) and judges it there against the
-frames laid over the reference (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
-a mover is an instance whose own frame lies at least 18 levels from the per-pixel median of
-all frames over its pixels, or one the model is more than 30 % sure of that is under 200 pixels
+then gets `movers-masks` with every file and transform, which of them is the
+reference (`reference`, a position) and what all the searches
+answered, in the order of the photos; it lays every frame over the reference at the reference's
+exposure (the stack's tone curve), moves
+each instance there too (`effects/warpMask.ts`) and judges it
+(`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
+a mover is an instance whose own frame lies at least 18 levels over its pixels from the per-pixel median of
+all frames, or one the model is more than 30 % sure of that is under 200 pixels
 or whose pixels change by 18 levels or more on average over the burst. An instance the model is
 unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
 someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into
@@ -422,7 +424,8 @@ takes up to eight frames evenly spread over the
 burst (`pipeline/blurFrames.ts`), in burst order, follows each mover from one sample to the next
 by the centre of its mask area (`pipeline/trackAreas.ts`: nearest plausible
 pair first, a step of at most 40 % of the long edge, an area that changes by
-less than three times), decodes and aligns those frames at the working size and
+less than three times), decodes and aligns those frames at the working size, brings them to the
+exposure of the reference (decoded first, once) and
 smears every mover along its step (`effects/smear.ts`): each pixel under the
 mover's soft mask is stamped at every position of the path, so the streak joins
 one sample to the next as a long exposure would. The last sample's movers
@@ -436,7 +439,7 @@ the masks, the standing areas and the sums of premultiplied colour and coverage
 exposure as `background × (1 − coverage) + colour`, mixed with the plain mean by
 the trail slider (`stack/trailMean.ts`), so the background mode and the sliders
 keep working. `movers-trail` carries masks and standing areas an earlier
-`movers-masked` answered, with the files, the transforms and the trail settings,
+`movers-masked` answered, with the files, the transforms, the position of the reference and the trail settings,
 and answers `movers-trailed` with the sums alone: the search is skipped and only
 the sampled frames are decoded and smeared. The coordinator copies the masks to
 the stack worker (`add-mask`) rather than moving them, so they can stay for the

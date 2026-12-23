@@ -12,6 +12,7 @@ import { seededRandom } from './golden.test-support';
 import { composite } from './stack/composite';
 import { DENOISE_FROM, denoiseBanded, stackedNoise } from './stack/denoise';
 import { defaultCompositeParams } from './stack/compositeParams';
+import { applyToneCurve, estimateToneCurve } from './stack/exposure';
 import { fullCoverageRect } from './stack/stack';
 import { fullSpans, stackFrames } from './stack/synthetic.test-support';
 import type {
@@ -23,8 +24,8 @@ import type {
 } from './types';
 import { warpRgba } from './warp/warp';
 
-// The stacking-quality benchmark: a synthetic burst with a known answer, run through today's align and stack kernels.
-// It prints one row per light level (run with `npx vitest run src/app/vision/stackingQuality.test.ts`) and holds the numbers it measured as floors.
+// The stacking-quality benchmark: a synthetic burst with a known answer, run through today's align, exposure and stack kernels.
+// It prints one row per light level and metering (run with `npx vitest run src/app/vision/stackingQuality.test.ts`) and holds the numbers it measured as floors.
 // Working size 320 × 240, 10 frames, a 28 px square crossing the scene; the reference is the middle frame.
 
 const SIZE = { width: 320, height: 240 };
@@ -36,6 +37,16 @@ const MOVER_ROW = 100;
 type Light = 'daylight' | 'dim' | 'dark';
 /** Gaussian sensor noise per light level, in 8-bit levels: what a phone's burst looks like by day, indoors and at night. */
 const NOISE_SIGMA: Record<Light, number> = { daylight: 2, dim: 12, dark: 28 };
+
+/** How the camera exposed the frames: all alike, or each with a tone curve of its own, as phones do. */
+type Metering = 'same' | 'gamma';
+
+/** What the metering makes of `level` in frame `index`: up to 1.2 as its exponent and down to 0.84, 1 in the reference. */
+function metered(metering: Metering, index: number, level: number): number {
+  if (metering === 'same') return level;
+  const drift = ((index * 3) % FRAME_COUNT) / REFERENCE - 1;
+  return 255 * (level / 255) ** (1 - 0.2 * drift);
+}
 
 function sceneImage(): RgbaImage {
   const random = seededRandom(5);
@@ -108,15 +119,26 @@ function moverRect(index: number): Rect {
   return { x: 20 + index * 28, y: MOVER_ROW, width: MOVER, height: MOVER };
 }
 
-/** One frame as the camera saw it: the scene through the shake, the mover on top, and sensor noise. */
-function shoot(scene: RgbaImage, index: number, light: Light): RgbaImage {
+interface Conditions {
+  readonly light: Light;
+  readonly metering: Metering;
+}
+
+/** One frame as the camera saw it: the scene through the shake, the mover on top, its own exposure, and sensor noise. */
+function shoot(
+  scene: RgbaImage,
+  index: number,
+  { light, metering }: Conditions,
+): RgbaImage {
   const shaken = toRgba(warpRgba(scene, shake(index), SIZE).image);
   paint(shaken.data, moverRect(index), [250, 250, 250]);
   const random = seededRandom(1000 + index);
   const sigma = NOISE_SIGMA[light];
   for (let offset = 0; offset < shaken.data.length; offset += 4)
     for (let channel = 0; channel < 3; channel += 1)
-      shaken.data[offset + channel] += gaussian(random) * sigma;
+      shaken.data[offset + channel] =
+        metered(metering, index, shaken.data[offset + channel]) +
+        gaussian(random) * sigma;
   return shaken;
 }
 
@@ -152,8 +174,7 @@ function alignmentError(estimate: Homography, truth: Homography): number {
   return total / count;
 }
 
-interface Measurement {
-  readonly light: Light;
+interface Measurement extends Conditions {
   /** Frames that aligned, of the nine that had to. */
   readonly aligned: number;
   /** Mean distance in px between the fitted and the true frame → reference transform, over a 5 × 5 grid. */
@@ -167,12 +188,13 @@ interface Measurement {
   readonly denoisedPsnr: number;
 }
 
-function measure(light: Light): Measurement {
+function measure(conditions: Conditions): Measurement {
   const scene = sceneImage();
   const frames = Array.from({ length: FRAME_COUNT }, (_, index) =>
-    shoot(scene, index, light),
+    shoot(scene, index, conditions),
   );
   const reference = analyseReference(frames[REFERENCE]);
+  const exposure = bandedFromRgba(frames[REFERENCE]);
   const referenceShake = shake(REFERENCE);
   const aligned: AlignedFrame[] = [];
   const errors: number[] = [];
@@ -183,6 +205,7 @@ function measure(light: Light): Measurement {
     }
     const outcome = alignToReference(frame, reference);
     if (outcome.kind !== 'aligned') return;
+    applyToneCurve(outcome.frame, estimateToneCurve(outcome.frame, exposure));
     aligned.push(outcome.frame);
     const inverse = invertHomography(shake(index));
     if (!inverse) throw new Error('a shake is never singular');
@@ -249,7 +272,7 @@ function measure(light: Light): Measurement {
     height: MOVER,
   };
   return {
-    light,
+    ...conditions,
     aligned: errors.length,
     alignmentErrorPx:
       errors.reduce((a, b) => a + b, 0) / Math.max(1, errors.length),
@@ -264,11 +287,16 @@ function measure(light: Light): Measurement {
 }
 
 describe('stacking quality on a synthetic burst', () => {
-  const measurements = (['daylight', 'dim', 'dark'] as const).map(measure);
+  const measurements = (['same', 'gamma'] as const).flatMap((metering) =>
+    (['daylight', 'dim', 'dark'] as const).map((light) =>
+      measure({ light, metering }),
+    ),
+  );
 
   it('prints the numbers a change to alignment or stacking is judged by', () => {
     const rows = measurements.map((m) => ({
       light: m.light,
+      metering: m.metering,
       aligned: `${m.aligned}/${FRAME_COUNT - 1}`,
       'alignment error (px)': Number(m.alignmentErrorPx.toFixed(3)),
       'median PSNR (dB)': Number(m.psnr.median.toFixed(2)),
@@ -278,12 +306,12 @@ describe('stacking quality on a synthetic burst', () => {
       'denoised median PSNR (dB)': Number(m.denoisedPsnr.toFixed(2)),
     }));
     console.table(rows);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(6);
   });
 
   // The floors are the numbers measured after noise-adaptive smoothing went in front of the feature detector.
   // Before it (same burst): dim 0.674 px / 35.72 dB; dark 2 of 9 frames aligned, 0.861 px / 24.71 dB median; daylight unchanged.
-  const [day, dim, dark] = measurements;
+  const [day, dim, dark, ...ownCurves] = measurements;
 
   it('aligns every frame by day, to a tenth of a pixel, and recovers the scene to 41 dB', () => {
     expect(day.aligned).toBe(FRAME_COUNT - 1);
@@ -301,6 +329,20 @@ describe('stacking quality on a synthetic burst', () => {
     expect(dark.aligned).toBe(FRAME_COUNT - 1);
     expect(dark.alignmentErrorPx).toBeLessThan(1);
     expect(dark.psnr.median).toBeGreaterThan(29.5);
+  });
+
+  // Against the same burst exposed alike, a tone curve per frame costs 0.1 dB; a mean gain in its place loses 0.8 dB by day.
+  it('matches frames that each have a tone curve of their own, and does not take that for noise', () => {
+    const [ownDay, ownDim] = ownCurves;
+    expect(ownDay.psnr.median).toBeGreaterThan(42.8);
+    expect(ownDay.residualNoise).toBeLessThan(DENOISE_FROM / 2);
+    expect(ownDim.psnr.median).toBeGreaterThan(36.1);
+  });
+
+  // Curves fitted to single pixels instead of block means end at 35.9 dB indoors and 29.6 dB at night: they stretch the noise.
+  it('does not stretch the contrast of noisy frames that needed no matching', () => {
+    expect(dim.psnr.median).toBeGreaterThan(36.1);
+    expect(dark.psnr.median).toBeGreaterThan(29.8);
   });
 
   // The smoothing the stack's own noise estimate decides on: by day it is skipped, indoors and at night it adds what the floors say.

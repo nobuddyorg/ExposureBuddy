@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { seededRandom } from '../golden.test-support';
 import { toRgba } from '../image/banded';
 import { composite } from '../stack/composite';
+import { applyToneCurve, estimateToneCurve } from '../stack/exposure';
 import { stackFrames } from '../stack/synthetic.test-support';
 import { rectSpans } from '../stack/synthetic.test-support';
 import type { AlignedFrame, CompositeParams, RgbaImage } from '../types';
@@ -58,9 +59,13 @@ function sessionOf(frames: RgbaImage[]) {
   return session;
 }
 
-/** What the plain stack gives, without the smoothing. */
-function plainMedian(frames: RgbaImage[]): RgbaImage {
-  const stack = stackFrames(frames.map(asFrame), {
+/** What the plain stack of the frames gives once they are exposed like the first, without the smoothing. */
+function plainMedian([first, ...others]: RgbaImage[]): RgbaImage {
+  const reference = asFrame(first);
+  const exposed = others.map(asFrame);
+  for (const frame of exposed)
+    applyToneCurve(frame, estimateToneCurve(frame, reference.image));
+  const stack = stackFrames([reference, ...exposed], {
     rect: { x: 0, y: 0, ...SIZE },
   });
   return composite(stack, MEDIAN);

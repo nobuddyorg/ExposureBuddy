@@ -6,13 +6,14 @@ import {
   bilinearWarpRgba,
   GOLDEN_TARGET,
   digest,
+  multiplyCurve,
   noiseRgba,
   seededRandom,
 } from './golden.test-support';
 import { bandedFromRgba, createBandedRgb, rowOf } from './image/banded';
 import { boxBlurInPlace } from './stack/boxBlur';
 import { composite } from './stack/composite';
-import { applyGain, estimateGain } from './stack/exposure';
+import { applyToneCurve, estimateToneCurve } from './stack/exposure';
 import { fullCoverageRect } from './stack/stack';
 import { fullSpans, stackFrames } from './stack/synthetic.test-support';
 import type {
@@ -175,14 +176,25 @@ describe('the rewritten kernels against the digests of the originals', () => {
     noiseRgba(GOLDEN_TARGET.width, GOLDEN_TARGET.height, 2),
   );
   const gained = warpedFrames();
-  const gains = gained.map((frame) => estimateGain(frame, reference));
-  gained.forEach((frame, index) => applyGain(frame, gains[index]));
+  const curves = gained.map((frame) => estimateToneCurve(frame, reference));
+  // Exposed by the recorded gains, so the stack and the composite start from the pixels their digests were taken from.
+  gained.forEach((frame, index) =>
+    applyToneCurve(frame, multiplyCurve(GOLDEN.gain[index])),
+  );
   // Read before stacking below consumes the frames.
   const gainedDigests = gained.map((frame) => coveredDigest(frame, false));
 
-  it('estimates and applies the same exposure gains', () => {
-    expect(gains).toEqual(GOLDEN.gain);
+  it('exposes the frames as recorded when given the recorded gains', () => {
     expect(gainedDigests).toEqual(GOLDEN.gained);
+  });
+
+  it('estimates the pinned tone curves', () => {
+    const digests = curves.map((curve) => {
+      const hash = digest();
+      for (const table of curve) table.forEach(hash.add);
+      return hash.value();
+    });
+    expect(digests).toEqual(GOLDEN.toneCurve);
   });
 
   const frames = [
