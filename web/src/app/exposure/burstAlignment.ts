@@ -190,6 +190,12 @@ export async function alignBurst(
     }
     if (response.type !== 'aligned')
       throw new Error(`Unexpected ${response.type} while aligning.`);
+    await request(
+      stack,
+      { type: 'add-frame', id: nextId(), index, frame: response.frame },
+      { transfer: transferablesOf(response.frame), signal },
+    );
+    // Only once the stack worker holds it: a frame it refused is not one a later step may count on.
     placements.set(index, {
       homography: response.homography,
       mesh: response.mesh,
@@ -197,11 +203,6 @@ export async function alignBurst(
     });
     sharpnessByFrame.set(index, response.sharpness);
     agreementByFrame.set(index, response.agreement);
-    await request(
-      stack,
-      { type: 'add-frame', id: nextId(), index, frame: response.frame },
-      { transfer: transferablesOf(response.frame), signal },
-    );
     return {
       index,
       status: 'aligned',
