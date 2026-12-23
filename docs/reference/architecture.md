@@ -59,11 +59,12 @@ web/src/app/
     containsPoint.ts   whether a point lies on a rectangle, its left and top edges included
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, and fill.worker.ts, the learned fill's: the two that carry the ML runtime
-  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
+  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD, the threads and the runtime
+                   build), probeInferenceBackend (is there a GPU), gpuFallback (a model whose GPU fails goes on on Wasm), instanceSegmenter
                    (people and movers over an injected model), onnxModel (ONNX Runtime Web and the models from the app's own ml/ folder:
                    the people model and the inpainting model)
 web/public/        sw.js (precaches out/precache.json at install; receives the share target), site.webmanifest, icons, logo.svg,
-                   ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
+                   ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's plain and WebGPU builds copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
 web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
                    export-rfdetr-seg.py, the Python that reproduces the people model
@@ -383,7 +384,8 @@ instance the model is more than 10 % sure of with its score, and answers
 `movers-searched` with the decoded photos and those instances, moved out. How many search
 at once is `moverFinders` (`vision/pipeline/moverFinders.ts`): one where the model
 runs on WebGPU (`useInferenceBackend` asks the browser for an adapter when the
-page opens, and assumes WebGPU until it has answered), else as many as the pool
+page opens, and assumes WebGPU until it has answered) or on several Wasm threads
+(`inferenceThreads`, [below](#static-hosting)), else as many as the pool
 has workers, at most two, while every model past the first fits in a quarter of
 the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memory
 (768 MiB) searches on one. The others stop once their share is searched. The first
@@ -458,7 +460,7 @@ on and the stack reports an unseen area, the coordinator runs `fillLearned`
 move that background and the hole mask out (`unseen`); `fill.worker.ts`, started
 for this alone and stopped after, answers `fill` (with the folder the model is
 served from) by opening big-lama, 8-bit, on ONNX Runtime Web (WebGPU where the
-device has it, one Wasm thread elsewhere) and working through `fillTiles`'
+device has it, Wasm elsewhere) and working through `fillTiles`'
 512² crops one after another (`pipeline/fillService.ts`): each crop's input from
 `fillInput`, the model's output blended into the hole by `fillBlend`, feathered
 over three pixels. Progress goes out as `fill-progress` with a `phase`: `model`
@@ -470,7 +472,7 @@ background. The mask stays on the main thread (1 byte per working pixel) as
 names (`result-unseen`) and draws over the picture on request (`invented-toggle`,
 `invented-overlay`). A model that fails leaves the surround fill and the run
 ends with `fill` `failed` and the cause, shown as `result-fill-error`; Cancel
-ends the run and stops the worker. The model is about 56 MB and is fetched only
+ends the run and stops the worker. The model is about 53 MB and is fetched only
 then, cached by the service worker's `ml/` route.
 
 ## The single-photo mode
@@ -480,7 +482,7 @@ of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` start
 runs `createSingleService` over three requests: `single-prepare` (decode to
 the detection long edge, 1600, or 1024 below the default memory budget and
 never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebGPU where the device has
-it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
+it and Wasm elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
 for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person, or 25 % when its mask covers
 less than 512 of the 384² input pixels, is marked where its
@@ -530,7 +532,7 @@ headless Chromium on four shared cores, with DeepLab before #63, one 2000 px str
 the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
 (`npm run benchmark:render`; the numbers are in design-decisions.md). One pass of RF-DETR-Seg at 384² takes 3.0 to 3.3 s on Wasm,
 one thread, in headless Chromium on four shared cores, contended; a 640 × 480 photo searched `thorough` (5 passes) took about
-18 s in the e2e suite, the 83 MB download from the local server and the session included. A phone has not been measured.
+18 s in the e2e suite, the 83 MB download (69 MB since the plain runtime build) from the local server and the session included. A phone has not been measured.
 
 ### Correcting who the effect covers
 
@@ -600,7 +602,7 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
 - `next.config.ts` sets `output: 'export'`, `trailingSlash: true`, and a
   `basePath` of `/ExposureBuddy` in production builds (the Pages project
   URL; `PAGES_BASE_URL` overrides it for a custom domain).
-- `public/sw.js` precaches the shell (`./`, `site.webmanifest`, `logo.svg`)
+- `public/sw.js` precaches the shell (`./`, `privacy/`, `site.webmanifest`, `logo.svg`)
   and every file in `precache.json` at install, then serves `_next/static/**`
   cache-first, `ml/**` (the models and their runtime, none precached) cache-first in a separate cache that outlives builds, and the shell network-first, one cache per build
   (`NEXT_PUBLIC_BUILD_ID`); a new build's worker deletes the previous builds'
@@ -608,9 +610,22 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   `scripts/precache-manifest.mjs` after `next build`, which lists
   `out/_next/static/**` without source maps into `out/precache.json`; a
   build without the manifest (`next dev`) logs a warning and caches on
-  demand instead. A cached `_next/static` hit goes out as a fresh `Response`
+  demand instead. Every answer goes out as a fresh `Response`
   copy so the request's `#params=` fragment, which Turbopack's worker chunk
-  boots from, survives. Offline, the shell is matched whatever the query.
+  boots from, survives. Offline, the shell is matched whatever the query. Two
+  requests for the same `ml/` file at once take turns (`mlAsset`), so the second
+  gets the first's copy instead of a download of its own.
+- The worker adds `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` to everything it serves
+  (`isolated`), when serving, never to what it stores; a response of status 0
+  and the share's redirect pass untouched. A page opened through it is
+  cross-origin isolated, and there the model runs on
+  `min(hardwareConcurrency - 1, 4)` Wasm threads (`inferenceThreads` in
+  `exposure/ml/runtimeSupport.ts`, asked by the page and by the ML workers
+  alike). It stays on one thread on the first visit and after a hard reload,
+  which the worker does not serve, on WebKit, and where WebGPU does the work.
+  Nothing ever reloads a page to gain isolation
+  ([why](../explanation/design-decisions.md#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads)).
 - The manifest's `share_target` POSTs the shared files as multipart field
   `photos` to `share-target/` under the scope; nothing is served there. The
   worker answers that one POST itself: it keeps every non-empty file in the
@@ -621,7 +636,8 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   in order and empties the cache (`exposure/sharedPhotos.ts`), and hands them
   to the picker as if chosen there (`usePickedPhotos.addShared`); a share that
   delivered nothing shows the `share-empty` notice.
-- Response headers cannot be set on GitHub Pages, so the CSP is a `<meta>`
+- GitHub Pages sets no response headers, and the first page comes from it, not
+  from the worker, so the CSP is a `<meta>`
   tag and a frame-busting script deters casual framing in place of
   `frame-ancestors` (a sandboxed frame that forbids top navigation defeats
   it; no header is available to close that gap).

@@ -41,7 +41,7 @@ _Unchanged_, _Blur a little_ or _Blur a lot_. Statues and reliefs that the
 model takes for people are never blurred; someone who stands perfectly
 still is treated like one. **Search** is how hard they are looked for: _Fast_
 misses small, far-away people, _Thorough_ takes several times longer. The first
-use downloads the model and its runtime (about 83 MB) once; everything runs on your device.
+use downloads the model and its runtime (up to about 83 MB) once; everything runs on your device.
 Expect a minute or more for a dozen photos, longer on a phone.
 
 ## Turn the people in one photo into ghosts
@@ -51,7 +51,7 @@ card appears in place of the burst settings: **Turn people into ghosts**. The ap
 motion blur, a smear, liquid or smoke, while the rest of the scene stays
 sharp.
 
-- **First time:** a detection model and its runtime, about 83 MB, are downloaded
+- **First time:** a detection model and its runtime, up to about 83 MB, are downloaded
   once, with a progress bar, and kept on your device. After that the mode also
   works offline.
 - **Detection** has two settings on the card: _thorough_ (the default) also

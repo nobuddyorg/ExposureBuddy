@@ -18,9 +18,9 @@ OpenCV.js would have given ORB, `findHomography` and `warpPerspective` for free,
 
 Plain TypeScript over typed arrays keeps the whole pipeline in one language, debuggable in the browser and in Node, and, decisively, **testable the way the rest of the project is tested**: every kernel runs under Vitest on a synthetic image with a known answer, carries property tests where a property is easy to state, and sits on the mutation-testing list, none of which is possible for code inside a WASM blob. The cost is speed. Measured on a laptop, a twelve-frame burst at a working long edge of 1600 px aligns and stacks in a few seconds with the worker pool; a fifty-frame burst on a phone is tens of seconds. That is acceptable for an MVP, and the hard rule that `vision/` is pure keeps the door open: a kernel can be swapped for a WASM or GPU implementation behind the same function signature and the same tests when a measurement says it is worth it.
 
-**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; the `.wasm` is 28.7 MB, its `.mjs` loader beside it) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers; the inpainting model (`lama-inpaint.q8.onnx`, 55.8 MB, [below](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) only when someone opts in to the learned fill. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-2`; adding the inpainting model, #71, needed no new one) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
+**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; a 14.8 MB `.wasm` for devices without a GPU to compute on and a 28.7 MB one for WebGPU, each with its `.mjs` loader) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 69 or 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers; the inpainting model (`lama-inpaint.q8.onnx`, 52.8 MB, [below](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) only when someone opts in to the learned fill. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-3`; adding the inpainting model, #71, needed no new one) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
 
-Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and the 28.7 MB binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Wasm runs on one thread: GitHub Pages cannot send the headers threads need. A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), or above 0.25 when its mask covers less than 512 of the model's 384² input pixels, a person the model sees small ([how that was measured](#why-any-person-the-search-keeps-counts-and-a-small-one-from-a-lower-score)), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/instances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. "Nobody found" means that no instance passed; there is no floor on how much of the photo the people cover. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
+Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and its binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Which build of the runtime a device gets, and on how many threads, is [below](#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads). A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), or above 0.25 when its mask covers less than 512 of the model's 384² input pixels, a person the model sees small ([how that was measured](#why-any-person-the-search-keeps-counts-and-a-small-one-from-a-lower-score)), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/instances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. "Nobody found" means that no instance passed; there is no floor on how much of the photo the people cover. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
 
 The effects themselves (`vision/effects/`) are plain kernels and keep every guarantee above: the people are lifted off the photo as a premultiplied float layer, the empty scene behind them is filled in from the colours around the hole (a coarse grid, spread inwards a ring at a time), the layer is blurred, smeared, displaced or dissolved, and laid back over that plate. Using one layer model for all four effects is what lets a ghost reach past the person's outline, which blending the effect with the photo through the mask could not.
 
@@ -29,7 +29,7 @@ The effects themselves (`vision/effects/`) are plain kernels and keep every guar
 - **What it is:** RF-DETR-Seg Small from Roboflow's `rfdetr` package (1.12.1), trained on COCO, with a DINOv2 backbone. Input `input` [1, 3, 384, 384], ImageNet-normalised RGB; outputs `dets` [1, 100, 4] (boxes, unused), `labels` [1, 100, 91] (class logits by COCO id, 1 is a person) and `masks` [1, 100, 96, 96] (mask logits).
 - **Licences:** the `rfdetr` code and the RF-DETR-Seg weights, every size, are Apache-2.0 (the package's licence table and `model_config.license`; only the detection sizes Atto, Femto, Pico, XL and 2XL are under PML 1.0); DINOv2 is Apache-2.0; `onnxruntime-web` is MIT. All three allow shipping the files in the app.
 - **The file:** `web/public/ml/rfdetr-seg-small.q8.onnx`, 53,814,833 bytes, SHA-256 `1e4c9a4fd69010ded17ad899eeb82e91ab77fd42935ecaf47d4aff681f82912c`. It is under GitHub's 100 MB limit, so it is committed whole, and `web/public/ml/` is excluded from the `check-added-large-files` hook for it (the owner's decision in #63).
-- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, is copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. With the model that is the 83 MB one-time download, fetched only when a photo is first searched for people.
+- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its plain build's `ort-wasm-simd-threaded.wasm`, 14,848,852 bytes, SHA-256 `4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d`, and its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, are copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. A device downloads one of the two; with the model that is 69 MB without WebGPU and 83 MB with it, once, fetched only when a photo is first searched for people.
 - **How it was made:** `python scripts/export-rfdetr-seg.py public/ml`, with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir` installed: `RFDETRSegSmall().export(opset_version=17)` at the fixed 384² input, then `MatMulNBitsQuantizer(bits=8, block_size=32, is_symmetric=True)` from `onnxruntime.quantization`, which stores the MatMul weights in 8 bits and computes in float. The script prints the shapes, the size and the SHA-256. A re-export is not byte-identical: the check for this change wrote 53,897,453 bytes with the same shapes, so the file in the repository is the one the benchmark measured, and a new export is a new model that gets a new benchmark run.
 - **Why q8:** in the spike (#62) it matched the 136 MB float file within a person on the benchmark, every node runs on WebGPU, and Wasm runs it as fast as float. Dynamic int8 (45 MB) leaves 271 nodes on the CPU under WebGPU; 4-bit (40 MB) lost 10 far people tiled; float16 weights (75 MB) are identical to float and the fallback if q8 misbehaves on a device.
 
@@ -208,6 +208,77 @@ One cache per build: the registration URL carries the build id, so each deploy i
 A worker that only caches what a controlled page asks for keeps a promise the README does not make: the first visit registers the worker after the page has loaded, so nothing is cached until the second visit, and the worker chunks are fetched only when a burst is combined, so combining offline works only for a visitor who combined online first. Precaching at install closes both gaps after one visit. The worker cannot find the bundle on its own, though: Turbopack hashes every chunk name, and the worker chunks are referenced from code, not from the HTML, so nothing but a manifest knows them. `scripts/precache-manifest.mjs` writes `out/precache.json` after `next build` (every file under `_next/static/**`, source maps excluded, sorted so a build is reproducible), and the install handler fetches it, with the build id as a cache buster, and adds the shell and every entry to that build's cache. The cost is about 1 MB on the first visit, downloaded once in the background; the hashed names make every later visit free. A missing manifest (`next dev` serves none) is a warning, not a broken app: the runtime strategies still fill the cache on demand.
 
 A chunk served from the cache is handed out as a fresh `Response` copy rather than the stored object. Turbopack's worker chunk reads its bootstrap config from `location.hash` (`#params=...`), and a browser sets a worker's location from the response's URL, which for a stored response is the cache key with the fragment gone; a copy has no URL of its own, so the browser attaches the request's, fragment included. Without the copy, any combine served from the cache (the second one online, every one offline) failed with "Missing worker bootstrap config".
+
+## Why the service worker isolates the page, and where Wasm gets threads
+
+ONNX Runtime can split a pass over several Wasm threads, but threads need shared
+memory, and a browser hands that out only to a page that arrived with
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy:
+require-corp`. GitHub Pages cannot send them. The app's own service worker can: it
+already answers every page and every worker script, so `isolated` in `sw.js` adds
+the two headers to each answer. Every file the app loads is its own, so
+`require-corp` blocks nothing, and Safari has no `credentialless`. The headers are
+added when serving, not when storing, so a page cached by an older worker is
+isolated too.
+
+**What it does not cover.** The model then runs on `min(cores - 1, 4)` threads,
+except:
+
+- **The first visit and a hard reload.** The worker does not serve those pages.
+  They run on one thread, as before. Reloading the first page by itself would gain
+  the threads and could drop photos already picked, so nothing reloads it; the
+  next visit is isolated.
+- **Safari and every browser on iOS.** WebKit bug
+  [322883](https://bugs.webkit.org/show_bug.cgi?id=322883), open in December 2026,
+  reports that module workers started at the same time through a service worker can
+  fail to load on macOS Safari up to 27.2, and ONNX Runtime starts its threads that
+  way. One comment there passes on that iOS 27.3 did not show it. Nobody here could
+  try a real Safari, so `inferenceThreads` keeps WebKit on one thread. Lift that
+  after a check on a device.
+- **WebGPU.** The GPU does the work, so the runtime stays on one thread there.
+
+Threads that never start would leave ONNX Runtime waiting without a limit, so with
+threads `env.wasm.initTimeout` ends the run with an error after a minute. With several
+threads the movers are searched by one worker instead of two: one pass over all
+cores holds one model. `useExposure` and the ML workers ask the same function,
+so an isolated page that is held to one thread keeps its second worker.
+
+**A later worker must keep the headers.** A page that is open and isolated accepts
+only worker scripts that carry them. In a trial with a worker that had dropped them,
+Chromium and Firefox refused every new worker until the next navigation; WebKit did not.
+
+**Two builds of the runtime.** The WebGPU build also computes on Wasm, but it is
+28.7 MB against 14.8 MB for the plain one, which gives the same numbers. A
+worker asks for a GPU adapter once: without one it fetches the plain build, with one
+the WebGPU build. If the plain build cannot be fetched, it takes the other: a device
+that cached the WebGPU build and later gets no adapter still works offline. A Safari
+that offers WebGPU gets the WebGPU build. The upstream reports of memory
+trouble with the larger build on iOS contradict each other, so this change claims
+nothing about them. The app was run in headless Chromium for this, not on a phone.
+
+**When the GPU fails after all.** ONNX Runtime moves to Wasm by itself only where
+there is no adapter. A device that is refused or lost in the middle of a run (memory,
+a driver reset) used to end on the error screen. `openWithFallback`
+(`exposure/ml/gpuFallback.ts`) now frees the session, opens the model again on Wasm
+and repeats that one pass; the rest of the run stays there. It keeps the WebGPU
+build, since a worker can start only one runtime, and one thread. Tried in the app
+with Chromium's software adapter, once with the device refused and once with it
+destroyed after the third submit: both ended in a result, with the runtime fetched
+once.
+
+**Measured in the app.** One 2000 × 1126 street photo, searched at 1600 × 901, from
+the click to the picture, in headless Chromium without WebGPU on four cores that
+a test run was using as well (load average 4.8 to 6.6). The picture was the same to
+the last pixel in every run.
+
+| Search | Before, any visit | First visit: plain build, one thread | Later visits: plain build, three threads |
+| --- | --- | --- | --- |
+| Fast, 1 pass, three rounds | 11.0 to 12.1 s | 9.5 s | 8.1 to 9.0 s |
+| Thorough, 19 passes, one round | 78.6 and 83.2 s | 74.6 s | 58.6 s |
+
+Threads only help where cores are free. At a load of 12 to 31 on the same four cores,
+three threads took 14.8 to 41.5 s for the fast search and one thread 13.7 to 47.8 s, with
+no clear order between them.
 
 ## Why shared photos reach the picker through the service worker and Cache Storage
 
@@ -609,6 +680,7 @@ The four ways out the issue named, each measured before it was kept or left:
 - **The new segmenter (#63)**, already in: fast reads every photo in one 384² pass, which takes 2.6 to 3.2 s on one Wasm thread here, where DeepLab needed many 257 px tiles; thorough adds four tiles on this fixture and nine on a 4:3 photo at the 960 px alignment size. It took Blur fast from 59.4 s to 41 to 47 s; the model's load and the first photo are 6 to 7 s of the search. With WebGPU the passes should be much faster; there is no GPU here to measure it.
 - **Searching only the frames Blur smears: left out.** Every stacked frame is searched, not only the eight the trails sample, because the masks also take the movers out of the background: the stack session uses them only once every frame has one (a frame without might show a mover where the others do not), and the median over the frames that show no mover is what clears a crowd. Searching only the samples would save 4 of 12 searches here, about 11 s, and 42 of 50 on a long burst, and would put every mover of the other frames back into the background. Fewer samples would not save time either: drawing the trails took 0.5 to 1.1 s of a run.
 - **Spreading the search over workers: kept, two on Wasm.** Each worker loads its own model, so a prototype split the twelve photos over one, two and three workers and read the renderer's memory while they searched: one took 36.4 to 38.4 s, at about 820 MB steady and 1.1 GB at the peak (the page alone held 275 MB); two took 21.7 to 25.4 s for about 200 MB more steady and 230 MB more at the peak; three took 21.2 to 37.9 s for 1.4 to 2.2 GB more. Two is where four shared cores stop paying, and the third model's memory was out of proportion, so `moverFinders` allows at most two. A worker past the first is started only on Wasm, only when the pool has a second worker, and only while its model, counted at 256 MiB (`FINDER_BYTES`), takes at most a quarter of the memory budget, the share the align decodes and the kept masks are held to: a device that reports less than 4 GiB, or a phone that reports nothing (768 MiB), searches on one. On WebGPU it stays one: the GPU runs one pass at a time however many workers ask, and each worker would upload its own copy of the model. The search became its own request (`movers-search`: decode and model, on every worker); `movers-masks` (moving the masks onto the reference, the statue test, the trails) runs on the first alone, since it needs every photo. Phones are not measured.
+- **Since the page is isolated** ([above](#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads)), one worker searches where the model gets several threads. The numbers here are for one thread per worker, as the first visit and WebKit still have it.
 - **Keeping the masks across runs**: already there since the start-over change ([above](#why-a-second-run-of-the-same-photos-takes-the-alignment-and-the-masks-over)); a second run with another standing blur takes 3.5 to 4.3 s, nothing searched.
 
 The picker says what the table says: about 1.5 to 3 s per photo with fast on a laptop, five times that or more with thorough, longer on a phone.
@@ -826,7 +898,7 @@ owner then decided the three open questions, and the app ships it as a switch:
 - **The gain:** a quarter less error and real texture on single people, at a tie
   on crowds, justifies the model as an opt-in the user chooses, because it
   invents content. The surround fill stays the default.
-- **The cost:** 55.8 MB more, downloaded only when the user first opts in, and
+- **The cost:** 52.8 MB more, downloaded only when the user first opts in, and
   one to two and a half minutes per result on a desktop on Wasm, with WebGPU
   used where the device has it.
 
@@ -840,16 +912,29 @@ owner then decided the three open questions, and the app ships it as a switch:
 - **Licences:** the code is Apache-2.0 (`advimman/lama`); the weights are
   Apache-2.0 by the repository that publishes them (the owner's decision above);
   Carve's port is Apache-2.0; `onnxruntime-web` is MIT.
-- **The file:** `web/public/ml/lama-inpaint.q8.onnx`, 55,806,662 bytes, SHA-256
-  `f729ac0d7f91ce04f05efc36f687966bb12c68469cb3ba37191edf66433228ce`, committed
+- **The file:** `web/public/ml/lama-inpaint.q8.onnx`, 52,822,233 bytes, SHA-256
+  `f5e5627346a1d800ef93700092d3c92b7d1b15ae2dba1cf84222b827f757a399`, committed
   whole under the same `check-added-large-files` exclude as the people model.
 - **The runtime:** the same `onnxruntime-web` 1.31.1 build and binary as the
-  people model, in a worker of its own (`fill.worker.ts`), so the 28.7 MB binary
+  people model, in a worker of its own (`fill.worker.ts`), so the binary
   is fetched once for both and the burst workers carry neither.
 - **How it was made:** `python -I scripts/quantize-lama-inpaint.py
-  lama_fp32.onnx public/ml`, which checks the port's SHA-256 and writes the same
-  bytes on every run ([below](#the-candidates-and-their-licences) for what it
-  quantizes and why).
+  lama_fp32.onnx public/ml`, which checks the port's SHA-256, quantizes it
+  ([below](#the-candidates-and-their-licences) for what and why), fixes the batch
+  size to 1 and folds the shape arithmetic with `onnxsim`. The folded sine tables
+  depend on the machine: a run with the pinned versions wrote a file of the same
+  size with SHA-256
+  `d9b0469fea863a9067076766b0432fa69fb57981756ab7b3af80b2d9669abef1`, different
+  from the committed one in five constant tables by at most 1.2 × 10⁻⁷.
+- **Why the batch size is fixed:** the port leaves it open, so 17,703 nodes, 7,054
+  constants and 1,188 `Shape` nodes among them, stay in the graph and ONNX Runtime
+  works through them at every opening. Folded, 3,254 nodes are left. In Node, on
+  ONNX Runtime Web's WebGPU build and one Wasm thread, on four shared cores under
+  heavy load, the old file opened in 38.0 s and the new one in 1.5 s; the passes
+  took 58.8 and 64.6 s, which is the load, not the model (an earlier, quieter run of
+  a rebuilt file: 15.4 and 0.6 s to open). On a 512² crop of a real photo with an
+  elliptical hole the two outputs differ by at most 0.0026 of 255 levels, and 5 of
+  786,432 values differ once rounded. It has not been run on WebGPU.
 
 ### How the app runs it, and why a switch before combining
 
@@ -887,7 +972,7 @@ picture, and the result says why in an alert; only Cancel ends the run.
 
 **Measured in the app.** The e2e fixture (`burst-crowd`, four 480 × 360 frames
 at Low, 471 × 344 after the crop, 2.9 % unseen, one pass), headless Chromium
-without WebGPU on four shared cores: 15.5 s to fetch the model from the local
+without WebGPU on four shared cores, before the batch size was fixed: 15.5 s to fetch the model from the local
 server and open it, then 21.0 s for the pass and the render, about 50 s from
 _Combine_ to the result. The cathedral at Standard (858 × 1526, 8.7 % unseen)
 through `createFillService` in Node, on the same Wasm build and one thread:
@@ -1007,10 +1092,12 @@ What the numbers say:
   streaks by eye. **AOT-GAN** is LaMa's equal in luma and worse in colour than
   the surround fill on the crowds, as slow as LaMa, with weights of unclear
   provenance.
-- **8 bits keep LaMa's quality** and bring it from 208 MB to 55.8 MB, within
+- **8 bits keep LaMa's quality** and bring it from 208 MB to 55.8 MB (52.8 MB
+  since its shape arithmetic was folded), within
   the size the people model set; on top of the 83 MB the movers search already
   fetches.
-- **It is slow on Wasm**: 16 s to open the session and about 21.5 s per 512²
+- **It is slow on Wasm**: 16 s to open the session (since cut, see
+  [above](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) and about 21.5 s per 512²
   pass on a desktop's core, so one to two and a half minutes for this burst, at
   either size. A phone was not measured, and neither was WebGPU, which would
   change this most.
