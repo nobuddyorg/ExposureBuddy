@@ -375,7 +375,7 @@ The picker's **Moving things** setting (`Classic`, `Remove`, `Blur`, and how har
 search; with `Blur` also what becomes of people who stand about) starts the single-photo worker after the frames are
 aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
 `movers-search` with a run of neighbouring photos (the reference and the
-stacked frames, in that order): it decodes each at the alignment size and finds people, vehicles and
+stacked frames, in the order they were picked, whatever order they finished aligning in): it decodes each at the alignment size and finds people, vehicles and
 animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
 `bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
 with one model load and the same regions as the single-photo mode, keeping every
@@ -418,7 +418,7 @@ around it (`effects/inpaint.ts`) at the first render. `Remove` stops there and
 opens with the ghosts and the glow at 0 (`openingCompositeParams`), so the
 render is that background. With `Blur` the same request
 takes up to eight frames evenly spread over the
-burst (`pipeline/blurFrames.ts`), follows each mover from one sample to the next
+burst (`pipeline/blurFrames.ts`), in burst order, follows each mover from one sample to the next
 by the centre of its mask area (`pipeline/trackAreas.ts`: nearest plausible
 pair first, a step of at most 40 % of the long edge, an area that changes by
 less than three times), decodes and aligns those frames at the working size and

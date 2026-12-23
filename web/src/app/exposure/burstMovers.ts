@@ -284,14 +284,15 @@ export async function findBurstMovers(
 ): Promise<MoversTrail | undefined> {
   const { files, reference, kept } = run;
   const { options, working, alignment } = burst;
-  const photos: StackedPhoto[] = [
-    { key: 'reference', file: files[reference], homography: IDENTITY() },
-    ...[...alignment.placements].map(([key, { homography }]) => ({
-      key,
-      file: files[key],
-      homography,
-    })),
-  ];
+  // In burst order, whatever order the frames finished aligning in: the trails follow a mover from one photo to the next.
+  const photos = files.flatMap((file, index): StackedPhoto[] => {
+    if (index === reference)
+      return [{ key: 'reference', file, homography: IDENTITY() }];
+    const placement = alignment.placements.get(index);
+    return placement
+      ? [{ key: index, file, homography: placement.homography }]
+      : [];
+  });
   const settled = await settleMovers(run, {
     photos,
     working,
