@@ -6,7 +6,7 @@ import { dilateMask } from '../../vision/effects/dilateMask';
 import { PAINTED_IN, PAINTED_OUT } from '../../vision/effects/peopleEdit';
 import { indices } from '../../vision/indices';
 import type { GrayImage } from '../../vision/types';
-import { maskPalette, maskPixels, rgbaWord } from '../Result/rgbaWords';
+import { CLEAR, maskPixels, rgbaWord } from '../Result/rgbaWords';
 
 type Rgb = readonly [number, number, number];
 
@@ -28,13 +28,8 @@ const COVERED = {
 };
 const LEFT_OUT = {
   outline: rgbaWord([...EXCLUDED, OUTLINE_ALPHA]),
-  inside: rgbaWord([...EXCLUDED, 0]),
+  inside: CLEAR,
 };
-const PAINT_TINTS = maskPalette((cell) => {
-  if (cell === PAINTED_IN) return [...INCLUDED, PAINT_ALPHA];
-  if (cell === PAINTED_OUT) return [...EXCLUDED, PAINT_ALPHA];
-  return [0, 0, 0, 0];
-});
 
 /** How wide the outline is drawn, in pixels of a `found`-sized overlay. */
 function outlineWidth(found: FoundInstances): number {
@@ -98,5 +93,9 @@ export function detectionPixels(
 
 /** The tint over the single photo's painted cells: the accent where painted in, grey where painted out, clear elsewhere. */
 export function paintedTint(painted: GrayImage): Uint8ClampedArray {
-  return maskPixels(painted, PAINT_TINTS);
+  return maskPixels(painted, (cell) => {
+    if (cell === PAINTED_IN) return rgbaWord([...INCLUDED, PAINT_ALPHA]);
+    if (cell === PAINTED_OUT) return rgbaWord([...EXCLUDED, PAINT_ALPHA]);
+    return CLEAR;
+  });
 }
