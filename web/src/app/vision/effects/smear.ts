@@ -1,3 +1,4 @@
+import { indices } from '../indices';
 import type { GrayImage, Point, RgbaImage, Size } from '../types';
 
 const CHANNELS = 3;
@@ -40,47 +41,42 @@ export interface Mover {
 
 /** Adds `mover` to `sum`, spread evenly along `path`: a streak, as a long exposure would have drawn it, the weight as its opacity. */
 export function addSmear(sum: SmearSum, mover: Mover, path: Path): void {
-  const stamps = Math.min(
-    MAX_STAMPS,
-    Math.max(1, Math.ceil(Math.hypot(path.dx, path.dy)) + 1),
-  );
-  const start = path.centred ? -0.5 : 0;
-  for (let stamp = 0; stamp < stamps; stamp += 1) {
-    const along = stamps === 1 ? 0 : stamp / (stamps - 1) + start;
-    const offset = {
-      x: Math.round(along * path.dx),
-      y: Math.round(along * path.dy),
-    };
-    addStamp(sum, mover, { offset, share: 1 / stamps });
-  }
+  const { frame, weight, origin } = mover;
+  const stamps = stampsAlong(path);
+  const share = 1 / stamps.length;
+  weight.data.forEach((value, pixel) => {
+    if (value === 0) return;
+    const x = origin.x + (pixel % weight.width);
+    const y = origin.y + Math.floor(pixel / weight.width);
+    const source = (y * frame.width + x) * RGBA;
+    const covered = value / OPAQUE;
+    const coverage = covered * share;
+    const red = frame.data[source] * covered * share;
+    const green = frame.data[source + 1] * covered * share;
+    const blue = frame.data[source + 2] * covered * share;
+    for (const stamp of stamps) {
+      const column = x + stamp.x;
+      const row = y + stamp.y;
+      if (column < 0 || column >= sum.width || row < 0 || row >= sum.height)
+        continue;
+      const target = row * sum.width + column;
+      sum.coverage[target] += coverage;
+      sum.colour[target * CHANNELS] += red;
+      sum.colour[target * CHANNELS + 1] += green;
+      sum.colour[target * CHANNELS + 2] += blue;
+    }
+  });
 }
 
-/** Adds `share` of the mover, moved by `offset`; what falls outside `sum` is dropped. */
-function addStamp(
-  sum: SmearSum,
-  { frame, weight, origin }: Mover,
-  stamp: { readonly offset: Point; readonly share: number },
-): void {
-  const { offset, share } = stamp;
-  const left = origin.x + offset.x;
-  const top = origin.y + offset.y;
-  const firstColumn = Math.max(0, -left);
-  const lastColumn = Math.min(weight.width, sum.width - left);
-  const lastRow = Math.min(weight.height, sum.height - top);
-  for (let row = Math.max(0, -top); row < lastRow; row += 1) {
-    const weightRow = row * weight.width;
-    const sourceRow = (origin.y + row) * sum.width + origin.x;
-    const targetRow = (top + row) * sum.width + left;
-    for (let column = firstColumn; column < lastColumn; column += 1) {
-      const value = weight.data[weightRow + column];
-      if (value === 0) continue;
-      const covered = value / OPAQUE;
-      const source = (sourceRow + column) * RGBA;
-      const target = targetRow + column;
-      sum.coverage[target] += covered * share;
-      for (let channel = 0; channel < CHANNELS; channel += 1)
-        sum.colour[target * CHANNELS + channel] +=
-          frame.data[source + channel] * covered * share;
-    }
-  }
+/** Where the copies of a mover lie along `path`, relative to it: one per pixel of the way, up to MAX_STAMPS. */
+function stampsAlong(path: Path): Point[] {
+  const steps = Math.min(
+    MAX_STAMPS - 1,
+    Math.ceil(Math.hypot(path.dx, path.dy)),
+  );
+  const start = path.centred ? -0.5 : 0;
+  return indices(steps + 1).map((stamp) => {
+    const along = steps === 0 ? 0 : stamp / steps + start;
+    return { x: Math.round(along * path.dx), y: Math.round(along * path.dy) };
+  });
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptySmearSum } from '../effects/smear';
+import { rectMask } from '../effects/effects.test-support';
+import { featherMask, resizeMask } from '../effects/mask';
+import { addSmear, emptySmearSum } from '../effects/smear';
 import { addTrailFrame } from './trail';
 import { MIN_TRACKED_AREA, trackAreas, type TrackedArea } from './trackAreas';
-import type { GrayImage, RgbaImage } from '../types';
+import type { GrayImage, Rect, RgbaImage, Size } from '../types';
 
 const WORKING = { width: 400, height: 200 };
 const MASK = { width: 200, height: 100 };
@@ -171,5 +173,85 @@ describe('addTrailFrame', () => {
       { standingBlur: 0 },
     );
     expect(sum.coverage.every((value) => value === 0)).toBe(true);
+  });
+
+  /** The sums of `addTrailFrame` for one mover, and of its weight stretched and softened by `edge` pixels over the whole picture. */
+  const sumsOf = (
+    mover: { readonly grid: Size; readonly rect: Rect },
+    size: Size,
+    edge: number,
+  ) => {
+    const { grid, rect } = mover;
+    const mask = rectMask(grid.width, grid.height, rect);
+    const pixels = Array.from(mask.data.keys()).filter(
+      (pixel) => mask.data[pixel] > 0,
+    );
+    const image = frame(200, size);
+    const area: TrackedArea = {
+      pixels,
+      centre: { x: 0, y: 0 },
+      step: { x: 3, y: 2 },
+      standing: false,
+    };
+    const cut = emptySmearSum(size);
+    addTrailFrame(
+      cut,
+      {
+        image,
+        moving: [area],
+        standing: { ...grid, data: new Uint8Array(mask.data.length) },
+      },
+      { standingBlur: 0 },
+    );
+    const whole = emptySmearSum(size);
+    const scale = size.width / grid.width;
+    addSmear(
+      whole,
+      {
+        frame: image,
+        weight: featherMask(resizeMask(mask, size), edge),
+        origin: { x: 0, y: 0 },
+      },
+      { dx: 3 * scale, dy: 2 * scale, centred: false },
+    );
+    return { cut, whole };
+  };
+
+  it('cuts the mover out without losing any of its soft edge, in the middle and at every side of the picture', () => {
+    const grid = { width: 20, height: 12 };
+    for (const [x, y] of [
+      [8, 5],
+      [0, 5],
+      [17, 5],
+      [8, 0],
+      [8, 9],
+      [0, 0],
+      [17, 9],
+    ]) {
+      const mover = { grid, rect: { x, y, width: 3, height: 3 } };
+      const { cut, whole } = sumsOf(mover, { width: 50, height: 30 }, 1);
+      expect(cut).toEqual(whole);
+    }
+  });
+
+  it('keeps the wider soft edge of a large picture whole, too', () => {
+    const mover = {
+      grid: { width: 160, height: 4 },
+      rect: { x: 70, y: 1, width: 5, height: 2 },
+    };
+    const { cut, whole } = sumsOf(mover, { width: 1600, height: 40 }, 2);
+    expect(cut).toEqual(whole);
+  });
+
+  it('draws nothing for a mover of no pixels', () => {
+    const { cut } = sumsOf(
+      {
+        grid: { width: 20, height: 12 },
+        rect: { x: 0, y: 0, width: 0, height: 0 },
+      },
+      { width: 50, height: 30 },
+      1,
+    );
+    expect(cut.coverage.every((value) => value === 0)).toBe(true);
   });
 });

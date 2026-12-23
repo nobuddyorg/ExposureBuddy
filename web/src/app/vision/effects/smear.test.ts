@@ -125,6 +125,46 @@ describe('addSmear', () => {
     }
   });
 
+  it('takes a mover cut to its own rectangle from its place in the frame, and drops what leaves the picture on any side', () => {
+    // Each pixel of the frame has a colour of its own: red its column, green its row.
+    const frame = frameOf(0);
+    for (let pixel = 0; pixel < SIZE.width * SIZE.height; pixel += 1)
+      frame.data.set(
+        [pixel % SIZE.width, Math.floor(pixel / SIZE.width)],
+        pixel * 4,
+      );
+    const cut = {
+      width: 3,
+      height: 2,
+      data: Uint8Array.of(0, 255, 0, 0, 0, 255),
+    };
+    // From (30, 6): column 31 of row 6 and column 32 of row 7.
+    const mover = { frame, weight: cut, origin: { x: 30, y: 6 } };
+    const targets = (dx: number, dy: number) => {
+      const sum = emptySmearSum(SIZE);
+      addSmear(sum, mover, { dx, dy, centred: false });
+      const at = (x: number, y: number) => {
+        const pixel = y * SIZE.width + x;
+        return [...sum.colour.subarray(pixel * 3, pixel * 3 + 2)].map(
+          Math.round,
+        );
+      };
+      const total = sum.coverage.reduce((all, value) => all + value, 0);
+      return { at, total };
+    };
+    const still = targets(0, 0);
+    expect([still.at(31, 6), still.at(32, 7)]).toEqual([
+      [31, 6],
+      [32, 7],
+    ]);
+    expect(still.total).toBeCloseTo(2);
+    // Copies one pixel apart: how many of the two pixels' own stay inside, going right, left, down and up.
+    expect(targets(20, 0).total).toBeCloseTo((9 + 8) / 21);
+    expect(targets(-39, 0).total).toBeCloseTo((32 + 33) / 40);
+    expect(targets(0, 8).total).toBeCloseTo((4 + 3) / 9);
+    expect(targets(0, -9).total).toBeCloseTo((7 + 8) / 10);
+  });
+
   it('adds each colour channel, weighted by its share of the streak, to its own place only', () => {
     const sum = emptySmearSum(SIZE);
     addSmear(sum, at(frameOf(10, 20, 30), dotAt(5, 3)), {
