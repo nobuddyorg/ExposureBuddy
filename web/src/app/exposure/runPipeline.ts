@@ -220,6 +220,7 @@ export async function runPipeline(
             id: nextId(),
             features: decoded.features,
             squares: decoded.squares,
+            smoothingRadius: decoded.smoothingRadius,
           },
           { signal },
         ),

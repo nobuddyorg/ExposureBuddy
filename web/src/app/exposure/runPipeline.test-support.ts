@@ -60,6 +60,7 @@ export function alignHandler(): FakeHandler {
           passes: 1,
           features: FEATURES,
           sharpness: verdict === 'blur' ? SOFT : CRISP,
+          smoothingRadius: 1,
         },
         transfer: [image.data.buffer],
       };

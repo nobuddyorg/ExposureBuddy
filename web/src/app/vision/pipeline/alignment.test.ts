@@ -1,9 +1,13 @@
-import { SHARP_KERNEL } from '../warp/warp';
+import { SHARP_KERNEL, SOFT_KERNEL } from '../warp/warp';
 import { describe, expect, it } from 'vitest';
 
 import { toRgba as bandedToRgba } from '../image/banded';
+import { detectAndDescribe } from '../features/orb';
+import { mulberry32, standardNormal } from '../features/random';
 import { flatGray, texturedScene } from '../features/synthetic.test-support';
 import { identityHomography } from '../geometry/homography';
+import { boxBlurGray } from '../image/blur';
+import { matchDescriptors } from '../matching/hamming';
 import type { RansacResult } from '../types';
 import {
   MIN_INLIERS,
@@ -48,6 +52,36 @@ describe('alignToReference', () => {
       },
     });
     expect(outcome).toEqual({ kind: 'skipped', matches: 0, inliers: 0 });
+  });
+});
+
+describe('the smoothing before the feature search', () => {
+  const clean = texturedScene(200, 150, 3);
+  const random = mulberry32(8);
+  const noisy = {
+    ...clean,
+    data: clean.data.map((value) =>
+      Math.min(255, Math.max(0, value + 6 * standardNormal(random))),
+    ),
+  };
+
+  it('is chosen by the noise of the reference', () => {
+    expect(reference.smoothingRadius).toBe(0);
+    expect(analyseReference(toRgba(noisy)).smoothingRadius).toBe(1);
+  });
+
+  it('is the reference’s for a frame that is noisier than it, whose own noise still picks the kernel', () => {
+    const matchesAt = (radius: number) =>
+      matchDescriptors(
+        detectAndDescribe(boxBlurGray(noisy, radius)),
+        reference.features,
+      ).length;
+    const outcome = alignToReference(toRgba(noisy), reference, {
+      estimate: (source) => fit(source.length),
+    });
+    expect(matchesAt(0)).not.toBe(matchesAt(1));
+    expect(outcome.matches).toBe(matchesAt(0));
+    expect(outcome).toMatchObject({ kind: 'aligned', kernel: SOFT_KERNEL });
   });
 });
 

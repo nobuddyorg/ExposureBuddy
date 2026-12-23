@@ -340,8 +340,8 @@ tests drive it with in-process fakes that call those same handlers.
 
 The reference frame is decoded first (its dimensions and the frame count fix
 the working size, the align workers and the strips), its features and its
-squares are computed once, and both go out: the features and the squares (about
-2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
+squares are computed once, and both go out: the features, the blur radius they
+were found with and the squares (about 2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
 inside one align worker and then forwarded, still as a transferable, to the
 stack worker (`add-frame`), which applies the exposure gain against the
 reference and keeps its first strip. `drop-frame` forgets a frame again

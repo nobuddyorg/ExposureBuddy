@@ -89,6 +89,11 @@ describe('runPipeline', () => {
         (port) => port.sent.filter((m) => m.type === 'set-reference').length,
       ),
     ).toEqual([1, 1]);
+    // Every aligner looks for features in its frames the way the reference's were found.
+    for (const port of factory.aligners)
+      expect(port.sent.find((m) => m.type === 'set-reference')).toMatchObject({
+        smoothingRadius: 1,
+      });
     expect(factory.aligners.every((port) => port.terminated)).toBe(true);
     expect(stack.terminated).toBe(false);
 
