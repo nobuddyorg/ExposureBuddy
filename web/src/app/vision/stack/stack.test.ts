@@ -137,6 +137,31 @@ describe('stackFrames', () => {
     );
   });
 
+  it('gives every layer the same whatever order the frames come in', () => {
+    const size = { width: 1, height: 1 };
+    const colour = fc.tuple(fc.nat(255), fc.nat(255), fc.nat(255));
+    fc.assert(
+      fc.property(
+        fc
+          .array(colour, { minLength: 1, maxLength: 9 })
+          .chain((colours) =>
+            fc.tuple(
+              fc.constant(colours),
+              fc.shuffledSubarray(colours, { minLength: colours.length }),
+            ),
+          ),
+        ([colours, shuffled]) => {
+          const stackOf = (burst: readonly Rgb[]) =>
+            stackFrames(
+              burst.map((frame) => flatFrame(size, frame)),
+              { rect: { x: 0, y: 0, ...size } },
+            );
+          expect(stackOf(shuffled)).toEqual(stackOf(colours));
+        },
+      ),
+    );
+  });
+
   it('stacks only the rect, reading each frame at the rect offset', () => {
     const rect: Rect = { x: 2, y: 1, width: 5, height: 3 };
     const result = stackFrames(burstWithPerson(5), { rect });

@@ -21,6 +21,7 @@ import { cleanPixel } from './cleanBackground';
 import { hiddenFlagsOfRow, pixelColors } from './hiddenFrames';
 
 const RGB = 3;
+const CHANNELS = [0, 1, 2];
 const PROGRESS_STEP = 0.02;
 const HOLE = 255;
 
@@ -140,7 +141,7 @@ function stackRow(
   const flagHidden =
     hidden && hiddenFlagsOfRow(hidden, frames[0].image, rect.y + y);
   for (let x = 0; x < rect.width; x += 1) {
-    for (let channel = 0; channel < RGB; channel += 1) {
+    for (const channel of CHANNELS) {
       stackSample(work, {
         sourceRows,
         outputs,

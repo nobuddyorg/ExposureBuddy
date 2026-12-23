@@ -165,6 +165,16 @@ describe('addSmear', () => {
     expect(targets(0, -9).total).toBeCloseTo((7 + 8) / 10);
   });
 
+  it('reads nothing of the frame where the weight is 0, not even past its last row', () => {
+    const sum = emptySmearSum(SIZE);
+    // The second row of the cut-out lies below the picture; the way up carries it back in.
+    const weight = { width: 1, height: 2, data: Uint8Array.of(255, 0) };
+    const mover = { frame: frameOf(100), weight, origin: { x: 4, y: 9 } };
+    addSmear(sum, mover, { dx: 0, dy: -3, centred: false });
+    expect(sum.colour.some(Number.isNaN)).toBe(false);
+    expect(sum.colour[(7 * SIZE.width + 4) * 3]).toBeCloseTo(25);
+  });
+
   it('adds each colour channel, weighted by its share of the streak, to its own place only', () => {
     const sum = emptySmearSum(SIZE);
     addSmear(sum, at(frameOf(10, 20, 30), dotAt(5, 3)), {

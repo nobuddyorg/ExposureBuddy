@@ -81,17 +81,17 @@ export function denoiseBanded(layer: BandedRgb, noise: number): BandedRgb {
   const epsilon = (DENOISE_STRENGTH * noise) ** 2;
   const result = createBandedRgb(layer, layer.bandRows);
   const values = new Float32Array(width * height);
-  for (let channel = 0; channel < RGB; channel += 1) {
-    for (let y = 0; y < height; y += 1) {
+  const columns = indices(width);
+  const rows = indices(height);
+  for (const channel of indices(RGB)) {
+    for (const y of rows) {
       const row = rowOf(layer, y);
-      for (let x = 0; x < width; x += 1)
-        values[y * width + x] = row[x * RGB + channel];
+      for (const x of columns) values[y * width + x] = row[x * RGB + channel];
     }
     const smooth = guidedFilter(values, layer, radius, epsilon);
-    for (let y = 0; y < height; y += 1) {
+    for (const y of rows) {
       const row = rowOf(result, y);
-      for (let x = 0; x < width; x += 1)
-        row[x * RGB + channel] = smooth[y * width + x];
+      for (const x of columns) row[x * RGB + channel] = smooth[y * width + x];
     }
   }
   return result;

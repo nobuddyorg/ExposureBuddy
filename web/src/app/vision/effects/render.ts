@@ -1,3 +1,4 @@
+import { indices } from '../indices';
 import { featherMask, growRect, maskBounds } from './mask';
 import { dilateMask } from './dilateMask';
 import { blurAlongLine } from './lineBlur';
@@ -78,10 +79,11 @@ function noiseOffsets(
   const span = { start: region.x, length: region.width, scale };
   const noiseX = noiseRows(span, NOISE_SEEDS.x);
   const noiseY = noiseRows(span, NOISE_SEEDS.y);
+  const columns = indices(region.width);
   return (y, offsets) => {
     noiseX(y, offsets.x);
     noiseY(y, offsets.y);
-    for (let column = 0; column < region.width; column += 1) {
+    for (const column of columns) {
       const offset = offsetAt(offsets.x[column], offsets.y[column]);
       offsets.x[column] = offset.x;
       offsets.y[column] = offset.y;
@@ -120,9 +122,11 @@ function smoke(
     { start: region.x, length: region.width, scale: wisp },
     NOISE_SEEDS.dissolve,
   );
-  for (let y = region.y; y < region.y + region.height; y += 1) {
+  const columns = indices(region.width);
+  for (const row of indices(region.height)) {
+    const y = region.y + row;
     wispsOfRow(y, noise);
-    for (let column = 0; column < region.width; column += 1) {
+    for (const column of columns) {
       const keep = smokeKeep(strength, noise[column]);
       const offset = (y * layer.width + region.x + column) * 4;
       for (let channel = 0; channel < 4; channel += 1)

@@ -44,7 +44,8 @@ web/src/app/
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
                    paints; ghostMaskRows: feathered and stretched over the rows at a render), in-place blur; the background
-                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
+                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it);
+                   the sort of a pixel's values and what is read off it (sortBytes)
     effects/       the single-photo mode's kernels: how hard to look (detectionDetail), the detection's regions (tiles), input tensor
                    (detectionInput) and instance masks (instanceMask: one instance cut to its bounds, and whether a pixel is on it;
                    findInstances: found in one pass, with their scores, over shared bilinear taps; instances: merged across passes, in

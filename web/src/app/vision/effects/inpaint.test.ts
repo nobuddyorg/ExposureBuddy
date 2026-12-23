@@ -27,6 +27,13 @@ describe('fillHole', () => {
     expect(pixelOf(filled, 15, 10)).toEqual([60, 120, 180, 255]);
   });
 
+  it('fills a hole at the lower edge of a scene whose height is no whole number of cells', () => {
+    // 322 pixels make cells of 3: the fourth row of cells holds one row of pixels.
+    const image = solidImage(322, 10, [60, 120, 180]);
+    const hole = rectMask(322, 10, { x: 150, y: 4, width: 12, height: 6 });
+    expect(fillHole(image, hole)).toEqual(image);
+  });
+
   it('leaves every pixel outside the hole as it was', () => {
     const image = withRect(
       solidImage(40, 30, [60, 120, 180]),
