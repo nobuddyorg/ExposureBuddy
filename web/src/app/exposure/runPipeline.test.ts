@@ -347,6 +347,14 @@ describe('runPipeline', () => {
     expect(factory.aligners.map((port) => port.terminations)).toEqual([1]);
   });
 
+  it('fails when the stack worker does not start while the reference is still decoding', async () => {
+    const { factory, result } = run(['ok', 'ok']);
+    factory.stacks[0].emitError('Failed to load worker script');
+    await expect(result).rejects.toMatchObject({
+      failure: { kind: 'unknown', message: 'Failed to load worker script' },
+    });
+  });
+
   it('reports a burst with no common area as its own failure', async () => {
     const stack = stackHandler();
     const { result } = run(['ok', 'ok'], {

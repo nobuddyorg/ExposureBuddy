@@ -15,7 +15,7 @@ export interface FakePort extends WorkerPort {
   readonly terminated: boolean;
   /** Delivers a message as if the worker had posted it. */
   emit(message: WorkerMessage): void;
-  /** Fails the worker outright, as a script that does not load would. */
+  /** Fails the worker outright, as a script that does not load would; remembered like `portFromWorker` does until it has answered. */
   emitError(message: string): void;
 }
 
@@ -57,8 +57,12 @@ function delivered<Message>(
 export function createFakePort(handle: FakeHandler): FakePort {
   const listeners = new Set<(message: unknown) => void>();
   const errorListeners = new Set<(message: string) => void>();
-  const post = (message: WorkerMessage) =>
+  let answered = false;
+  let startFailure = '';
+  const post = (message: WorkerMessage) => {
+    answered = true;
     listeners.forEach((listener) => listener(message));
+  };
   const port: FakePort = {
     sent: [],
     transfers: [],
@@ -67,8 +71,10 @@ export function createFakePort(handle: FakeHandler): FakePort {
       return port.terminations > 0;
     },
     emit: post,
-    emitError: (message) =>
-      errorListeners.forEach((listener) => listener(message)),
+    emitError(message) {
+      if (!answered) startFailure = message;
+      errorListeners.forEach((listener) => listener(message));
+    },
     postMessage(message, transfer = []) {
       const request = delivered(message, transfer) as WorkerMessage &
         Record<string, unknown>;
@@ -99,6 +105,7 @@ export function createFakePort(handle: FakeHandler): FakePort {
     },
     onError(listener) {
       errorListeners.add(listener);
+      if (startFailure) queueMicrotask(() => listener(startFailure));
       return () => errorListeners.delete(listener);
     },
     terminate() {

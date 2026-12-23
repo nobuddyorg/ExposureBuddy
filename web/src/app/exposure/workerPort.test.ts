@@ -195,6 +195,46 @@ describe('portFromWorker', () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
+  it('rejects a request made after the worker failed to start', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(errorEvent('Failed to load worker script'));
+    await expect(request(port, { type: 'crop', id: 1 })).rejects.toThrow(
+      'Failed to load worker script',
+    );
+  });
+
+  it('does not hold a stray error against a worker that has answered', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(messageEvent('progress'));
+    worker.dispatchEvent(errorEvent('stray'));
+    const listener = vi.fn();
+    port.onError(listener);
+    await Promise.resolve();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('leaves a listener alone that unsubscribed before it heard of the failed start', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(errorEvent('boom'));
+    const listener = vi.fn();
+    port.onError(listener)();
+    await Promise.resolve();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request whose answer cannot be read', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    const pending = request(port, { type: 'crop', id: 1 });
+    worker.dispatchEvent(new Event('messageerror'));
+    await expect(pending).rejects.toThrow(
+      "The worker's answer could not be read.",
+    );
+  });
+
   it('delivers event data to listeners until unsubscribed, and terminates', () => {
     const worker = fakeWorker();
     const port = portFromWorker(worker as unknown as Worker);

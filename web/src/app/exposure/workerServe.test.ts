@@ -45,6 +45,30 @@ describe('serveRequests', () => {
     });
   });
 
+  it('reports an answer that cannot be posted, so the coordinator does not wait for it', async () => {
+    const scope = fakeScope();
+    const post = scope.postMessage.bind(scope);
+    scope.postMessage = vi.fn(post).mockImplementationOnce(() => {
+      throw new DOMException(
+        'Data cannot be cloned, out of memory.',
+        'DataCloneError',
+      );
+    });
+    serveRequests(scope, (request: { type: string; id: number }) =>
+      Promise.resolve({
+        response: { type: 'done', id: request.id },
+        transfer: [],
+      }),
+    );
+    deliver(scope, { type: 'work', id: 7 });
+    await vi.waitFor(() => expect(scope.posted).toHaveLength(1));
+    expect(scope.posted[0][0]).toEqual({
+      type: 'error',
+      id: 7,
+      message: 'Data cannot be cloned, out of memory.',
+    });
+  });
+
   it('stringifies a non-Error rejection', async () => {
     const scope = fakeScope();
     // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- a worker may reject with anything; the server must cope
