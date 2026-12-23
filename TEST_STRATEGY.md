@@ -65,7 +65,8 @@ Write this into the project's own docs with its real pieces:
 | Web Workers | Message-passing glue around pure handlers; the glue only exists in a browser, the handlers must not depend on one |
 | Canvas, `createImageBitmap`, `OffscreenCanvas` | The one step (decoding a file to pixels) only a browser can run, and where engines differ most |
 | Typed-array kernels | Pure, deterministic, testable in Node — and the place a wrong answer hides |
-| File API | The only input channel; hostile input is a file that is not an image, is huge, or carries orientation metadata |
+| File API | The main input channel; hostile input is a file that is not an image, is huge, or carries orientation metadata |
+| Share target (Web Share Target) | The second input channel: a multipart `POST` only the service worker answers, so without a worker the browser sends it to the host |
 | Service worker | Caches the shell; can serve a stale shell that names assets the host no longer has |
 | CI/CD | Holds the deploy token and the coverage upload token; the highest-privilege *code* is shell in a workflow, not app code |
 
@@ -74,7 +75,11 @@ Write this into the project's own docs with its real pieces:
 1. **The visitor's own files → the pipeline.** The only untrusted input. The
    threat is not another user but a malformed, enormous or oddly-oriented
    file: the pipeline must refuse, shrink, or rotate it, never hang or crash
-   the tab.
+   the tab. Files shared from another app arrive as a `POST` the service
+   worker answers, go through the same picker rules as chosen ones, and are
+   asserted in the browser suite. No test and no CSP covers a share that finds
+   no worker (its storage was cleared): the browser posts it to the host, so
+   the privacy text has to say so.
 2. **The pipeline → the screen.** A wrong kernel crosses this boundary as a
    plausible image. Only a fixture with a known answer can see it.
 3. **Main thread ↔ workers.** A message protocol with transferable buffers; a
@@ -88,9 +93,11 @@ Write this into the project's own docs with its real pieces:
 6. **App → the network.** Nothing but the shell itself. For the document,
    enforced by a CSP with no foreign origin and checked by a passive scan;
    for the workers, which a static host cannot hand a CSP of their own,
-   enforced by the module-boundary rule that the pipeline layer imports
-   nothing that reaches the network, and by review. A request carrying
-   pixels anywhere is a design violation, not a bug.
+   enforced by replacing the worker's own network entry points, before it
+   serves a request, with ones that refuse a foreign origin (unit-tested),
+   and by the module-boundary rule that the kernel layer imports nothing that
+   reaches the network. A request carrying pixels anywhere is a design
+   violation, not a bug.
 
 ---
 

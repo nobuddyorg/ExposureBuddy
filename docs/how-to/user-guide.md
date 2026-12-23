@@ -44,6 +44,13 @@ misses small, far-away people, _Thorough_ takes several times longer. The first
 use downloads the model and its runtime (about 83 MB) once; everything runs on your device.
 Expect a minute or more for a dozen photos, longer on a phone.
 
+With **Remove**, the switch **Invent what no photo showed** (off by default)
+has a learned model paint the ground where someone stood in every photo,
+instead of filling it from its surroundings. It continues paving and walls,
+and it makes up what it paints: **Show what was invented** on the result
+screen outlines that part. The model is downloaded once (about 56 MB) and
+takes one to two and a half minutes per result on a laptop, longer on a phone.
+
 ## Turn the people in one photo into ghosts
 
 No burst? Pick exactly one photo with the same **Choose photos** button and a
@@ -264,7 +271,8 @@ through **Adjust the look**, so you see what every slider does as you move it.
 - **Share** hands the JPEG to your phone's share sheet, so it can go straight
   to a chat or the photo library. Where the browser cannot share files, or
   sharing fails, the image is saved instead and the notice says so.
-- **Start over** discards the result and goes back to the picker.
+- **Change settings** goes back to the picker with the same photos and
+  settings; **New photos** goes back to an empty one. Both discard the result.
 
 The saved JPEG carries one piece of metadata: the date and time the reference
 photo was taken, so the gallery sorts it next to
@@ -328,9 +336,13 @@ app's version, which a bug report should mention.
 
 Everything runs in your browser. The photos are read into memory, combined,
 and shown; nothing is uploaded, there is no account, and the only network
-traffic is the app itself. The device keeps your language and theme choice
-and a cached copy of the app for offline use, nothing else (photos shared to
-the app wait there only until it has opened). The **Privacy**
+traffic is the app itself. The device keeps your choice of language, theme
+and output size, a cached copy of the app for offline use, and the models you
+have used (for finding people, for photos that are hard to line up, for
+inventing what no photo showed; about 141 MB for all of them), nothing else.
+Photos shared to the app wait there only until it has opened. The one case in
+which photos could reach the web host is described under
+[Share photos from the gallery](#share-photos-from-the-gallery). The **Privacy**
 link in the footer opens a page that says this in full, including what the
 saved image carries and what GitHub Pages, the host, sees when the app loads.
 
