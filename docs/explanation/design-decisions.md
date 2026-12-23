@@ -268,17 +268,20 @@ once.
 
 **Measured in the app.** One 2000 × 1126 street photo, searched at 1600 × 901, from
 the click to the picture, in headless Chromium without WebGPU on four cores that
-a test run was using as well (load average 4.8 to 6.6). The picture was the same to
-the last pixel in every run.
+other test runs were using as well (load average 1.9 to 7.7). The picture was the same
+to the last pixel in every run.
 
 | Search | Before, any visit | First visit: plain build, one thread | Later visits: plain build, three threads |
 | --- | --- | --- | --- |
-| Fast, 1 pass, three rounds | 11.0 to 12.1 s | 9.5 s | 8.1 to 9.0 s |
-| Thorough, 19 passes, one round | 78.6 and 83.2 s | 74.6 s | 58.6 s |
+| Fast, 1 pass, five rounds | 9.0 to 14.7 s | 8.5 to 10.1 s | 8.1 to 10.6 s |
+| Thorough, 19 passes, two rounds | 68.5 to 84.2 s | 74.6 and 78.2 s | 58.6 and 59.2 s |
 
 Threads only help where cores are free. At a load of 12 to 31 on the same four cores,
 three threads took 14.8 to 41.5 s for the fast search and one thread 13.7 to 47.8 s, with
-no clear order between them.
+no clear order between them. For a burst, a twelve-frame Blur run (`burst-street`, Low,
+fast) was timed during the review of the prototype: 25.4 to 28.9 s with two workers on one
+thread each, 16.8 s with one worker on three threads, 22.4 s with two workers on three
+threads each. That is why one worker searches once there are threads.
 
 ## Why shared photos reach the picker through the service worker and Cache Storage
 
