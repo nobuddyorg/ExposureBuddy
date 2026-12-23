@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { copyRuntime, RUNTIME_FILES } from './copy-ml-assets.mjs';
 
 describe('copyRuntime', () => {
-  it('copies the loader and the binary, and nothing else, to the destination', () => {
+  it('copies the loaders and the binaries, and nothing else, to the destination', () => {
     const packageDirectory = mkdtempSync(join(tmpdir(), 'ort-'));
     mkdirSync(join(packageDirectory, 'dist'));
     for (const name of [...RUNTIME_FILES, 'ort-wasm-simd-threaded.jsep.wasm'])
@@ -33,8 +33,11 @@ describe('copyRuntime', () => {
       );
   });
 
-  it("names the two files ORT's WebGPU build loads", () => {
+  // The names exposure/ml/runtimeSupport.ts asks for.
+  it("names the two files of ORT's plain build and the two of its WebGPU build", () => {
     expect(RUNTIME_FILES).toEqual([
+      'ort-wasm-simd-threaded.mjs',
+      'ort-wasm-simd-threaded.wasm',
       'ort-wasm-simd-threaded.asyncify.mjs',
       'ort-wasm-simd-threaded.asyncify.wasm',
     ]);

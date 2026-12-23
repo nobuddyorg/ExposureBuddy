@@ -6,7 +6,7 @@ test.use({ locale: 'en-GB' });
 
 const BURST = 'burst-street';
 const FRAME_COUNT = 12;
-// Twelve frames, then the model (about 83 MB from the local server) and every frame through it on one Wasm thread.
+// Twelve frames, then the model (about 69 MB from the local server) and every frame through it on Wasm.
 const MOVERS_TIMEOUT = 240_000;
 
 type App = ReturnType<typeof import('../pages').createPageTree>;

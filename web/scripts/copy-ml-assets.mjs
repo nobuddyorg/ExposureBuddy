@@ -3,8 +3,10 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The loader and the binary of ORT's WebGPU build (Wasm and WebGPU providers in one), which it fetches from `env.wasm.wasmPaths`. */
+/** The loader and the binary of ORT's plain Wasm build and of its WebGPU build; exposure/ml/runtimeSupport.ts picks one per device. */
 export const RUNTIME_FILES = [
+  'ort-wasm-simd-threaded.mjs',
+  'ort-wasm-simd-threaded.wasm',
   'ort-wasm-simd-threaded.asyncify.mjs',
   'ort-wasm-simd-threaded.asyncify.wasm',
 ];

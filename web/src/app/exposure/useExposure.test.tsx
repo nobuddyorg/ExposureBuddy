@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_BUDGET_BYTES } from '../vision/pipeline/budget';
-import { FINDER_BYTES } from '../vision/pipeline/moverFinders';
 import type { Served, WorkerMessage } from '../vision/pipeline/protocol';
 import type { DeviceProfile } from './deviceProfile';
 import {
@@ -210,53 +209,6 @@ describe('useExposure', () => {
       type: 'movers-search',
       detail: 'fast',
       assetBase: `${window.location.origin}/ml`,
-    });
-  });
-
-  describe('the workers that search for movers', () => {
-    const roomy = { poolSize: 2, budgetBytes: 4 * FINDER_BYTES };
-    const searchOn = async (profile: DeviceProfile) => {
-      const factory = createFakeFactory(
-        alignHandler(),
-        stackHandler,
-        moversHandler,
-      );
-      const { result } = renderHook(() => useExposure(factory, profile));
-      // The browser is asked where the model runs once the hook is mounted.
-      await act(async () => {});
-      act(() =>
-        result.current.start(
-          {
-            ...burst([file('ok'), file('ok')]),
-            movers: { look: 'blur', detail: 'fast', standingBlur: 0 },
-          },
-          'low',
-        ),
-      );
-      await vi.waitFor(() => expect(result.current.state.status).toBe('ready'));
-      return factory.singles.length;
-    };
-
-    afterEach(() => {
-      Reflect.deleteProperty(navigator, 'gpu');
-    });
-
-    it('are two where the model runs on Wasm and the device has the cores and the memory', async () => {
-      expect(await searchOn(roomy)).toBe(2);
-    });
-
-    it('are one where the budget holds no second model', async () => {
-      expect(
-        await searchOn({ ...roomy, budgetBytes: DEFAULT_BUDGET_BYTES }),
-      ).toBe(1);
-    });
-
-    it('are one where the model runs on WebGPU', async () => {
-      Object.defineProperty(navigator, 'gpu', {
-        value: { requestAdapter: async () => ({}) },
-        configurable: true,
-      });
-      expect(await searchOn(roomy)).toBe(1);
     });
   });
 

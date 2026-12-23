@@ -4,7 +4,7 @@ import { listBurst } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
-// Four frames at low quality, then the model (about 56 MB from the local server) and one 512² section through it on one Wasm thread.
+// Four frames at low quality, then the model (about 53 MB from the local server) and one 512² section through it on Wasm.
 const FILL_TIMEOUT = 240_000;
 const INVENTED =
   /^\d+(\.\d+)? % of the picture showed something moving in every photo, so no photo showed what is behind it: a learned model invented that part\.$/;

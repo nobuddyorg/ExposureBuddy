@@ -559,7 +559,7 @@ describe('PhotoPicker, single-photo mode', () => {
   it('describes the download of the model on the button', () => {
     renderPicker({ photos: picked(['a.jpg']), reference: 0 });
     expect(screen.getByTestId('single-photo')).toHaveAccessibleDescription(
-      /detection model and its runtime of about 83 MB/,
+      /detection model and its runtime of up to about 83 MB/,
     );
   });
 

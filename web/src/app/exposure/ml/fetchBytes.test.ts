@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { combineProgress, fetchBytes } from './fetchBytes';
+import { combineProgress, fetchBytes, firstAvailable } from './fetchBytes';
 
 function respond(
   chunks: number[][],
@@ -120,5 +120,34 @@ describe('combineProgress', () => {
     const seen: [number, number][] = [];
     combineProgress((loaded, total) => seen.push([loaded, total]))(0)(120, 100);
     expect(seen).toEqual([[100, 100]]);
+  });
+});
+
+describe('firstAvailable', () => {
+  it('takes the first that works and tries no other', async () => {
+    const attempt = vi.fn((name: string) => Promise.resolve(`got ${name}`));
+    expect(await firstAvailable(['plain', 'webgpu'], attempt)).toBe(
+      'got plain',
+    );
+    expect(attempt.mock.calls).toEqual([['plain']]);
+  });
+
+  it('goes on to the next when one fails', async () => {
+    const attempt = vi.fn((name: string) =>
+      name === 'plain'
+        ? Promise.reject(new Error('offline'))
+        : Promise.resolve(`got ${name}`),
+    );
+    expect(await firstAvailable(['plain', 'webgpu'], attempt)).toBe(
+      'got webgpu',
+    );
+  });
+
+  it('fails as the first one did when none works', async () => {
+    const attempt = (name: string) =>
+      Promise.reject(new Error(`${name} answered 404.`));
+    await expect(firstAvailable(['plain', 'webgpu'], attempt)).rejects.toThrow(
+      'plain answered 404.',
+    );
   });
 });

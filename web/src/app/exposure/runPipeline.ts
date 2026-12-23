@@ -68,7 +68,7 @@ interface PipelineOptions {
   };
   /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background; without trails, the picture opens on that background alone. */
   readonly movers?: MoversOptions;
-  /** When set, what no photo showed is invented by the learned inpainting model (55.8 MB read from this folder, only then) instead of filled from its surroundings. */
+  /** When set, what no photo showed is invented by the learned inpainting model (52.8 MB read from this folder, only then) instead of filled from its surroundings. */
   readonly learnedFill?: {
     /** Absolute URL of the folder the model and the Wasm runtime are served from. */
     readonly assetBase: string;

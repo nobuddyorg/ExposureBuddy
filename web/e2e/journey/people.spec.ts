@@ -8,7 +8,7 @@ test.use({ locale: 'en-GB' });
 // Reduced motion: axe otherwise samples a fading screen mid-transition and reports blended colours as a contrast failure.
 test.use({ reducedMotion: 'reduce' });
 
-// The first run downloads about 83 MB from the local server and runs the model on one Wasm thread on a CI runner.
+// The first run downloads about 69 MB from the local server and runs the model on Wasm on a CI runner.
 const SINGLE_TIMEOUT = 120_000;
 // single/person.png, 640 × 480: the walker on the left stands about x 175–225, y 305–459; the other one is 200 px to the right.
 const LEFT_WALKER = { x: 200 / 640, y: 400 / 480 };

@@ -47,3 +47,19 @@ export function combineProgress(
     onProgress(Math.min(done, sum), sum);
   };
 }
+
+/** What `attempt` makes of the first of `candidates` that works; where none does, it fails as the first one did. */
+export async function firstAvailable<Candidate, Result>(
+  candidates: readonly Candidate[],
+  attempt: (candidate: Candidate) => Promise<Result>,
+): Promise<Result> {
+  const failures: unknown[] = [];
+  for (const candidate of candidates) {
+    try {
+      return await attempt(candidate);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  throw failures[0];
+}
