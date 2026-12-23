@@ -1,11 +1,10 @@
 import { toInputTensor } from '../../vision/effects/detectionInput';
 import {
-  addInstance,
   findInstances,
-  readingOrder,
   type InstanceChoice,
   type SegmentationOutputs,
-} from '../../vision/effects/instances';
+} from '../../vision/effects/findInstances';
+import { addInstance, readingOrder } from '../../vision/effects/instances';
 import type {
   FoundInstances,
   InstanceMask,

@@ -1,5 +1,6 @@
 import { boxBlurGray } from '../image/blur';
-import { bilinearTaps } from './bilinear';
+import { indices } from '../indices';
+import { gridTaps, stretchRows } from './bilinear';
 import type { GrayImage, Rect, Size } from '../types';
 
 const HALF = 128;
@@ -24,23 +25,21 @@ export function resizeMask(
 ): GrayImage {
   const { width, height } = part;
   const data = new Uint8Array(width * height);
-  const rows = bilinearTaps(size.height, mask.height).slice(part.y);
-  const columns = bilinearTaps(size.width, mask.width).slice(part.x);
-  for (let y = 0; y < height; y += 1) {
-    const { fraction: down } = rows[y];
-    const above = rows[y].low * mask.width;
-    const below = rows[y].high * mask.width;
-    for (let x = 0; x < width; x += 1) {
-      const { low, high, fraction } = columns[x];
-      const top =
-        mask.data[above + low] * (1 - fraction) +
-        mask.data[above + high] * fraction;
-      const bottom =
-        mask.data[below + low] * (1 - fraction) +
-        mask.data[below + high] * fraction;
-      data[y * width + x] = Math.round(top * (1 - down) + bottom * down);
-    }
-  }
+  const { rows, columns } = gridTaps(mask, size);
+  const places = indices(width);
+  stretchRows(
+    {
+      data: mask.data,
+      start: 0,
+      stride: mask.width,
+      step: 1,
+      rows: rows.slice(part.y, part.y + height),
+      columns: columns.slice(part.x, part.x + width),
+    },
+    (row, y) => {
+      for (const x of places) data[y * width + x] = Math.round(row[x]);
+    },
+  );
   return { width, height, data };
 }
 

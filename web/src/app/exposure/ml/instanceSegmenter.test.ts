@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  unionMask,
-  type SegmentationOutputs,
-} from '../../vision/effects/instances';
+import type { SegmentationOutputs } from '../../vision/effects/findInstances';
+import { unionMask } from '../../vision/effects/instances';
 import { DETECTION_UNSUPPORTED_MESSAGE } from '../../vision/pipeline/singleProtocol';
 import type { RgbaImage } from '../../vision/types';
 import {

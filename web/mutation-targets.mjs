@@ -63,6 +63,7 @@ export const MUTATE_TARGETS = [
   'src/app/vision/effects/detectionDetail.ts',
   'src/app/vision/effects/bilinear.ts',
   'src/app/vision/effects/detectionInput.ts',
+  'src/app/vision/effects/findInstances.ts',
   'src/app/vision/effects/instances.ts',
   'src/app/vision/effects/instanceMask.ts',
   'src/app/vision/effects/peopleEdit.ts',

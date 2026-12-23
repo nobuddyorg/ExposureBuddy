@@ -1,370 +1,20 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import type { Rect } from '../types';
 import {
   addInstance,
-  findInstances,
-  foundQueries,
   includedMask,
-  isSureEnough,
   readingOrder,
   SAME_INSTANCE_SHARE,
-  type SegmentationOutputs,
   unionMask,
 } from './instances';
 import type { FoundInstances, InstanceMask } from './instanceMask';
-
-interface Query {
-  /** Logit per class slot; every other slot is far below any threshold. */
-  readonly logits: Readonly<Record<number, number>>;
-  /** `maskSide²` mask logits, row by row. */
-  readonly mask: readonly number[];
-}
-
-function outputsOf(
-  queries: readonly Query[],
-  shape: { readonly slots: number; readonly maskSide: number },
-): SegmentationOutputs {
-  const labels = new Float32Array(queries.length * shape.slots).fill(-20);
-  queries.forEach((query, index) => {
-    for (const [slot, logit] of Object.entries(query.logits))
-      labels[index * shape.slots + Number(slot)] = logit;
-  });
-  return {
-    labels,
-    masks: Float32Array.from(queries.flatMap((query) => query.mask)),
-    maskSide: shape.maskSide,
-  };
-}
 
 /** A solid instance over `bounds`. */
 const block = (bounds: Rect): InstanceMask => ({
   score: 0.9,
   bounds,
   data: new Uint8Array(bounds.width * bounds.height).fill(255),
-});
-/** One bar at any size: no share is smaller than 0. */
-const ANY_SIZE = { share: 0, minimumProbability: 1 };
-const PERSON = { classes: [1], minimumProbability: 0.3, small: ANY_SIZE };
-/** Under a third of the region read, a person counts from 0.2. */
-const SMALL_PERSON = {
-  ...PERSON,
-  small: { share: 1 / 3, minimumProbability: 0.2 },
-};
-const SHAPE = { slots: 4, maskSide: 2 };
-const NOWHERE = [-1, -1, -1, -1];
-const logitOf = (probability: number) =>
-  Math.log(probability / (1 - probability));
-
-describe('foundQueries', () => {
-  it('keeps the queries whose probability of a wanted class passes the threshold, in order', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 1: logitOf(0.9) }, mask: NOWHERE },
-        { logits: { 1: logitOf(0.2) }, mask: NOWHERE },
-        { logits: { 2: logitOf(0.9) }, mask: NOWHERE },
-        { logits: { 1: logitOf(0.31) }, mask: NOWHERE },
-      ],
-      SHAPE,
-    );
-    expect(foundQueries(outputs, PERSON)).toEqual([0, 3]);
-  });
-
-  it('does not keep a query exactly at the threshold', () => {
-    const outputs = outputsOf([{ logits: { 1: 0 }, mask: NOWHERE }], SHAPE);
-    expect(
-      foundQueries(outputs, {
-        classes: [1],
-        minimumProbability: 0.5,
-        small: ANY_SIZE,
-      }),
-    ).toEqual([]);
-    expect(
-      foundQueries(outputs, {
-        classes: [1],
-        minimumProbability: 0.49,
-        small: ANY_SIZE,
-      }),
-    ).toEqual([0]);
-  });
-
-  it('keeps a query that is any of the wanted classes', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 3: 2 }, mask: NOWHERE },
-        { logits: { 0: 2 }, mask: NOWHERE },
-        { logits: { 2: 2 }, mask: NOWHERE },
-      ],
-      SHAPE,
-    );
-    expect(
-      foundQueries(outputs, {
-        classes: [2, 3],
-        minimumProbability: 0.5,
-        small: ANY_SIZE,
-      }),
-    ).toEqual([0, 2]);
-  });
-
-  it('keeps the queries that pass the lower of the two bars, since their size is not known yet', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 1: logitOf(0.25) }, mask: NOWHERE },
-        { logits: { 1: logitOf(0.15) }, mask: NOWHERE },
-      ],
-      SHAPE,
-    );
-    expect(foundQueries(outputs, SMALL_PERSON)).toEqual([0]);
-    expect(
-      foundQueries(outputs, {
-        ...PERSON,
-        minimumProbability: 0.2,
-        small: { share: 1, minimumProbability: 0.4 },
-      }),
-    ).toEqual([0]);
-  });
-
-  it('works out the class slots per query from the outputs', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 5: 3 }, mask: [-1] },
-        { logits: { 6: 3 }, mask: [-1] },
-      ],
-      { slots: 7, maskSide: 1 },
-    );
-    expect(
-      foundQueries(outputs, {
-        classes: [6],
-        minimumProbability: 0.5,
-        small: ANY_SIZE,
-      }),
-    ).toEqual([1]);
-  });
-});
-
-describe('isSureEnough', () => {
-  it('holds an instance under the small share to the small bar, and any larger one to the main bar', () => {
-    expect(isSureEnough(SMALL_PERSON, { score: 0.25, share: 0.3 })).toBe(true);
-    expect(isSureEnough(SMALL_PERSON, { score: 0.25, share: 1 / 3 })).toBe(
-      false,
-    );
-    expect(isSureEnough(SMALL_PERSON, { score: 0.31, share: 1 / 3 })).toBe(
-      true,
-    );
-  });
-
-  it('does not keep an instance exactly at its bar', () => {
-    expect(isSureEnough(SMALL_PERSON, { score: 0.2, share: 0.1 })).toBe(false);
-    expect(isSureEnough(SMALL_PERSON, { score: 0.3, share: 0.5 })).toBe(false);
-  });
-});
-
-/** The instances `findInstances` reads off one pass over `region`, added up over a `width × height` photo. */
-function marked(
-  width: number,
-  height: number,
-  passes: readonly { outputs: SegmentationOutputs; region: Rect }[],
-): number[] {
-  const instances = passes.flatMap(({ outputs, region }) =>
-    findInstances(outputs, { ...PERSON, region }),
-  );
-  return Array.from(includedMask({ width, height, instances }, []).data);
-}
-
-describe('findInstances', () => {
-  it("marks where a found instance's mask logit is positive, cut to its bounds at the region's place, and nothing at exactly 0", () => {
-    const outputs = outputsOf(
-      [{ logits: { 1: 3 }, mask: [2, 0, -1, 0.5] }],
-      SHAPE,
-    );
-    expect(
-      findInstances(outputs, {
-        ...PERSON,
-        region: { x: 1, y: 1, width: 2, height: 2 },
-      }),
-    ).toEqual([
-      {
-        bounds: { x: 1, y: 1, width: 2, height: 2 },
-        data: Uint8Array.of(255, 0, 0, 255),
-        score: 1 / (1 + Math.exp(-3)),
-      },
-    ]);
-  });
-
-  it('cuts an instance to the rows and columns it covers', () => {
-    // Inside in the top right cell only: across 4 × 4 pixels, the top two rows' right two columns.
-    const outputs = outputsOf(
-      [{ logits: { 1: 3 }, mask: [-1, 1, -1, -1] }],
-      SHAPE,
-    );
-    expect(
-      findInstances(outputs, {
-        ...PERSON,
-        region: { x: 10, y: 20, width: 4, height: 4 },
-      }),
-    ).toEqual([
-      {
-        bounds: { x: 12, y: 20, width: 2, height: 2 },
-        data: Uint8Array.of(255, 255, 255, 255),
-        score: 1 / (1 + Math.exp(-3)),
-      },
-    ]);
-  });
-
-  it('scores an instance by the likeliest of the wanted classes, whatever the other slots say', () => {
-    const outputs = outputsOf(
-      [
-        {
-          logits: { 0: 9, 1: logitOf(0.4), 2: logitOf(0.7) },
-          mask: [1, 1, 1, 1],
-        },
-      ],
-      SHAPE,
-    );
-    const [found] = findInstances(outputs, {
-      classes: [1, 2, 3],
-      minimumProbability: 0.3,
-      small: ANY_SIZE,
-      region: { x: 0, y: 0, width: 2, height: 2 },
-    });
-    expect(found.score).toBeCloseTo(0.7, 6);
-  });
-
-  it('leaves out an instance the model is not sure enough of, and one with no pixel inside', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 1: -3 }, mask: [5, 5, 5, 5] },
-        { logits: { 1: 3 }, mask: [-1, -1, -1, -1] },
-      ],
-      SHAPE,
-    );
-    expect(
-      findInstances(outputs, {
-        ...PERSON,
-        region: { x: 0, y: 0, width: 2, height: 2 },
-      }),
-    ).toEqual([]);
-  });
-
-  it('keeps an unsure instance only when it covers little of the region the pass read', () => {
-    // A quarter of the 4 × 4 region against all of it, both at 0.25: between the small bar and the main one.
-    const outputs = outputsOf(
-      [
-        { logits: { 1: logitOf(0.25) }, mask: [1, -1, -1, -1] },
-        { logits: { 1: logitOf(0.25) }, mask: [1, 1, 1, 1] },
-      ],
-      SHAPE,
-    );
-    expect(
-      findInstances(outputs, {
-        ...SMALL_PERSON,
-        region: { x: 0, y: 0, width: 4, height: 4 },
-      }).map((instance) => instance.bounds),
-    ).toEqual([{ x: 0, y: 0, width: 2, height: 2 }]);
-  });
-
-  it('stretches the mask bilinearly onto the region', () => {
-    // The left column inside, the right outside: across 4 pixels the logits run 1, 0.5, -0.5, -1.
-    const outputs = outputsOf(
-      [{ logits: { 1: 3 }, mask: [1, -1, 1, -1] }],
-      SHAPE,
-    );
-    expect(
-      marked(4, 2, [{ outputs, region: { x: 0, y: 0, width: 4, height: 2 } }]),
-    ).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
-  });
-
-  it('keeps every instance of a pass apart, in query order', () => {
-    const outputs = outputsOf(
-      [
-        { logits: { 1: 3 }, mask: [1, -1, -1, -1] },
-        { logits: { 1: 3 }, mask: [-1, 1, -1, -1] },
-      ],
-      SHAPE,
-    );
-    expect(
-      findInstances(outputs, {
-        ...PERSON,
-        region: { x: 0, y: 0, width: 2, height: 2 },
-      }).map((instance) => instance.bounds),
-    ).toEqual([
-      { x: 0, y: 0, width: 1, height: 1 },
-      { x: 1, y: 0, width: 1, height: 1 },
-    ]);
-  });
-
-  describe('over several passes', () => {
-    const query = fc.record({
-      logits: fc.record({ 1: fc.double({ min: -4, max: 4, noNaN: true }) }),
-      mask: fc.array(fc.double({ min: -2, max: 2, noNaN: true }), {
-        minLength: 9,
-        maxLength: 9,
-      }),
-    });
-    const pass = fc.record({
-      queries: fc.array(query, { minLength: 1, maxLength: 3 }),
-      region: fc.record({
-        x: fc.integer({ min: 0, max: 6 }),
-        y: fc.integer({ min: 0, max: 6 }),
-        width: fc.integer({ min: 1, max: 6 }),
-        height: fc.integer({ min: 1, max: 6 }),
-      }),
-    });
-    const passOf = ({
-      queries,
-      region,
-    }: {
-      queries: Query[];
-      region: Rect;
-    }) => ({
-      outputs: outputsOf(queries, { slots: 2, maskSide: 3 }),
-      region,
-    });
-
-    it('of one instance is that instance, cut out at its region', () => {
-      fc.assert(
-        fc.property(query, pass, (one, { region }) => {
-          const whole = marked(12, 12, [passOf({ queries: [one], region })]);
-          const alone = marked(region.width, region.height, [
-            passOf({
-              queries: [one],
-              region: { ...region, x: 0, y: 0 },
-            }),
-          ]);
-          whole.forEach((value, at) => {
-            const x = (at % 12) - region.x;
-            const y = Math.floor(at / 12) - region.y;
-            const inside =
-              x >= 0 && y >= 0 && x < region.width && y < region.height;
-            expect(value).toBe(inside ? alone[y * region.width + x] : 0);
-          });
-        }),
-      );
-    });
-
-    it('adds up the same in any order, and merging keeps every pixel any pass marked', () => {
-      fc.assert(
-        fc.property(pass, pass, (first, second) => {
-          const passes = [passOf(first), passOf(second)];
-          expect(marked(12, 12, passes)).toEqual(
-            marked(12, 12, [...passes].reverse()),
-          );
-          const merged = passes
-            .flatMap(({ outputs, region }) =>
-              findInstances(outputs, { ...PERSON, region }),
-            )
-            .reduce<InstanceMask[]>(addInstance, []);
-          expect(
-            Array.from(
-              includedMask({ width: 12, height: 12, instances: merged }, [])
-                .data,
-            ),
-          ).toEqual(marked(12, 12, passes));
-        }),
-      );
-    });
-  });
 });
 
 describe('addInstance', () => {
@@ -447,6 +97,35 @@ describe('addInstance', () => {
       score: 0.9,
     };
     expect(addInstance([falling], rising)).toEqual([falling, rising]);
+  });
+
+  it('counts the shared pixels where two instances of other sizes and places overlap', () => {
+    // 5 × 4 at (2, 1) and 4 × 6 at (5, 3) both cover x 5 and 6, y 3 and 4.
+    const wide = block({ x: 2, y: 1, width: 5, height: 4 });
+    // Those four pixels and four more are on the tall one, so half of it is shared.
+    const tall = block({ x: 5, y: 3, width: 4, height: 6 });
+    tall.data.fill(0);
+    for (const at of [0, 1, 4, 5, 20, 21, 22, 23]) tall.data[at] = 255;
+    expect(addInstance([wide], tall)).toHaveLength(1);
+    expect(addInstance([tall], wide)).toHaveLength(1);
+    // Without the wide one's pixel at (6, 4), three of eight are.
+    const wideWithHole = { ...wide, data: wide.data.slice() };
+    wideWithHole.data[3 * 5 + 4] = 0;
+    expect(addInstance([wideWithHole], tall)).toHaveLength(2);
+    expect(addInstance([tall], wideWithHole)).toHaveLength(2);
+  });
+
+  it('keeps instances apart whose bounds only touch, beside or below each other', () => {
+    const first = block({ x: 0, y: 0, width: 3, height: 3 });
+    for (const [x, y] of [
+      [3, 0],
+      [0, 3],
+      [3, 3],
+    ]) {
+      const next = block({ x, y, width: 3, height: 3 });
+      expect(addInstance([first], next)).toEqual([first, next]);
+      expect(addInstance([next], first)).toEqual([next, first]);
+    }
   });
 
   it('never takes an empty instance for any other', () => {
