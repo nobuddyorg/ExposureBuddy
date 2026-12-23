@@ -129,10 +129,24 @@ describe('correlationAt', () => {
     }
   });
 
+  /** Alternating columns of 0 and 100: the mean is a whole number, so every sum below is exact. */
+  const striped = Uint8Array.from(
+    { length: SQUARE * SQUARE },
+    (_, pixel) => (pixel % 2) * 100,
+  );
+
+  it('keeps a perfect copy even when nothing less is asked for', () => {
+    const copy = Float64Array.from(
+      { length: SPAN * SPAN },
+      (_, at) => ((at % SPAN) % 2) * 100,
+    );
+    const search = searchOf(centredPatch(striped), copy);
+    expect(correlationAt(search, { left: 4, top: 3 }, 1)).toBe(1);
+  });
+
   it('is 0 on a flat stretch of the window', () => {
-    const square = noisySquare(unevenWindow(2), { left: 0, top: 0 }, 0);
     const flat = new Float64Array(SPAN * SPAN).fill(90);
-    const search = searchOf(centredPatch(square), flat);
+    const search = searchOf(centredPatch(striped), flat);
     expect(correlationAt(search, { left: 4, top: 4 }, -1)).toBe(0);
   });
 });

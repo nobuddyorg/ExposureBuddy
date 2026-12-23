@@ -114,8 +114,7 @@ export function correlationAt(
       boxOf(squares, left, from, bottom) -
       2 * mean * boxOf(sums, left, from, bottom) +
       mean * mean * SQUARE * (SQUARE - row);
-    if (missing > 0 && missing * missing > rest * patch.squaresBelow[row])
-      return 0;
+    if (missing > Math.sqrt(rest * patch.squaresBelow[row])) return 0;
     const windowRow = from * SPAN + left;
     const patchRow = row * SQUARE;
     for (let column = 0; column < SQUARE; column += 1)
