@@ -1,3 +1,5 @@
+import { indices } from '../indices';
+
 /** A pseudo-random value in [0, 1) for an integer lattice point; the same point and seed always give the same value. */
 function lattice(column: number, row: number, seed: number): number {
   let hash =
@@ -58,10 +60,11 @@ export function noiseRows(
   const octaves = OCTAVES.map(({ frequency, weight }, index) =>
     octaveRows(span, { frequency, weight, seed: seed + index }),
   );
+  const samples = indices(span.length);
   return (y, row) => {
     row.fill(0);
     for (const add of octaves) add(y / span.scale, row);
-    for (let at = 0; at < span.length; at += 1) row[at] /= 7;
+    for (const sample of samples) row[sample] /= 7;
   };
 }
 
@@ -78,24 +81,26 @@ function octaveRows(
   const { start, length, scale } = span;
   const at = (sample: number) => ((start + sample) / scale) * frequency;
   const firstColumn = Math.floor(at(0));
-  const columns = Math.floor(at(length - 1)) - firstColumn + 2;
   const cells = new Int32Array(length);
   const across = new Float64Array(length);
-  for (let sample = 0; sample < length; sample += 1) {
+  const samples = indices(length);
+  for (const sample of samples) {
     const column = Math.floor(at(sample));
     cells[sample] = column - firstColumn;
     across[sample] = smooth(at(sample) - column);
   }
-  const above = new Float64Array(columns);
-  const below = new Float64Array(columns);
+  // The last sample lies between its own cell and the next.
+  const latticeCells = indices(cells[length - 1] + 2);
+  const above = new Float64Array(latticeCells.length);
+  const below = new Float64Array(latticeCells.length);
   return (y, row) => {
     const latticeRow = Math.floor(y * frequency);
     const down = smooth(y * frequency - latticeRow);
-    for (let cell = 0; cell < columns; cell += 1) {
+    for (const cell of latticeCells) {
       above[cell] = lattice(firstColumn + cell, latticeRow, seed);
       below[cell] = lattice(firstColumn + cell, latticeRow + 1, seed);
     }
-    for (let sample = 0; sample < length; sample += 1) {
+    for (const sample of samples) {
       const cell = cells[sample];
       const fx = across[sample];
       const top = above[cell] * (1 - fx) + above[cell + 1] * fx;

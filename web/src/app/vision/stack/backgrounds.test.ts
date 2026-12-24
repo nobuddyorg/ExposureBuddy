@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ROBUST_MODE_COUNT, robustBackgrounds } from './backgrounds';
 import { selectMedian } from './stack';
 
+/** The estimates of `samples`, handed over in ascending order as `robustBackgrounds` needs them. */
 function estimate(samples: readonly number[]): {
   trimmed: number;
   clipped: number;

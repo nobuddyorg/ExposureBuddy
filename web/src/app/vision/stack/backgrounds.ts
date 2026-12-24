@@ -14,6 +14,7 @@ export const ROBUST_MODE_COUNT = 3;
  */
 export function robustBackgrounds(
   input: {
+    /** Sorted by the caller; out of order, every estimate is wrong. */
     readonly values: Uint8Array;
     readonly count: number;
     readonly median: number;

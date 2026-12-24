@@ -1,153 +1,38 @@
 import { indices } from '../indices';
-import type { GrayImage, Rect } from '../types';
-import { bilinearTaps, sampleBilinear } from './bilinear';
-import {
-  isOnInstance,
-  type FoundInstances,
-  type InstanceMask,
-} from './instanceMask';
-import { maskBounds } from './mask';
-
-const INSIDE = 255;
-
-/** One pass of an instance segmenter: per query, a logit for every class slot, and mask logits over a `maskSide`² grid. */
-export interface SegmentationOutputs {
-  /** `queries × class slots`, query by query. */
-  readonly labels: Float32Array;
-  /** `queries × maskSide²`, query by query, row by row. */
-  readonly masks: Float32Array;
-  readonly maskSide: number;
-}
-
-/** Which instances count, and how sure the model has to be that one is of a wanted class. */
-export interface InstanceChoice {
-  /** Class slots, as the model numbers them. */
-  readonly classes: readonly number[];
-  /** 0–1: a query is kept when the probability of one of `classes` is above it. */
-  readonly minimumProbability: number;
-  /** A query whose mask covers less than `share` of the region the pass read is kept from `minimumProbability` here instead. */
-  readonly small: {
-    readonly share: number;
-    readonly minimumProbability: number;
-  };
-}
+import type { GrayImage } from '../types';
+import type { FoundInstances, InstanceMask } from './instanceMask';
 
 /** Two instances that share at least this share of the smaller one's pixels are one instance seen twice, as overlapping passes see it. */
 export const SAME_INSTANCE_SHARE = 0.5;
 
-const probability = (logit: number) => 1 / (1 + Math.exp(-logit));
+/** From this intersection over union on, a close-up shows the person the whole-photo pass saw, with the finer outline. */
+export const SAME_OUTLINE_IOU = 0.5;
 
-/** Per query, the probability that it shows one of `classes`: the largest of theirs. */
-function queryScores(
-  outputs: SegmentationOutputs,
-  classes: readonly number[],
-): number[] {
-  const queries = outputs.masks.length / outputs.maskSide ** 2;
-  const slots = outputs.labels.length / queries;
-  return indices(queries).map((query) =>
-    Math.max(
-      ...classes.map((slot) =>
-        probability(outputs.labels[query * slots + slot]),
-      ),
-    ),
-  );
+/** How many pixels of a mask are marked. */
+export function markedArea(mask: Pick<GrayImage, 'data'>): number {
+  let area = 0;
+  for (const value of mask.data) if (value > 0) area += 1;
+  return area;
 }
-
-/** The queries the model is surer than the lower of `choice`'s two bars show one of `classes`, in query order. */
-export function foundQueries(
-  outputs: SegmentationOutputs,
-  choice: InstanceChoice,
-): number[] {
-  const bar = Math.min(
-    choice.minimumProbability,
-    choice.small.minimumProbability,
-  );
-  return queryScores(outputs, choice.classes).flatMap((score, query) =>
-    score > bar ? [query] : [],
-  );
-}
-
-/** Whether `choice` keeps a query the model gives `score`, whose mask covers `share` of the region its pass read. */
-export function isSureEnough(
-  choice: InstanceChoice,
-  found: { readonly score: number; readonly share: number },
-): boolean {
-  const bar =
-    found.share < choice.small.share
-      ? choice.small.minimumProbability
-      : choice.minimumProbability;
-  return found.score > bar;
-}
-
-/** `mask` cut to `bounds`, placed at `offset` plus the bounds in the photo. */
-function cutOut(
-  mask: GrayImage,
-  bounds: Rect,
-  offset: { readonly x: number; readonly y: number },
-): Omit<InstanceMask, 'score'> {
-  const data = new Uint8Array(bounds.width * bounds.height);
-  for (const y of indices(bounds.height)) {
-    const start = (bounds.y + y) * mask.width + bounds.x;
-    data.set(mask.data.subarray(start, start + bounds.width), y * bounds.width);
-  }
-  return {
-    bounds: { ...bounds, x: bounds.x + offset.x, y: bounds.y + offset.y },
-    data,
-  };
-}
-
-/**
- * Every instance `settings` keeps (`isSureEnough`), with its score, marked where its mask logit stretched onto `region` is
- * positive; one with no such pixel is left out.
- */
-export function findInstances(
-  outputs: SegmentationOutputs,
-  settings: InstanceChoice & { readonly region: Rect },
-): InstanceMask[] {
-  const { region } = settings;
-  const side = outputs.maskSide;
-  const rows = bilinearTaps(region.height, side);
-  const columns = bilinearTaps(region.width, side);
-  const scores = queryScores(outputs, settings.classes);
-  return foundQueries(outputs, settings).flatMap((query) => {
-    const start = query * side * side;
-    const read = (y: number, x: number) => outputs.masks[start + y * side + x];
-    const marked = {
-      width: region.width,
-      height: region.height,
-      data: new Uint8Array(region.width * region.height),
-    };
-    let area = 0;
-    for (const y of indices(region.height)) {
-      for (const x of indices(region.width)) {
-        if (sampleBilinear(read, rows[y], columns[x]) > 0) {
-          marked.data[y * region.width + x] = INSIDE;
-          area += 1;
-        }
-      }
-    }
-    const score = scores[query];
-    const share = area / marked.data.length;
-    const bounds = maskBounds(marked, 0);
-    return bounds && isSureEnough(settings, { score, share })
-      ? [{ ...cutOut(marked, bounds, region), score }]
-      : [];
-  });
-}
-
-const areaOf = (instance: InstanceMask) =>
-  instance.data.reduce((count, value) => count + (value > 0 ? 1 : 0), 0);
 
 /** How many pixels are on both instances. */
 function sharedArea(first: InstanceMask, second: InstanceMask): number {
-  const { bounds } = first;
+  const [one, other] = [first.bounds, second.bounds];
+  const left = Math.max(one.x, other.x);
+  const top = Math.max(one.y, other.y);
+  const right = Math.min(one.x + one.width, other.x + other.width);
+  const bottom = Math.min(one.y + one.height, other.y + other.height);
+  const columns = indices(right - left);
   let shared = 0;
-  for (const y of indices(bounds.height)) {
-    for (const x of indices(bounds.width)) {
-      const point = { x: bounds.x + x, y: bounds.y + y };
-      if (first.data[y * bounds.width + x] > 0 && isOnInstance(second, point))
+  for (const row of indices(bottom - top)) {
+    const inFirst = (top + row - one.y) * one.width + left - one.x;
+    const inSecond = (top + row - other.y) * other.width + left - other.x;
+    for (const column of columns)
+      if (
+        first.data[inFirst + column] > 0 &&
+        second.data[inSecond + column] > 0
+      )
         shared += 1;
-    }
   }
   return shared;
 }
@@ -203,7 +88,8 @@ function isSameInstance(first: InstanceMask, second: InstanceMask): boolean {
   const shared = sharedArea(first, second);
   return (
     shared > 0 &&
-    shared >= SAME_INSTANCE_SHARE * Math.min(areaOf(first), areaOf(second))
+    shared >=
+      SAME_INSTANCE_SHARE * Math.min(markedArea(first), markedArea(second))
   );
 }
 
@@ -217,6 +103,37 @@ export function addInstance(
     ...kept.filter((instance) => !same.includes(instance)),
     same.reduce(unite, found),
   ];
+}
+
+/** `instances` with every one seen more than once merged, added one after the other (`addInstance`). */
+export function mergeInstances(
+  instances: readonly InstanceMask[],
+): InstanceMask[] {
+  return instances.reduce<InstanceMask[]>(addInstance, []);
+}
+
+/** Whether two instances have the same outline: they share at least SAME_OUTLINE_IOU of the pixels on either. */
+function haveSameOutline(first: InstanceMask, second: InstanceMask): boolean {
+  const shared = sharedArea(first, second);
+  return (
+    shared > 0 &&
+    shared >=
+      SAME_OUTLINE_IOU * (markedArea(first) + markedArea(second) - shared)
+  );
+}
+
+/**
+ * The instances of a pass over the `whole` photo and of the `closeUps`, each person once. Shrunk to the model's input, the whole
+ * photo gives outlines pixels too wide, so what a close-up shows with the same outline is taken from the close-up alone.
+ */
+export function preferCloseUps(
+  whole: readonly InstanceMask[],
+  closeUps: readonly InstanceMask[],
+): InstanceMask[] {
+  const seenFromAfar = whole.filter(
+    (coarse) => !closeUps.some((fine) => haveSameOutline(coarse, fine)),
+  );
+  return mergeInstances([...seenFromAfar, ...closeUps]);
 }
 
 /**

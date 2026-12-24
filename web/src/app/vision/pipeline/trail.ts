@@ -1,6 +1,12 @@
-import { featherMask, growRect, resizeMask } from '../effects/mask';
-import { addSmear, type Path, type SmearSum } from '../effects/smear';
-import type { GrayImage, Rect, RgbaImage, Size } from '../types';
+import { gridTaps, stretchedBounds } from '../effects/bilinear';
+import { featherMask, growRect, maskBounds, resizeMask } from '../effects/mask';
+import {
+  addSmear,
+  type Mover,
+  type Path,
+  type SmearSum,
+} from '../effects/smear';
+import type { GrayImage, RgbaImage, Size } from '../types';
 import { areasOf } from './areas';
 import { MIN_TRACKED_AREA, type TrackedArea } from './trackAreas';
 
@@ -16,51 +22,34 @@ export const MAX_TRAIL_FRAMES = 8;
 /** The soft edge of a mover's streak, as a share of the long edge. */
 const EDGE_SHARE = 0.001;
 
-/** The area of `pixels` of a `mask`-sized grid on a `target`-sized picture, with a soft edge: only the box around it, and where that lies. */
+/** The area of `pixels` of a `mask`-sized grid on a `target`-sized picture, with a soft edge, cut to where it can reach; null for no pixels. */
 function weightOf(
   pixels: readonly number[],
   mask: Size,
   target: Size,
-): { readonly weight: GrayImage; readonly origin: Rect } {
-  const data = new Uint8Array(mask.width * mask.height);
-  for (const pixel of pixels) data[pixel] = 255;
+): Pick<Mover, 'weight' | 'origin'> | null {
+  const area = {
+    width: mask.width,
+    height: mask.height,
+    data: new Uint8Array(mask.width * mask.height),
+  };
+  for (const pixel of pixels) area.data[pixel] = 255;
+  const covered = maskBounds(area, 0);
+  if (!covered) return null;
   const edge = Math.max(
     1,
     Math.round(EDGE_SHARE * Math.max(target.width, target.height)),
   );
-  const box = boxOf(pixels, mask.width);
-  const across = target.width / mask.width;
-  const down = target.height / mask.height;
-  // Interpolating reaches one mask pixel past the area and the two blurs of the edge two radii past that, all of it in the box.
+  // The two box blurs of the soft edge reach `edge` pixels each; past that the weight is 0.
   const origin = growRect(
-    {
-      x: Math.floor((box.x - 1) * across),
-      y: Math.floor((box.y - 1) * down),
-      width: Math.ceil((box.width + 2) * across) + 1,
-      height: Math.ceil((box.height + 2) * down) + 1,
-    },
-    2 * edge + 1,
+    stretchedBounds(covered, gridTaps(mask, target)),
+    2 * edge,
     target,
   );
-  const resized = resizeMask({ ...mask, data }, target, origin);
-  return { weight: featherMask(resized, edge), origin };
-}
-
-/** The smallest rectangle holding every one of `pixels`, offsets in rows of `width`. */
-function boxOf(pixels: readonly number[], width: number): Rect {
-  let left = Infinity;
-  let right = 0;
-  let top = Infinity;
-  let bottom = 0;
-  for (const pixel of pixels) {
-    const x = pixel % width;
-    const y = Math.floor(pixel / width);
-    left = Math.min(left, x);
-    right = Math.max(right, x);
-    top = Math.min(top, y);
-    bottom = Math.max(bottom, y);
-  }
-  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+  return {
+    weight: featherMask(resizeMask(area, target, origin), edge),
+    origin,
+  };
 }
 
 /** What one sampled frame contributes: its movers, each smeared along its way to the next sample, and people who stand about, blurred. */
@@ -82,8 +71,10 @@ export function addTrailFrame(
   const scale = image.width / standing.width;
   const longEdge = Math.max(image.width, image.height);
   const blur = settings.standingBlur * longEdge;
-  const place = (pixels: readonly number[], path: Path) =>
-    addSmear(sum, { frame: image, ...weightOf(pixels, standing, image) }, path);
+  const place = (pixels: readonly number[], path: Path) => {
+    const placed = weightOf(pixels, standing, image);
+    if (placed) addSmear(sum, { frame: image, ...placed }, path);
+  };
   for (const area of frame.moving) {
     if (area.standing) {
       if (blur > 0) place(area.pixels, { dx: blur, dy: 0, centred: true });

@@ -104,13 +104,16 @@ describe('displaceLayer', () => {
     expect(alphaOf(skew, 0, 0)).toBeCloseTo(29.375);
   });
 
-  it('writes nothing outside the region', () => {
-    const layer = impulse(5, 5, 2, 2);
-    const moved = displaceLayer(
-      layer,
-      { x: 0, y: 0, width: 2, height: 2 },
-      everywhere(0, 0),
+  it('writes nothing outside the region, on any side of it', () => {
+    const layer = emptyLayer(5, 5);
+    layer.data.fill(40);
+    const region = { x: 1, y: 1, width: 2, height: 2 };
+    const moved = displaceLayer(layer, region, everywhere(0, 0));
+    const inside = new Set([6, 7, 11, 12]);
+    expect(Array.from(moved.data)).toEqual(
+      Array.from(moved.data, (_, at) =>
+        inside.has(Math.floor(at / 4)) ? 40 : 0,
+      ),
     );
-    expect(alphaOf(moved, 2, 2)).toBe(0);
   });
 });

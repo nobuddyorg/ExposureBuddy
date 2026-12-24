@@ -29,6 +29,13 @@ describe('medianOfSorted', () => {
 });
 
 describe('distanceAtRank', () => {
+  it('reads the first `count` values alone, whatever a longer array holds behind them', () => {
+    const sorted = Uint8Array.of(10, 40, 90, 41, 41, 41);
+    const at = (rank: number) =>
+      distanceAtRank(sorted, 3, { center: 40, rank });
+    expect([at(0), at(1), at(2)]).toEqual([0, 30, 50]);
+  });
+
   it('is the distance a sort of all distances puts at that rank', () => {
     fc.assert(
       fc.property(

@@ -96,6 +96,13 @@ describe('guidedFilter', () => {
     expect(rmse(out, noisy)).toBeLessThan(1e-2);
   });
 
+  it('leaves the channel it is given as it was', () => {
+    const { noisy } = stepScene(8);
+    const before = noisy.slice();
+    guidedFilter(noisy, SIZE, 2, 100);
+    expect(noisy).toEqual(before);
+  });
+
   it('is the local mean for a huge epsilon', () => {
     const { noisy } = stepScene(8);
     const smooth = guidedFilter(noisy, SIZE, 2, 1e9);
@@ -173,6 +180,16 @@ describe('denoiseBanded', () => {
     expect([out.width, out.height, out.bandRows]).toEqual([W, H, 8]);
     expect(out).not.toBe(layer);
     expect([...toRgba(layer).data]).toEqual([...before]);
+  });
+
+  it('keeps every channel of a flat colour as it is, up to rounding', () => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let pixel = 0; pixel < W * H; pixel += 1)
+      data.set([10, 100, 200, 255], pixel * 4);
+    const out = toRgba(denoiseBanded(bandedFromRgba({ ...SIZE, data }, 8), 8));
+    out.data.forEach((value, at) =>
+      expect(Math.abs(value - data[at])).toBeLessThanOrEqual(1),
+    );
   });
 
   it('reaches as far as the long edge asks, however short the other edge', () => {

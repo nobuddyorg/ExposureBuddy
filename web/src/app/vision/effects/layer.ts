@@ -14,15 +14,14 @@ export function emptyLayer(width: number, height: number): Layer {
 /** `image` where `coverage` says so: colour scaled by coverage, coverage kept as alpha. */
 export function liftLayer(image: RgbaImage, coverage: GrayImage): Layer {
   const layer = emptyLayer(image.width, image.height);
-  for (let pixel = 0; pixel < image.width * image.height; pixel += 1) {
-    const alpha = coverage.data[pixel];
+  coverage.data.forEach((alpha, pixel) => {
     const scale = alpha / 255;
     const offset = pixel * 4;
     layer.data[offset] = image.data[offset] * scale;
     layer.data[offset + 1] = image.data[offset + 1] * scale;
     layer.data[offset + 2] = image.data[offset + 2] * scale;
     layer.data[offset + 3] = alpha;
-  }
+  });
   return layer;
 }
 
@@ -55,11 +54,14 @@ export function mixByMask(
   mask: GrayImage,
 ): RgbaImage {
   const data = Uint8ClampedArray.from(from.data);
-  for (let pixel = 0; pixel < from.width * from.height; pixel += 1) {
-    const weight = mask.data[pixel] / 255;
-    for (let offset = pixel * 4; offset < pixel * 4 + 3; offset += 1)
-      data[offset] =
-        from.data[offset] * (1 - weight) + to.data[offset] * weight;
-  }
+  mask.data.forEach((value, pixel) => {
+    const weight = value / 255;
+    const red = pixel * 4;
+    const green = red + 1;
+    const blue = red + 2;
+    data[red] = from.data[red] * (1 - weight) + to.data[red] * weight;
+    data[green] = from.data[green] * (1 - weight) + to.data[green] * weight;
+    data[blue] = from.data[blue] * (1 - weight) + to.data[blue] * weight;
+  });
   return { width: from.width, height: from.height, data };
 }

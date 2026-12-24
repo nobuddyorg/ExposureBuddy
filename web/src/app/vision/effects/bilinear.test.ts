@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { bilinearTaps, sampleBilinear } from './bilinear';
+import {
+  bilinearTaps,
+  gridTaps,
+  sampleBilinear,
+  stretchedBounds,
+  stretchRows,
+} from './bilinear';
 
 describe('bilinearTaps', () => {
   it('puts each of two samples a quarter into its pair when doubling, clamped at the ends', () => {
@@ -78,5 +84,79 @@ describe('sampleBilinear', () => {
     const moved = { low: 0, high: 1, fraction: 0.75 };
     expect(sampleBilinear(read, still, moved)).toBe(7.5);
     expect(sampleBilinear(read, moved, still)).toBe(75);
+  });
+});
+
+describe('stretchedBounds', () => {
+  // Across, a doubled grid of three: its pixels read samples 0–1, 0–1, 0–1, 1–2, 1–2 and 2–2. Down, four rows as they are.
+  const taps = gridTaps({ width: 3, height: 4 }, { width: 6, height: 4 });
+  const across = (x: number, width: number) => {
+    const bounds = stretchedBounds({ x, y: 1, width, height: 1 }, taps);
+    return [bounds.x, bounds.width];
+  };
+
+  it('holds every column that reads a sample of the area, and no other', () => {
+    expect(across(0, 1)).toEqual([0, 3]);
+    expect(across(1, 1)).toEqual([0, 5]);
+    expect(across(2, 1)).toEqual([3, 3]);
+    expect(across(0, 3)).toEqual([0, 6]);
+  });
+
+  it('holds the rows that do, the one above included, which reads its next', () => {
+    const { y, height } = stretchedBounds(
+      { x: 0, y: 2, width: 3, height: 1 },
+      taps,
+    );
+    expect([y, height]).toEqual([1, 2]);
+  });
+
+  it('is empty when the pixels step over the area', () => {
+    const shrunk = gridTaps({ width: 9, height: 9 }, { width: 1, height: 1 });
+    const { width, height } = stretchedBounds(
+      { x: 0, y: 6, width: 2, height: 2 },
+      shrunk,
+    );
+    expect([width, height]).toEqual([0, 0]);
+  });
+});
+
+describe('stretchRows', () => {
+  const side = fc.integer({ min: 1, max: 9 });
+
+  it('gives every pixel what sampleBilinear gives it, from samples apart in a larger array', () => {
+    fc.assert(
+      fc.property(
+        fc.record({ width: side, height: side }),
+        fc.record({ width: side, height: side }),
+        fc.record({
+          start: fc.nat(5),
+          step: fc.integer({ min: 1, max: 4 }),
+          gap: fc.nat(3),
+        }),
+        fc.integer({ min: 1, max: 198 }),
+        (from, to, { start, step, gap }, factor) => {
+          const stride = from.width * step + gap;
+          const data = Int32Array.from(
+            { length: start + from.height * stride },
+            (_, at) => ((at * factor) % 199) - 99,
+          );
+          const { rows, columns } = gridTaps(from, to);
+          const stretched: number[][] = [];
+          stretchRows(
+            { data, start, stride, step, rows, columns },
+            (row, y) => {
+              stretched[y] = [...row];
+            },
+          );
+          const read = (y: number, x: number) =>
+            data[start + y * stride + x * step];
+          expect(stretched).toEqual(
+            rows.map((row) =>
+              columns.map((column) => sampleBilinear(read, row, column)),
+            ),
+          );
+        },
+      ),
+    );
   });
 });

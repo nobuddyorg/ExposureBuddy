@@ -33,8 +33,9 @@ export interface CleanPixelWork {
 export function cleanPixel(samples: PixelSamples, work: CleanPixelWork): void {
   const { colors, hidden, count } = samples;
   const { color } = work;
-  for (let channel = 0; channel < RGB; channel += 1)
-    color[channel] = visibleMedian(samples, channel, work.scratch);
+  color[0] = visibleMedian(samples, 0, work.scratch);
+  color[1] = visibleMedian(samples, 1, work.scratch);
+  color[2] = visibleMedian(samples, 2, work.scratch);
   let seed = -1;
   let nearest = Infinity;
   for (let frame = 0; frame < count; frame += 1) {

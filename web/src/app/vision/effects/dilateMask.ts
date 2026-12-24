@@ -1,3 +1,4 @@
+import { indices } from '../indices';
 import type { GrayImage } from '../types';
 
 /** Grows every set area by `radius` pixels (a square structuring element), as two separable maximum passes. */
@@ -5,9 +6,9 @@ export function dilateMask(mask: GrayImage, radius: number): GrayImage {
   const { width, height } = mask;
   const grown = Uint8Array.from(mask.data);
   const alongRow = lineMaximum(width, radius);
-  for (let y = 0; y < height; y += 1) alongRow(grown, y * width, 1);
+  for (const y of indices(height)) alongRow(grown, y * width, 1);
   const alongColumn = lineMaximum(height, radius);
-  for (let x = 0; x < width; x += 1) alongColumn(grown, x, width);
+  for (const x of indices(width)) alongColumn(grown, x, width);
   return { width, height, data: grown };
 }
 

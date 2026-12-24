@@ -44,10 +44,12 @@ web/src/app/
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
     stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
                    paints; ghostMaskRows: feathered and stretched over the rows at a render), in-place blur; the background
-                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
+                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it);
+                   the sort of a pixel's values and what is read off it (sortBytes)
     effects/       the single-photo mode's kernels: how hard to look (detectionDetail), the detection's regions (tiles), input tensor
                    (detectionInput) and instance masks (instanceMask: one instance cut to its bounds, and whether a pixel is on it;
-                   instances: found with their scores, merged across passes, in reading order; over shared bilinear taps), the user's
+                   findInstances: found in one pass, with their scores, over shared bilinear taps; instances: merged across passes, in
+                   reading order), the user's
                    corrections to them (peopleEdit) and the mask they give (editedMask), person mask, grown (dilateMask) and added up
                    (maskUnion), premultiplied layers, hole fill, line blur, noise, displacement, render; the learned fill's crops
                    (fillTiles), model input (fillInput) and feathered blend into the hole (fillBlend)
@@ -483,8 +485,9 @@ never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebG
 it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
 for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person, or 25 % when its mask covers
-less than 512 of the 384² input pixels, is marked where its
-mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds; an
+less than 512 of the 384² input pixels, or 40 % when it covers 4096 or more of them in a tile, is marked where its
+mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds
+(`effects/findInstances.ts`); the whole photo's outline of a person goes where a tile shows the same one finer, an
 instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
 person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
 reject the photo when no instance is left; decode the photo again at the output
