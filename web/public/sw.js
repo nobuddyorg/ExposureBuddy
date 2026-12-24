@@ -123,11 +123,16 @@ async function cacheFirst(request, cacheName = CACHE_NAME) {
 
 // The unfinished download per model file: two workers open the model at once, and the second takes the first's copy instead of downloading its own.
 const mlTurns = new Map();
+// A download that takes longer may be stalled or abandoned, and the browser fails a request left without an answer for minutes.
+const ML_TURN_LIMIT_MS = 20_000;
 
 function mlAsset(request) {
   const { url } = request;
-  const before = mlTurns.get(url) ?? Promise.resolve();
-  const answer = before.then(() => cacheFirst(request, ML_CACHE_NAME));
+  const before = mlTurns.get(url);
+  const limit = () =>
+    new Promise((resolve) => setTimeout(resolve, ML_TURN_LIMIT_MS));
+  const myTurn = before ? Promise.race([before, limit()]) : Promise.resolve();
+  const answer = myTurn.then(() => cacheFirst(request, ML_CACHE_NAME));
   // A file that could not be fetched or stored leaves the turn to the next request, which tries for itself.
   const turn = answer
     .then(

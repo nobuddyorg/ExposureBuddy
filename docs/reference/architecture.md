@@ -404,7 +404,7 @@ exposure (the stack's tone curve), moves
 each instance there too (`effects/warpMask.ts`) and judges it
 (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
 a mover is an instance whose own frame lies at least 18 levels over its pixels from the scene
-(`sceneMedian`: per pixel the median of the frames no detection covers there, or of all frames where
+(`sceneMedian`: per pixel the median of the frames that reach it with no detection there, or of all frames where
 fewer than a quarter are left), or one the model is more than 30 % sure of that is under 200 pixels
 or whose pixels change by 18 levels or more on average over the burst. An instance the model is
 unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
@@ -629,7 +629,8 @@ only leaving the document raises the question `useLeaveWarning` asks.
   copy so the request's `#params=` fragment, which Turbopack's worker chunk
   boots from, survives. Offline, the shell is matched whatever the query. Two
   requests for the same `ml/` file at once take turns (`mlAsset`), so the second
-  gets the first's copy instead of a download of its own.
+  gets the first's copy instead of a download of its own; after 20 seconds it
+  downloads for itself, in case the first is stalled or was cancelled.
 - The worker adds `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp` to everything it serves
   (`isolated`), when serving, never to what it stores; a response of status 0

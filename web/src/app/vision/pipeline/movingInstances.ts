@@ -40,18 +40,18 @@ export interface SortedInstances {
 }
 
 // An instance laid wholly off the reference has no pixels: its means are NaN, and it marks nothing whatever it is judged.
-const meanAt = (pixels: readonly number[], values: Float32Array) =>
+const meanAt = (pixels: Uint32Array, values: Float32Array) =>
   pixels.reduce((sum, pixel) => sum + values[pixel], 0) / pixels.length;
 
-function markAll(target: Uint8Array, pixels: readonly number[]): void {
+function markAll(target: Uint8Array, pixels: Uint32Array): void {
   for (const pixel of pixels) target[pixel] = MARKED;
 }
 
 /** One detection laid onto the reference. */
 export interface PlacedInstance {
   readonly score: number;
-  /** Its pixels on the reference, as indices. */
-  readonly pixels: readonly number[];
+  /** Its pixels on the reference, as indices; compact, since every detection of the burst is held at once. */
+  readonly pixels: Uint32Array;
 }
 
 /** Every detection of `found` (one photo, as searched) moved through `homography` onto the reference. */
@@ -61,7 +61,7 @@ export function placeInstances(
 ): PlacedInstance[] {
   return found.instances.map((instance) => ({
     score: instance.score,
-    pixels: placedPixels(instance, homography, found),
+    pixels: Uint32Array.from(placedPixels(instance, homography, found)),
   }));
 }
 

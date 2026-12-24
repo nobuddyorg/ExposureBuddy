@@ -48,7 +48,7 @@ With **Remove**, the switch **Invent what no photo showed** (off by default)
 has a learned model paint the ground where someone stood in every photo,
 instead of filling it from its surroundings. It continues paving and walls,
 and it makes up what it paints: **Show what was invented** on the result
-screen outlines that part. The model is downloaded once (about 56 MB) and
+screen outlines that part. The model is downloaded once (about 53 MB) and
 takes one to two and a half minutes per result on a laptop, longer on a phone.
 
 ## Turn the people in one photo into ghosts
@@ -344,7 +344,7 @@ and shown; nothing is uploaded, there is no account, and the only network
 traffic is the app itself. The device keeps your choice of language, theme
 and output size, a cached copy of the app for offline use, and the models you
 have used (for finding people, for photos that are hard to line up, for
-inventing what no photo showed; about 141 MB for all of them), nothing else.
+inventing what no photo showed; up to about 138 MB for all of them), nothing else.
 Photos shared to the app wait there only until it has opened. The one case in
 which photos could reach the web host is described under
 [Share photos from the gallery](#share-photos-from-the-gallery). The **Privacy**

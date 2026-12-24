@@ -11,6 +11,7 @@ import type {
   GrayImage,
   Homography,
   RgbaImage,
+  RowSpans,
   Size,
 } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
@@ -18,8 +19,10 @@ import { spreadOut } from './blurFrames';
 import { moverShadows, SHADOW_REACH_SHARE } from './moverShadows';
 import { placeInstances, sortInstances } from './movingInstances';
 import {
+  completedFrom,
   frameDeviation,
   medianFrame,
+  sceneHiddenIn,
   sceneMedian,
   standingAreas,
   temporalDeviation,
@@ -58,16 +61,37 @@ type MoversMasksRequest = Extract<
   { type: 'movers-masks' }
 >;
 
-/** `photo` moved through `homography` onto `reference` and exposed like it, as the stack holds the frame. */
+/** A photo laid onto the reference, and where on it the photo reaches. */
+interface LaidPhoto {
+  readonly image: RgbaImage;
+  readonly spans: RowSpans;
+}
+
+/** The photo the others are laid onto, in the two forms the steps read it in. */
+interface Reference {
+  readonly image: RgbaImage;
+  readonly banded: BandedRgb;
+}
+
+/** `photo` moved through `homography` onto `reference` and exposed like it, as the stack holds the frame; past its edges it shows the reference. */
 function likeReference(
   photo: RgbaImage,
   homography: Homography,
-  reference: BandedRgb,
-): RgbaImage {
-  const frame = warpRgba(photo, homography, reference);
-  applyToneCurve(frame, estimateToneCurve(frame, reference));
-  return toRgba(frame.image);
+  reference: Reference,
+): LaidPhoto {
+  const frame = warpRgba(photo, homography, reference.banded);
+  applyToneCurve(frame, estimateToneCurve(frame, reference.banded));
+  const { spans } = frame;
+  return {
+    image: completedFrom(reference.image, toRgba(frame.image), spans),
+    spans,
+  };
 }
+
+const asReference = (image: RgbaImage): Reference => ({
+  image,
+  banded: bandedFromRgba(image),
+});
 
 /** Answers a burst's `movers-masks` and `movers-trail` in the single-photo worker, which alone carries the model. */
 export function createMoversService(
@@ -98,7 +122,7 @@ export function createMoversService(
     onFrame(0, chosen.length);
     const tracked = trackAreas(chosen.map((index) => found.moving[index]));
     const sum = emptySmearSum(working);
-    const reference = bandedFromRgba(
+    const reference = asReference(
       await steps.decodeAt(items[request.reference].file, working),
     );
     for (const [done, index] of chosen.entries()) {
@@ -106,12 +130,12 @@ export function createMoversService(
       // Exposed like the reference: a streak carries some of the ground around its mover onto the stack's background.
       const image =
         index === request.reference
-          ? toRgba(reference)
+          ? reference.image
           : likeReference(
               await steps.decodeAt(file, working),
               homography,
               reference,
-            );
+            ).image;
       addTrailFrame(
         sum,
         {
@@ -189,10 +213,11 @@ export function createMoversService(
         images[index].width / working.width,
       );
     // Judged at one exposure: a camera that metered a photo darker would otherwise move its statues and shade its ground.
-    const base = bandedFromRgba(images[reference]);
-    const aligned = images.map((image, index) =>
+    const base = asReference(images[reference]);
+    const laid = images.map((image, index) =>
       likeReference(image, onReference(index), base),
     );
+    const aligned = laid.map(({ image }) => image);
     const placed = found.map((instances, index) =>
       placeInstances(instances, onReference(index)),
     );
@@ -200,14 +225,18 @@ export function createMoversService(
     const change = temporalDeviation(aligned, median);
     const scene = sceneMedian(aligned, {
       median,
-      covered: placed.map((instances) =>
-        instances.flatMap(({ pixels }) => pixels),
+      hidden: placed.map((instances, index) =>
+        sceneHiddenIn(
+          laid[index].spans,
+          instances.map(({ pixels }) => pixels),
+          median,
+        ),
       ),
     });
     // Each detection is judged on its own before any growing: a statue next to a walker stays out, a faint walker that moves comes in.
     const sorted = placed.map((instances, index) =>
       sortInstances(instances, {
-        size: base,
+        size: median,
         motion: frameDeviation(aligned[index], scene),
         change,
       }),

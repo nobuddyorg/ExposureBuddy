@@ -106,8 +106,8 @@ describe('placeInstances', () => {
     const back: Homography = Float64Array.from([1, 0, -4, 0, 1, 2, 0, 0, 1]);
     expect(placed(found(instance(box, 0.4), instance(box, 0.7)), back)).toEqual(
       [
-        { score: 0.4, pixels: [at(1, 5), at(2, 5)] },
-        { score: 0.7, pixels: [at(1, 5), at(2, 5)] },
+        { score: 0.4, pixels: Uint32Array.of(at(1, 5), at(2, 5)) },
+        { score: 0.7, pixels: Uint32Array.of(at(1, 5), at(2, 5)) },
       ],
     );
   });

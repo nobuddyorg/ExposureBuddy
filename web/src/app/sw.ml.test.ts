@@ -27,6 +27,7 @@ describe('mlAsset', () => {
         "const CACHE_NAME = 'exposurebuddy-test';",
         "const ML_CACHE_NAME = 'exposurebuddy-ml-test';",
         extractConstant('mlTurns'),
+        extractConstant('ML_TURN_LIMIT_MS'),
         extractFunction('cacheFirst'),
       ].join('\n'),
     );
@@ -34,6 +35,7 @@ describe('mlAsset', () => {
     new Request('https://example.test/ExposureBuddy/ml/model.onnx');
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -85,6 +87,26 @@ describe('mlAsset', () => {
     await Promise.all([mlAsset(modelRequest()), mlAsset(modelRequest())]);
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  // A stalled or cancelled download must not hold the next try for the five minutes a browser gives a request.
+  it('lets the second try for itself when the first download takes too long', async () => {
+    vi.useFakeTimers();
+    stubCache();
+    const fetchSpy = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(new Response('model'));
+    vi.stubGlobal('fetch', fetchSpy);
+    const mlAsset = loadMlAsset();
+
+    void mlAsset(modelRequest());
+    const second = mlAsset(modelRequest());
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await (await second).text()).toBe('model');
   });
 
   it('never makes one file wait for another', async () => {

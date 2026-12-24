@@ -4,6 +4,7 @@ import { containsPoint } from '../containsPoint';
 import { rectMask, solidImage } from '../effects/effects.test-support';
 import type { FoundInstances } from '../effects/instanceMask';
 import { identityHomography } from '../geometry/homography';
+import { translationHomography } from '../geometry/homography.test-support';
 import type { GrayImage, Rect, RgbaImage } from '../types';
 import { createMoversService } from './singleMovers';
 
@@ -24,15 +25,17 @@ interface Shot {
   readonly things: readonly Thing[];
   /** What the camera's metering did to the whole photo. */
   readonly exposure?: number;
+  /** How far right of the reference's left edge the photo starts. */
+  readonly from?: number;
 }
 
 const statue: Thing = { at: STATUE, level: () => STATUE_LEVEL, score: 0.8 };
 
-function photoOf({ things, exposure = 1 }: Shot): RgbaImage {
+function photoOf({ things, exposure = 1, from = 0 }: Shot): RgbaImage {
   const image = solidImage(SIZE.width, SIZE.height, [0, 0, 0]);
   for (let pixel = 0; pixel < SIZE.width * SIZE.height; pixel += 1) {
     const point = {
-      x: pixel % SIZE.width,
+      x: from + (pixel % SIZE.width),
       y: Math.floor(pixel / SIZE.width),
     };
     const scene = 90 + point.x;
@@ -71,9 +74,9 @@ async function judge(shots: readonly Shot[], reference = 0) {
   const { response } = await findMovers({
     type: 'movers-masks',
     id: 1,
-    items: shots.map(() => ({
+    items: shots.map(({ from = 0 }) => ({
       file: new Blob([]),
-      homography: identityHomography(),
+      homography: translationHomography(from, 0),
     })),
     reference,
     working: SIZE,
@@ -169,6 +172,33 @@ describe('the movers of a burst, judged against the scene behind them', () => {
     const { masks, standing } = await judge(shots);
     expect(markedIn(masks, STATUE)).toEqual([]);
     expect(markedIn(standing, STATUE)).toEqual([]);
+  });
+
+  it('leaves a statue alone at the edge that a quarter of the photos do not reach', async () => {
+    const seen = { things: [statue] };
+    const beyond = { things: [], from: STATUE.x + STATUE.width };
+    const { masks, shadows } = await judge([seen, seen, seen, beyond]);
+    expect(markedIn(masks, STATUE)).toEqual([]);
+    expect(shadows.map(pixelsIn)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('a mover only the reference shows, at an edge most photos do not reach', () => {
+  it('is measured against the photos that show the ground there', async () => {
+    const walker: Thing = {
+      at: { x: 0, y: 30, width: 12, height: 30 },
+      level: () => 220,
+      score: 0.8,
+    };
+    const beyond = { things: [], from: 14 };
+    const { masks } = await judge([
+      { things: [walker] },
+      { things: [] },
+      { things: [] },
+      beyond,
+      beyond,
+    ]);
+    expect(markedIn(masks, walker.at)).toContain(0);
   });
 });
 

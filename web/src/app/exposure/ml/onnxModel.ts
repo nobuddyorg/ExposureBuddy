@@ -37,16 +37,12 @@ let workerBackend: Promise<InferenceBackend> | undefined;
 
 type OnProgress = (loaded: number, total: number) => void;
 
-/** A model's file in the app's own ml/ folder. */
-interface ModelSource {
-  readonly base: string;
-  readonly file: string;
-  readonly onProgress: OnProgress;
-}
-
 /** Fetches the runtime build for `backend` and hands it to ORT, unless this worker's runtime already runs, whichever build that is. */
 async function prepareRuntime(
-  { base, onProgress }: ModelSource,
+  {
+    base,
+    onProgress,
+  }: { readonly base: string; readonly onProgress: OnProgress },
   backend: InferenceBackend,
 ): Promise<void> {
   if (runtimeStarted) return;
@@ -66,16 +62,10 @@ function inputResolution(session: ort.InferenceSession): number {
   return Number(input.shape[2]);
 }
 
-/** The model and, the first time, the runtime, fetched side by side with one progress, then opened. */
 async function openSession(
-  source: ModelSource,
+  model: Uint8Array,
   backend: InferenceBackend,
 ): Promise<ort.InferenceSession> {
-  const progressOf = combineProgress(source.onProgress);
-  const [model] = await Promise.all([
-    fetchBytes(`${source.base}/${source.file}`, progressOf(0)),
-    prepareRuntime({ ...source, onProgress: progressOf(1) }, backend),
-  ]);
   try {
     return await ort.InferenceSession.create(model, SESSION_OPTIONS[backend]);
   } finally {
@@ -93,19 +83,24 @@ async function openFile(
 ): Promise<ResilientModel<ort.InferenceSession>> {
   const base = assetBase.replace(/\/$/, '');
   workerBackend ??= probeInferenceBackend(navigator);
-  let report = onProgress;
-  const source: ModelSource = {
-    base,
-    file,
-    onProgress: (loaded, total) => report(loaded, total),
-  };
-  const model = await openWithFallback(await workerBackend, {
-    open: (backend) => openSession(source, backend),
+  const preferred = await workerBackend;
+  const progressOf = combineProgress(onProgress);
+  // Fetched before the fallback watches: a download that fails is no broken GPU.
+  const downloads = await Promise.all([
+    fetchBytes(`${base}/${file}`, progressOf(0)),
+    prepareRuntime({ base, onProgress: progressOf(1) }, preferred),
+  ]);
+  let fetched: Uint8Array | undefined = downloads[0];
+  return openWithFallback(preferred, {
+    open: async (backend) => {
+      // Opened again after the GPU failed, the model comes from the cache: the screen stays on the step that is running.
+      const model = fetched ?? (await fetchBytes(`${base}/${file}`, () => {}));
+      // Not kept for the whole run: ORT holds its own copy.
+      fetched = undefined;
+      return openSession(model, backend);
+    },
     release: (session) => session.release(),
   });
-  // Opened again in the middle of a run, it comes from the cache: the screen stays on the step that is running.
-  report = () => {};
-  return model;
 }
 
 /** The people model, opened. */
