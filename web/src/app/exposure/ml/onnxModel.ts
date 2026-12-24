@@ -55,7 +55,7 @@ async function prepareRuntime(
     wasm.wasmBinary = await fetchBytes(`${base}/${binary}`, onProgress);
     wasm.wasmPaths = { mjs: `${base}/${loader}` };
   });
-  wasm.numThreads = inferenceThreads(backend, self);
+  wasm.numThreads = inferenceThreads(backend, globalThis);
   wasm.initTimeout = wasm.numThreads > 1 ? THREAD_START_LIMIT_MS : 0;
   wasm.proxy = false;
 }
