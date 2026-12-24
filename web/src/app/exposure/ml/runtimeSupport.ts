@@ -1,3 +1,6 @@
+import { workerPoolSize } from '../../vision/pipeline/budget';
+import type { InferenceBackend } from '../../vision/pipeline/moverFinders';
+
 /** The part of a worker's global scope the detection runtime needs. */
 export interface RuntimeScope {
   readonly WebAssembly?: { validate(bytes: BufferSource): boolean };
@@ -13,4 +16,54 @@ const SIMD_PROBE = new Uint8Array([
 /** Whether `scope` can run the detection: WebAssembly with SIMD, which its Wasm build needs even where WebGPU does the work. */
 export function canRunDetection(scope: RuntimeScope): boolean {
   return scope.WebAssembly?.validate(SIMD_PROBE) === true;
+}
+
+/** The part of the page's or a worker's global scope that decides how many threads the model gets. */
+export interface ThreadScope {
+  readonly crossOriginIsolated?: boolean;
+  readonly navigator: {
+    readonly hardwareConcurrency?: number;
+    readonly userAgent: string;
+  };
+}
+
+/** Safari and every iOS browser: Chromium's user agent names AppleWebKit too, but with a Chrome version. */
+function isWebKit(userAgent: string): boolean {
+  return userAgent.includes('AppleWebKit/') && !userAgent.includes('Chrome/');
+}
+
+/** How many threads the model runs on: several only on Wasm, on an isolated page, and not on WebKit, where threads may fail to start (webkit.org/b/322883). */
+export function inferenceThreads(
+  backend: InferenceBackend,
+  { crossOriginIsolated, navigator }: ThreadScope,
+): number {
+  const threaded =
+    backend === 'wasm' &&
+    crossOriginIsolated === true &&
+    !isWebKit(navigator.userAgent);
+  return threaded ? workerPoolSize(navigator.hardwareConcurrency) : 1;
+}
+
+/** One build of ONNX Runtime Web's Wasm in ml/: its loader script and its binary. */
+interface RuntimeBuild {
+  readonly loader: string;
+  readonly binary: string;
+}
+
+/** Wasm alone, 14.8 MB. */
+const PLAIN_BUILD: RuntimeBuild = {
+  loader: 'ort-wasm-simd-threaded.mjs',
+  binary: 'ort-wasm-simd-threaded.wasm',
+};
+/** WebGPU and Wasm in one, 28.7 MB. */
+const WEBGPU_BUILD: RuntimeBuild = {
+  loader: 'ort-wasm-simd-threaded.asyncify.mjs',
+  binary: 'ort-wasm-simd-threaded.asyncify.wasm',
+};
+
+/** The builds that can run a model on `backend`, best first: a device that lost its GPU while offline may hold only the WebGPU one. */
+export function runtimeBuilds(
+  backend: InferenceBackend,
+): readonly RuntimeBuild[] {
+  return backend === 'webgpu' ? [WEBGPU_BUILD] : [PLAIN_BUILD, WEBGPU_BUILD];
 }

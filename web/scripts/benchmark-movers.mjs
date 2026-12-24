@@ -105,11 +105,14 @@ const browser = await chromium.launch({
 const page = await browser.newPage();
 await page.goto(url, { waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.setItem('lang', 'en'));
-const webGpu = await page.evaluate(
-  async () => (await navigator.gpu?.requestAdapter()) != null,
-);
+// The second visit is the one the service worker isolates, so the runs show the threads a returning visitor gets.
+await page.reload({ waitUntil: 'networkidle' });
+const backend = await page.evaluate(async () => {
+  if (await navigator.gpu?.requestAdapter()) return 'WebGPU';
+  return `no WebGPU, so Wasm on ${crossOriginIsolated ? 'several threads' : 'one thread'}`;
+});
 console.log(
-  `Headless Chromium, ${cpus().length} cores (load average ${loadavg()[0].toFixed(1)}), ${webGpu ? 'WebGPU' : 'no WebGPU, so Wasm on one thread'}, ${photos.length} photos from ${folder} at the Low size.`,
+  `Headless Chromium, ${cpus().length} cores (load average ${loadavg()[0].toFixed(1)}), ${backend}, ${photos.length} photos from ${folder} at the Low size.`,
 );
 for (const look of looks) {
   await page.goto(url, { waitUntil: 'networkidle' });

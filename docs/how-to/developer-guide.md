@@ -339,8 +339,10 @@ icon `site.webmanifest` names exists at the size it claims, and
 ## The ML assets
 
 `npm run dev` and `npm run build` first run `scripts/copy-ml-assets.mjs`, which
-copies ONNX Runtime Web's WebGPU build (`ort-wasm-simd-threaded.asyncify.mjs` and
-its 28.7 MB `.wasm`) from `node_modules/onnxruntime-web/dist/` into `public/ml/`. The copies are
+copies two builds of ONNX Runtime Web, each a `.mjs` loader and its `.wasm`, from
+`node_modules/onnxruntime-web/dist/` into `public/ml/`: the plain one
+(`ort-wasm-simd-threaded`, 14.8 MB), which a device without a WebGPU adapter downloads, and the WebGPU one
+(`ort-wasm-simd-threaded.asyncify`, 28.7 MB). The copies are
 gitignored; the people model beside them, `rfdetr-seg-small.q8.onnx` (54 MB), is committed, and so is `xfeat-core.bin`, the 2.6 MB weights of the learned alignment (a one-off conversion of the published `xfeat.pt`, batch norm folded in; `parseXFeatWeights` reads its layout and design-decisions.md records both SHA-256 values). To change
 the model or the runtime: replace the file or bump the package, record the new
 SHA-256, size and licence in the
@@ -349,15 +351,19 @@ and bump `ML_CACHE_NAME` in `public/sw.js` so installed copies refresh. The peop
 model is reproduced with `python scripts/export-rfdetr-seg.py public/ml` in a Python
 environment with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir`; it prints the shapes,
 the size and the SHA-256 to record. The learned fill's model, `lama-inpaint.q8.onnx`
-(55.8 MB, [where it comes from](../explanation/design-decisions.md#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)),
+(52.8 MB, [where it comes from](../explanation/design-decisions.md#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)),
 is committed too and reproduced with `python -I scripts/quantize-lama-inpaint.py <lama_fp32.onnx> public/ml`
-(Python with `onnx` and `numpy`) from Carve's ONNX port of big-lama, which it checks by its SHA-256;
-the script writes the same bytes on every run and prints the shapes, the size and the SHA-256.
+(Python with `onnx`, `onnxsim` and `numpy`, in the versions its header names) from Carve's ONNX port of big-lama, which it checks by its SHA-256;
+the script prints the shapes, the size and the SHA-256. It writes the same bytes on every run in one environment;
+another may differ in the last bit of a few folded sine tables, so record the SHA-256 of the file you commit.
 To refresh it, replace the file, record the new numbers in that design decision,
 rerun the e2e journey `e2e/journey/learned-fill.spec.ts`, and bump `ML_CACHE_NAME`
-(`exposurebuddy-ml-2` now): every installed copy then drops its ML cache and fetches
+(`exposurebuddy-ml-3` now): every installed copy then drops its ML cache and fetches
 each model again when it is next needed, the people model included. A new file
-needs no bump: the cache-first route fetches it on first use. None of the ML
+needs no bump: the cache-first route fetches it on first use. `src/app/sw.ml.test.ts`
+holds the cache name to the pinned `onnxruntime-web` version and the SHA-256 of the
+committed files, so a dependency pull request that bumps the runtime fails until
+someone bumps the name and records both there. None of the ML
 files is precached. `.pre-commit-config.yaml` exempts `public/ml/`
 from the 1 MB limit on added files; GitHub still refuses a file over 100 MB. The
 stacking benchmark is `npx vitest run src/app/vision/stackingQuality.test.ts`;

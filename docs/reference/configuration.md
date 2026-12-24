@@ -162,7 +162,7 @@ key missing from either file or on the two files declaring different key sets.
 the picker, for a burst and a single photo alike; absent until one is chosen,
 and the picker then opens on the device's default).
 Cache Storage: one `exposurebuddy-<build>` cache per build, holding the app
-shell and its hashed assets, and `exposurebuddy-ml-2`, the models and their
+shell and its hashed assets, and `exposurebuddy-ml-3`, the models and their
 runtime once used. Photos shared to the installed app wait in
 `exposurebuddy-shared-photos` only from the share until the page opens,
 which takes and deletes them at once. Nothing else: no result, no

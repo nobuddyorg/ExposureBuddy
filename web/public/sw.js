@@ -1,4 +1,4 @@
-// The bundle and the shell are precached at install; then cache-first for hashed `_next/static/**`, network-first for the shell, one cache per build, plus the share target.
+// The bundle and the shell are precached at install; then cache-first for hashed `_next/static/**`, network-first for the shell, one cache per build, plus the share target and the isolation headers.
 
 const CACHE_PREFIX = 'exposurebuddy-';
 
@@ -10,8 +10,8 @@ function cacheNameFor(search) {
 
 const CACHE_NAME = cacheNameFor(self.location.search);
 
-// 141 MB that change rarely outlive builds in a cache of their own; bump the number when a file in public/ml/ changes, not for a new one.
-const ML_CACHE_NAME = `${CACHE_PREFIX}ml-2`;
+// Files that change rarely outlive builds in a cache of their own; bump the number when a file in public/ml/ or the runtime changes, not for a new one.
+const ML_CACHE_NAME = `${CACHE_PREFIX}ml-3`;
 
 // exposure/sharedPhotos.ts reads and empties this cache; its name and sharedPhotoUrl's shape are that module's contract.
 const SHARED_PHOTOS_CACHE = `${CACHE_PREFIX}shared-photos`;
@@ -39,7 +39,7 @@ function isMlAsset(pathname) {
   return pathname.includes('/ml/');
 }
 
-// The shell is the page, the manifest and the logo the header draws; the icons are only for the installer.
+// The shell is the pages, the manifest and the logo the header draws; the icons are only for the installer.
 function isAppShellRequest(pathname, mode) {
   return (
     mode === 'navigate' ||
@@ -92,16 +92,53 @@ async function receiveShare(request, scope) {
   return Response.redirect(new URL('./?shared=1', scope).href, 303);
 }
 
+// The headers GitHub Pages cannot send, on every page and worker script: with both, the browser hands out the shared memory Wasm threads need.
+function isolated(response) {
+  // An opaque redirect or a network error (status 0) cannot be rebuilt; the browser handles it as it came.
+  if (response.status === 0) return response;
+  const headers = new Headers(response.headers);
+  // Every later version must keep both: without them Chromium and Firefox refuse an open isolated page any new worker.
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  // The copy also takes the request's URL; a cached one lost the `#params=` fragment Turbopack's worker chunk boots from.
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+// `stored` settles once a downloaded copy is in the cache, or could not be put there; it never rejects.
 async function cacheFirst(request, cacheName = CACHE_NAME) {
   const cached = await caches.match(request);
-  // A copy takes the request's URL; the stored one lost the `#params=` fragment Turbopack's worker chunk boots from.
-  if (cached) return new Response(cached.body, cached);
+  if (cached) return { response: cached, stored: Promise.resolve() };
   const response = await fetch(request);
-  if (response.ok) {
-    const cache = await caches.open(cacheName);
-    void cache.put(request, response.clone());
-  }
-  return response;
+  if (!response.ok) return { response, stored: Promise.resolve() };
+  const cache = await caches.open(cacheName);
+  const stored = cache
+    .put(request, response.clone())
+    .catch((error) => console.warn(`Caching ${request.url} failed:`, error));
+  return { response, stored };
+}
+
+// The unfinished download per model file: two workers open the model at once, and the second takes the first's copy instead of downloading its own.
+const mlTurns = new Map();
+
+function mlAsset(request) {
+  const { url } = request;
+  const before = mlTurns.get(url) ?? Promise.resolve();
+  const answer = before.then(() => cacheFirst(request, ML_CACHE_NAME));
+  // A file that could not be fetched or stored leaves the turn to the next request, which tries for itself.
+  const turn = answer
+    .then(
+      ({ stored }) => stored,
+      () => {},
+    )
+    .then(() => {
+      if (mlTurns.get(url) === turn) mlTurns.delete(url);
+    });
+  mlTurns.set(url, turn);
+  return answer.then(({ response }) => response);
 }
 
 async function networkFirst(request) {
@@ -126,11 +163,11 @@ function manifestUrl(scope, search) {
   return new URL(`${PRECACHE_MANIFEST}${search}`, scope).href;
 }
 
-// The shell, the manifest and the logo first, then the bundle; every entry resolved against the scope.
+// Both pages, the manifest and the logo first, then the bundle; every entry resolved against the scope.
 function precacheUrls(scope, manifest) {
-  return ['./', 'site.webmanifest', 'logo.svg', ...manifest].map(
-    (path) => new URL(path, scope).href,
-  );
+  // With its slash: a redirected entry could not answer a navigation.
+  const shell = ['./', 'privacy/', 'site.webmanifest', 'logo.svg'];
+  return [...shell, ...manifest].map((path) => new URL(path, scope).href);
 }
 
 async function fetchManifest(url) {
@@ -193,10 +230,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (isHashedStaticAsset(url.pathname)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(
+      cacheFirst(request).then(({ response }) => isolated(response)),
+    );
   } else if (isMlAsset(url.pathname)) {
-    event.respondWith(cacheFirst(request, ML_CACHE_NAME));
+    event.respondWith(mlAsset(request).then(isolated));
   } else if (isAppShellRequest(url.pathname, request.mode)) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(request).then(isolated));
   }
 });

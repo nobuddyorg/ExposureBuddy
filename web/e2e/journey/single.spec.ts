@@ -11,13 +11,13 @@ test.use({ locale: 'en-GB' });
 // Reduced motion: axe otherwise samples a fading screen mid-transition and reports blended colours as a contrast failure.
 test.use({ reducedMotion: 'reduce' });
 
-// The first run downloads about 83 MB from the local server and runs the model on one Wasm thread on a CI runner.
+// The first run downloads about 69 MB from the local server and runs the model on Wasm on a CI runner.
 const SINGLE_TIMEOUT = 120_000;
 const CACHE_PREFIX = 'exposurebuddy-ml';
-// The model, and ONNX Runtime Web's loader and binary, all served from ml/ and kept for offline use.
+// The model, and the loader and binary of ONNX Runtime Web's plain build, which browsers without a GPU get, all served from ml/ and kept for offline use.
 const ML_FILES = [
-  'ort-wasm-simd-threaded.asyncify.mjs',
-  'ort-wasm-simd-threaded.asyncify.wasm',
+  'ort-wasm-simd-threaded.mjs',
+  'ort-wasm-simd-threaded.wasm',
   'rfdetr-seg-small.q8.onnx',
 ];
 
@@ -318,6 +318,8 @@ test.describe('one photo, no burst', () => {
     await context.setOffline(true);
     await page.reload();
     await expect(app.picker.locators.dropzone).toBeVisible();
+    // The worker isolates this second page, so away from WebKit the model now also starts its threads from the cache.
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     await app.picker.do.addPhotos([fixturePath('single/person.png')]);
     await app.picker.do.singlePhoto();
     await expect(app.result.locators.canvas).toBeVisible({
