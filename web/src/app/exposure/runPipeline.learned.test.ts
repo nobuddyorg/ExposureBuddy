@@ -7,6 +7,7 @@ import {
   rgba,
   type FakeHandler,
 } from './fakeWorkers.test-support';
+import type { KeptWork } from './keptWork';
 import { runPipeline } from './runPipeline';
 
 const WORKING = { width: 8, height: 6 };
@@ -218,6 +219,32 @@ describe('runPipeline, learned alignment', () => {
     const exposure = await result;
     expect(sentTypes(workers.aligners[0])).not.toContain('align-learned');
     expect(exposure.frames[0].status).toBe('skipped');
+  });
+
+  it('leaves a rescued frame out of everything that follows when the stack worker cannot take it', async () => {
+    const refusing: FakeHandler = (request, post) => {
+      if (request.type === 'add-frame' && request.index === 0)
+        throw new Error('Array buffer allocation failed');
+      return stack(request, post);
+    };
+    const blobs = files('rescue', 'ok', 'ok');
+    const onKeep = vi.fn<(work: KeptWork) => void>();
+    const exposure = await runPipeline({
+      files: blobs,
+      reference: 1,
+      names: blobs.map((blob) => blob.name),
+      options: { quality: 'low', poolSize: 1, learned: LEARNED },
+      onProgress: () => {},
+      workers: createFakeFactory(alignHandler(), refusing),
+      onKeep,
+    });
+    expect(exposure.frames.map(({ status }) => status)).toEqual([
+      'skipped',
+      'reference',
+      'aligned',
+    ]);
+    const kept = onKeep.mock.lastCall?.[0].alignment;
+    expect([...(kept?.placements.keys() ?? [])]).toEqual([2]);
   });
 
   it('ends a run cancelled during the second try as cancelled, even with too few frames aligned without it', async () => {

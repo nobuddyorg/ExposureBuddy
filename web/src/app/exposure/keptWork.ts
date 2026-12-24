@@ -18,7 +18,7 @@ export interface KeptAlignment {
   readonly placements: ReadonlyMap<number, Placement>;
 }
 
-/** The movers found in the reference and every placed frame, in that order; laid over the reference at the alignment size. */
+/** The movers found in the reference and every placed frame, in burst order; laid over the reference at the alignment size. */
 export interface FoundMovers {
   readonly moving: readonly GrayImage[];
   /** Where people stand about, which the trails may blur. */

@@ -102,7 +102,7 @@ whose paths did not change; the local list above is not conditional.
 - **A kernel change** (anything under `web/src/app/vision/`) names the
   synthetic image it was tested on and the known answer it must produce, and
   the working resolution and frame count behind any speed it claims.
-- **A change to what the pipeline does with a frame** — skipping, gain,
+- **A change to what the pipeline does with a frame** — skipping, exposure,
   cropping, the composite formula — updates
   [architecture.md](docs/reference/architecture.md) and, if the reason moved,
   [design-decisions.md](docs/explanation/design-decisions.md) in the same PR.

@@ -1,19 +1,26 @@
-import { identityHomography, scaleHomography } from '../geometry/homography';
+import { scaleHomography } from '../geometry/homography';
 import { dilateMask } from '../effects/dilateMask';
 import type { FoundInstances } from '../effects/instanceMask';
 import type { DetectionDetail } from '../effects/detectionDetail';
 import { emptySmearSum } from '../effects/smear';
 import { bandedFromRgba, toRgba } from '../image/banded';
-import { applyGain, estimateGain } from '../stack/exposure';
+import { applyToneCurve, estimateToneCurve } from '../stack/exposure';
 import { warpRgba } from '../warp/warp';
-import type { GrayImage, Homography, RgbaImage, Size } from '../types';
+import type {
+  BandedRgb,
+  GrayImage,
+  Homography,
+  RgbaImage,
+  Size,
+} from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import { spreadOut } from './blurFrames';
 import { moverShadows, SHADOW_REACH_SHARE } from './moverShadows';
-import { sortInstances } from './movingInstances';
+import { placeInstances, sortInstances } from './movingInstances';
 import {
   frameDeviation,
   medianFrame,
+  sceneMedian,
   standingAreas,
   temporalDeviation,
 } from './staticMovers';
@@ -46,25 +53,20 @@ export interface MoversSteps {
   ): Promise<FoundInstances[]>;
 }
 
-type MoversItems = Extract<
+type MoversMasksRequest = Extract<
   SingleWorkerRequest,
   { type: 'movers-masks' }
->['items'];
+>;
 
-/** Whether `homography` leaves everything where it is: the reference's own. */
-function isIdentity(homography: Homography): boolean {
-  const identity = identityHomography();
-  return homography.every((entry, index) => entry === identity[index]);
-}
-
-/** `image` moved through `homography` onto the reference at `size`; the reference itself (the identity) is not touched. */
-export function alignedTo(
-  image: RgbaImage,
+/** `photo` moved through `homography` onto `reference` and exposed like it, as the stack holds the frame. */
+function likeReference(
+  photo: RgbaImage,
   homography: Homography,
-  size: Size,
+  reference: BandedRgb,
 ): RgbaImage {
-  if (isIdentity(homography)) return image;
-  return toRgba(warpRgba(image, homography, size).image);
+  const frame = warpRgba(photo, homography, reference);
+  applyToneCurve(frame, estimateToneCurve(frame, reference));
+  return toRgba(frame.image);
 }
 
 /** Answers a burst's `movers-masks` and `movers-trail` in the single-photo worker, which alone carries the model. */
@@ -79,9 +81,7 @@ export function createMoversService(
 
   // The trails of the burst: a few frames, each decoded and aligned at the working size, their movers smeared along their paths.
   const smearedTrails = async (
-    request: {
-      readonly items: MoversItems;
-      readonly working: Size;
+    request: Pick<MoversMasksRequest, 'items' | 'reference' | 'working'> & {
       readonly trail: TrailSettings;
     },
     found: {
@@ -99,21 +99,23 @@ export function createMoversService(
     const tracked = trackAreas(chosen.map((index) => found.moving[index]));
     const sum = emptySmearSum(working);
     const reference = bandedFromRgba(
-      await steps.decodeAt(
-        items.filter((item) => isIdentity(item.homography))[0].file,
-        working,
-      ),
+      await steps.decodeAt(items[request.reference].file, working),
     );
     for (const [done, index] of chosen.entries()) {
       const { file, homography } = items[index];
-      const decoded = await steps.decodeAt(file, working);
-      // Exposed like the reference, as the stack holds the frame: a streak carries some of the ground around its mover.
-      const placed = warpRgba(decoded, homography, working);
-      applyGain(placed, estimateGain(placed, reference));
+      // Exposed like the reference: a streak carries some of the ground around its mover onto the stack's background.
+      const image =
+        index === request.reference
+          ? toRgba(reference)
+          : likeReference(
+              await steps.decodeAt(file, working),
+              homography,
+              reference,
+            );
       addTrailFrame(
         sum,
         {
-          image: toRgba(placed.image),
+          image,
           moving: tracked[done],
           standing: found.standing[index],
         },
@@ -178,26 +180,35 @@ export function createMoversService(
     );
   };
 
-  const findMovers = async (
-    request: Extract<SingleWorkerRequest, { type: 'movers-masks' }>,
-  ) => {
-    const { id, items, working } = request;
+  const findMovers = async (request: MoversMasksRequest) => {
+    const { id, items, reference, working } = request;
     const { images, found } = request.searched;
     const onReference = (index: number) =>
       scaleHomography(
         items[index].homography,
         images[index].width / working.width,
       );
+    // Judged at one exposure: a camera that metered a photo darker would otherwise move its statues and shade its ground.
+    const base = bandedFromRgba(images[reference]);
     const aligned = images.map((image, index) =>
-      alignedTo(image, onReference(index), image),
+      likeReference(image, onReference(index), base),
+    );
+    const placed = found.map((instances, index) =>
+      placeInstances(instances, onReference(index)),
     );
     const median = medianFrame(aligned);
     const change = temporalDeviation(aligned, median);
+    const scene = sceneMedian(aligned, {
+      median,
+      covered: placed.map((instances) =>
+        instances.flatMap(({ pixels }) => pixels),
+      ),
+    });
     // Each detection is judged on its own before any growing: a statue next to a walker stays out, a faint walker that moves comes in.
-    const sorted = found.map((instances, index) =>
+    const sorted = placed.map((instances, index) =>
       sortInstances(instances, {
-        homography: onReference(index),
-        motion: frameDeviation(aligned[index], median),
+        size: base,
+        motion: frameDeviation(aligned[index], scene),
         change,
       }),
     );
@@ -223,7 +234,7 @@ export function createMoversService(
     const trailed =
       trail &&
       (await smearedTrails(
-        { items, working, trail },
+        { items, reference, working, trail },
         { moving: masks, standing },
         (done, total) =>
           postProgress({

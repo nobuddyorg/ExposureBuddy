@@ -41,6 +41,42 @@ export function medianFrame(frames: readonly RgbaImage[]): RgbaImage {
   return { ...size, data };
 }
 
+/** The scene is read behind the detections only where at least this share of the frames shows it: one odd frame is no scene. */
+const MIN_SCENE_SHARE = 0.25;
+
+/**
+ * `median` with the detections taken out of it: where some frames' detections cover a pixel (`covered`, a list of pixel indices per
+ * frame), the median of the other frames, so a mover is not measured against itself. Where fewer than `MIN_SCENE_SHARE` of the
+ * frames are left it stays as it is, and a statue found in every frame is still compared with itself.
+ */
+export function sceneMedian(
+  frames: readonly RgbaImage[],
+  burst: {
+    readonly median: RgbaImage;
+    readonly covered: readonly (readonly number[])[];
+  },
+): RgbaImage {
+  const { median, covered } = burst;
+  const hidden = covered.map((pixels) => {
+    const marked = new Uint8Array(median.width * median.height);
+    for (const pixel of pixels) marked[pixel] = 1;
+    return marked;
+  });
+  const data = median.data.slice();
+  const samples = new Uint8Array(frames.length);
+  for (const pixel of new Set(covered.flat())) {
+    const visible = frames.filter((_, index) => hidden[index][pixel] === 0);
+    if (visible.length < frames.length * MIN_SCENE_SHARE) continue;
+    for (let at = pixel * RGBA; at < pixel * RGBA + CHANNELS; at += 1) {
+      visible.forEach((frame, index) => {
+        samples[index] = frame.data[at];
+      });
+      data[at] = selectMedian(samples, visible.length);
+    }
+  }
+  return { ...median, data };
+}
+
 /** Per pixel, the mean over the colour channels of how far `frame` is from `median` (levels 0–255). */
 export function frameDeviation(
   frame: RgbaImage,

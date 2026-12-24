@@ -79,9 +79,28 @@ The median fails where a mover covers half the frames or more, and over few fram
 
 The result screen keeps the controls small so the picture stays the subject. Each slider is one line (label, value, an info button) plus the track; its help text opens on demand, and stays the slider's accessible description either way. Compare is a button on the corner of the image, next to the press-and-hold gesture that does the same, and Start over is a quiet button beside Save. On a phone the sliders fold behind an "Adjust the look" bar, so the image and Save fit on one screen; on a desktop the bar is not shown and the sliders are always open beside the image.
 
-## Why exposure is normalised per channel
+## Why exposure is normalised per channel, with a tone curve
 
-Phone cameras meter every frame anew, so consecutive frames of one scene differ by a few percent in brightness, and white balance drifts with them. Left alone, that shows up as flicker in the ghosts and a slight blur in the median. After warping, a gain per channel is estimated over the pixels both the frame and the reference cover, and applied before the frame enters the stack. Per channel rather than one luminance gain, because white-balance drift is exactly a different gain per channel. A gain, not an offset, because a camera's exposure change is multiplicative. A gain, not a full histogram match, because a ratio of channel means over a subsample of the overlap is a few operations per pixel, is clamped to a sane range, and holds up when a moving object covers part of it.
+Phone cameras meter every frame anew, so consecutive frames of one scene differ in brightness, and white balance drifts with them. Left alone, that shows up as flicker in the ghosts, and the movers' search takes it for movement. After warping, each frame is therefore brought to the reference's exposure over the pixels both cover, before it enters the stack (`stack/exposure.ts`). Per channel rather than by luminance, because white-balance drift is exactly a different change per channel.
+
+Until 2026-12 that was one factor per channel, the ratio of the channel's means. Two things were wrong with it. The mean counts whatever moved: a dark object over a quarter of an otherwise identical frame shifted the whole scene by 28 levels (540 × 960). And a phone changes its tone curve from photo to photo, not only the exposure, which no factor can follow. On the cathedral burst (11 frames at 540 × 960, warped onto the reference) the typical frame lay 10.5 levels from the reference without any matching and still 9.0 with the factor.
+
+So each channel now gets a curve. Both images are reduced to means of 4 × 4 blocks; the median ratio between them gives a first factor; blocks more than 40 levels from the reference once it is applied show something that moved and are left out; and 16 matching quantiles of what is left give the gain at 16 levels, joined by straight lines and kept between a half and two. The same dark object now shifts the scene by 0.7 levels, a gamma of 1.3 leaves 0.5 levels instead of 9.6, and the cathedral's frames lie 3.6 levels from the reference (5.0 with the median ratio alone, so most of the gain is not counting movers and the rest is the curve). The burst's `stackedNoise` falls from 2.7 to 1.6 levels there: the difference in exposure was read as noise, and the picture smoothed more for it.
+
+Blocks and not single pixels, because warping smooths a frame: a noisy frame's single pixels spread less than the reference's, and matching their quantiles stretches its contrast. In `stackingQuality.test.ts` a curve over single pixels loses 0.4 dB at medium and high noise; over blocks it loses nothing, and frames that each have a tone curve of their own stay within 0.1 dB of frames exposed alike:
+
+| Median against the truth                | Daylight | Dim     | Dark    |
+| --------------------------------------- | -------- | ------- | ------- |
+| Exposed alike, mean gain (before)       | 43.1 dB  | 36.3 dB | 30.0 dB |
+| Exposed alike, tone curve               | 43.1 dB  | 36.4 dB | 30.0 dB |
+| Exposed alike, curve over single pixels | 43.1 dB  | 35.9 dB | 29.6 dB |
+| A gamma per frame, no matching          | 40.7 dB  | 34.9 dB | 29.6 dB |
+| A gamma per frame, mean gain (before)   | 42.4 dB  | 36.0 dB | 29.8 dB |
+| A gamma per frame, tone curve           | 43.0 dB  | 36.3 dB | 30.0 dB |
+
+**What reads worse.** The benchmark's "sharpness kept" falls on the cathedral burst, from 58–71 % to 49–60 % at the Original size and from 48–57 % to 40–51 % at Standard (median, five patches, 12 of 13 photos stacked). It is contrast, not detail: that number grows with the square of a frame's contrast, and the old factor multiplied most frames up. Compared pixel by pixel at 540 × 960, the fine detail of the median follows the reference's as closely as before (a correlation of the Laplacians of 0.87 to 0.91, before 0.87 to 0.92), at about an eighth less contrast; without any matching the share is nearly as low (36–41 % against 32–41 % now and 42–51 % before). The median's distance from the reference falls in four of the five patches (6.6–8.0 levels to 5.1–6.0) and stays at 7 in the centre. On the ground, the residue of the median rises a little (24.1 to 24.5 levels in luma, 3.4 to 3.8 in colour, Original), that of the clipped mean too (15.3 to 16.7), and that of the mode falls (45.2 to 41.1).
+
+Limits: an object over 45 % of a frame that is also 1.9 times brighter than the reference still fools it, as it fooled the factor; both are then off by 80 levels and more. In a scene that is one flat level, a mover within about 25 levels of it that covers a few percent of the frame can be taken for part of the tone and lose some of its contrast. The curve costs about 0.2 s of processor time per frame of 2252 × 4000 (Node, busy shared cores), where the factor took 6 ms from every fourth pixel; applying it costs the same as before.
 
 ## Why the memory budget decides the working size
 
@@ -596,7 +615,8 @@ needs no ground behind anyone, and faces are smeared before frames are
 combined. It replaced an earlier blur, which gave each frame the single-photo
 motion effect at a fixed strength and direction: it cost about 40 s per frame at
 2252 × 4000 in Node and drew no direction from the movement. `Blur` follows
-each mover from one sampled frame to the next and streaks it along that step, so
+each mover from one sampled frame to the next, in the order the photos were
+picked, and streaks it along that step, so
 the direction and the length come from where the person went, and the smear costs
 a stamp per pixel under the mask and per pixel of the step, not an effect pass.
 Standing people have no step; the picker offers a sideways blur of 1.5 % or 4 %
@@ -700,6 +720,48 @@ cores, load 1.2 to 1.9; at a load of 6.7 to 8.1 the median went from 3.0 to
 3.2 s); the model's passes are unchanged. A photo's detections
 travel cut to their bounds instead of as a mask the photo's size.
 
+**Judged at one exposure, against the scene behind the detections.** Two
+mistakes of the rule showed later. First, the frames were compared as the camera
+had metered them (or, in the trails, with a mean gain): a photo a sixth darker
+than the others made a bright statue move, and turned lit ground beside a walker
+into their shadow. The frames are now brought to the reference's exposure first,
+by the same tone curve as in the stack
+([above](#why-exposure-is-normalised-per-channel-with-a-tone-curve)), and so are
+the photos the trails are drawn from. In synthetic bursts with a level 220 statue
+and every other photo at 0.7 to 1 times the exposure, the statue was marked as
+moving from 0.83 down and as somebody standing at 0.85; now it is marked at none
+of them. A bus over 10 to 41 % of some frames, which would fool a mean, moves no
+statue and grows no shadow.
+
+Second, a detection was measured against the median of all frames, which it is
+part of: with two photos the median lies halfway between the walker and the
+ground, so a walker needed twice the contrast. The median is now taken over the
+frames whose detections leave the pixel free (`sceneMedian`), where at least a
+quarter of the frames do; elsewhere the plain median stays, so one odd frame of
+twelve does not make a statue move that was found in the other eleven. Of the
+walkers of 20 to 35 levels of contrast in a synthetic pair, neither was found
+before and both are now. A quarter is one photo of four, so in
+a burst of three or four photos a statue that somebody hides in one of them, with
+the model missing it there, is still taken for a mover in the others, as before;
+where only a shade falls on it in one of four photos it is now taken for a mover
+too, where it was taken for somebody standing.
+
+On the cathedral burst (540 × 960, the same detections, random subsets around
+the reference), the background over the frames without a mover, against one put
+together from all photos where at least four agree:
+
+| Photos (subsets) | Mean error in levels, before → now | Ghost pixels, before → now | Shadow pixels per photo, before → now |
+| ---------------- | ---------------------------------- | -------------------------- | ------------------------------------- |
+| 2 (8)            | 11.3 → 10.3                        | 6.7 % → 5.8 %              | 2 861 → 761                           |
+| 3 (6)            | 11.4 → 11.1                        | 8.3 % → 7.8 %              | 2 073 → 512                           |
+| 6 (2)            | 6.6 → 6.5                          | 3.8 % → 3.7 %              | 1 449 → 387                           |
+| 12 (1)           | 0.9 → 0.5                          | 0.2 % → 0.1 %              | 2 518 → 958                           |
+
+The scene behind the detections matters for two photos only (11.4 levels without
+it, 10.3 with it; from three on the difference is below 0.1), the rest comes from
+the exposure. The background was composed from frames matched by a separate
+script, the same for both columns, so the table shows the masks alone.
+
 **Edge refinement: declined.** The candidate refined each mask against the photo
 with the guided filter of the denoising (`stack/denoise.ts`, the mask as the
 input, the photo's luma as the guide), to follow hair, bags and legs and to replace
@@ -756,7 +818,9 @@ the per-channel median of the visible ones, and averages it with every visible
 frame within 30 levels of it over the three channels (L1). Taken alone, the
 chosen frame would keep its noise; averaging only what agrees keeps the median's
 noise reduction where the frames show the same surface, and never mixes two
-surfaces. The unit tests hold it to what the issue asked: every channel stays
+surfaces. Of two frames equally near, the earlier photo wins, so the frames are
+kept in the order of the burst and not in the order the align workers finished:
+the same photos give the same picture on every run. The unit tests hold it to what the issue asked: every channel stays
 within what the visible frames showed, a frame that agrees with no other comes
 out exactly, and three frames that are each bright in one channel give the first
 of them, where the per-channel median gave a grey none showed.
@@ -801,6 +865,12 @@ the rest unchanged (variants swapped in locally for the run, not shipped):
 | Nearest frame alone                                  | 11.2 / 1.3                    | 8.72 %                     |
 | Nearest frame, averaged with those that agree (kept) | 11.2 / 1.2                    | 8.72 %                     |
 | Kept, without the shadows                            | 11.2 / 1.2                    | 8.59 %                     |
+
+With the frames matched by a tone curve and the movers judged at one exposure
+(2026-12, same burst, the tables above not rerun), Remove leaves 9.7 levels in
+luma and 1.5 in colour on the ground at Original and 9.2 / 1.3 at Standard,
+against 11.6 / 1.2 and 11.2 / 1.2 just before the change: less in luma, a little
+more in colour. No photo showed 8.74 % and 8.65 % of the result.
 
 What the numbers say:
 
@@ -1070,8 +1140,8 @@ The choice is made once per frame
 when it is aligned and travels with the transform, so a strip warped again later
 is sampled the same way. Cost, 3 MP in Node: about 0.7 s for either kernel. The
 golden digests of the stack, gain and composite stages keep their recorded
-inputs through a bilinear reference warp that lives in the test support; the
-production warp has a pin of its own. The residual the homography leaves is
+inputs through a bilinear reference warp and recorded gains that live in the test
+support; the production warp and the tone curve have a pin of their own. The residual the homography leaves is
 warped away by a mesh since #68
 ([above](#why-the-alignment-is-refined-by-a-mesh-and-a-frame-that-stays-off-is-skipped)).
 
@@ -1092,8 +1162,8 @@ filter (flat areas become their local mean, edges and texture above
 clean burst loses nothing. The other three background modes are not smoothed:
 each extra layer costs seconds at full size. On the synthetic burst (noise sigma
 2, 12 and 28 per frame, ten frames): residual noise 0.6, 2.9 and 7.0 levels, and
-the median against the truth goes from 42.9 dB (unchanged, skipped), 36.2 to
-37.5 dB and 30.1 to 33.2 dB. Not measured on a real night burst yet.
+the median against the truth goes from 43.1 dB (unchanged, skipped), 36.4 to
+37.8 dB and 30.0 to 33.2 dB. Not measured on a real night burst yet.
 
 ## Why a learned alignment is the second try, and why it is XFeat in plain TypeScript
 
