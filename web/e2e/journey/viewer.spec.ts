@@ -1,11 +1,7 @@
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 // Reduced motion: axe otherwise samples a fading screen mid-transition and reports blended colours as a contrast failure.
@@ -22,7 +18,6 @@ test.describe('the full-screen view', () => {
     page,
   }, testInfo) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     const app = on(page);
     await app.picker.do.open();
     await app.picker.do.addPhotos(listBurst('burst-street'));
@@ -104,7 +99,5 @@ test.describe('the full-screen view', () => {
     await expect(app.viewer()).toBeHidden();
     // The result screen behind it shows the long exposure as before.
     await expect.poll(() => app.result.do.canvasDigest()).toBe(composite);
-
-    expectNoPageProblems(problems);
   });
 });

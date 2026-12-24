@@ -75,10 +75,9 @@ spec names a selector of its own. `e2e/pages/` holds one page object per
 screen, `createPageTree(page)` collects them, and `e2e/fixture.ts` hands that
 tree to every test as the `on` fixture, so a test starts `async ({ on, page })`
 and reads as the journey it is. [TEST_STRATEGY.md](../../TEST_STRATEGY.md) §9
-has the shape and the rules; the screens are `header`, `help`, `picker`,
-`progress`, `result`, `pipelineError` and `notFound`. A new case that needs
-an element with no id adds the id to the component and a locator to the page
-object. The grep that keeps this honest should return only `html`, `body`,
+has the shape and the rules; `e2e/pages/index.ts` names the screens. A new
+case that needs an element with no id adds the id to the component and a
+locator to the page object. The grep that keeps this honest should return only `html`, `body`,
 `meta` and `link` assertions:
 
 ```bash
@@ -89,10 +88,11 @@ The journey spec checks correctness, not only that a result appeared: it
 renders the fixture's known background through the reference frame's transform
 (`e2e/burst.ts`), finds that crop in the result canvas, and asserts the road
 band with ghosts off is within a tolerance of the person-free scene, and
-further from it with ghosts on. `e2e/helpers.ts` fails any spec on an
-uncaught error or a console error, and stands in for the two device APIs a
-headless browser lacks: the screen wake lock and the share sheet, each a
-recorder the spec reads back.
+further from it with ghosts on. `e2e/fixture.ts` fails every test on an
+uncaught error or a console error in its page; a test that provokes a console
+error names it in `expectedConsoleErrors`. `e2e/helpers.ts` stands in for the
+two device APIs a headless browser lacks: the screen wake lock and the share
+sheet, each a recorder the spec reads back.
 
 ### The e2e coverage report
 
@@ -498,8 +498,8 @@ npm run benchmark:people   # decrypt, segment every labelled photo (fast, thorou
 `BENCHMARK_PORT` overrides it; `CHROMIUM_EXECUTABLE_PATH` picks the browser, as
 for the e2e suite) and runs the app's own single-photo mode in headless
 Chromium on every photo in `plain/detection/` that has a labels file: the
-picker at the Standard size, the detail chosen, Find people. It watches the
-single-photo worker, times the request up to the end of the search (decode,
+picker at the Standard size, the detail chosen, **Turn people into ghosts**.
+It watches the single-photo worker, times the request up to the end of the search (decode,
 model, detection), asks the prepared worker for its mask with the same
 `single-downscale` request the preview uses, and writes it raw to the
 gitignored `benchmark/segmented/<detail>/`. Then

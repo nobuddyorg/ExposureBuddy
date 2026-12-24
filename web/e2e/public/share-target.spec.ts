@@ -1,10 +1,6 @@
 import { expect, test } from '../fixture';
 
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 
 // The worker is what receives a share, so these specs need it controlling the page.
 test.use({ locale: 'en-GB', serviceWorkers: 'allow' });
@@ -24,7 +20,6 @@ test.describe('sharing photos to the app from another app', () => {
     page,
   }) => {
     test.setTimeout(TINY_PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     const app = on(page);
 
     await app.shareSheet.do.share(listBurst('burst-tiny'));
@@ -47,7 +42,6 @@ test.describe('sharing photos to the app from another app', () => {
     await app.picker.do.combine();
     await expect(app.result()).toBeVisible({ timeout: TINY_PIPELINE_TIMEOUT });
     await expect(app.result.locators.stats).toContainText('3');
-    expectNoPageProblems(problems);
   });
 
   test('refuses what is not an image among the shared files, as the chooser does', async ({
@@ -76,6 +70,20 @@ test.describe('sharing photos to the app from another app', () => {
     await expect(app.picker.locators.notice).toHaveText(
       /No photo arrived from the share/,
     );
+    await expect(app.picker.locators.thumbnails).toHaveCount(0);
+  });
+
+  test('deletes a share no page ever took on the next plain visit', async ({
+    on,
+    page,
+  }) => {
+    const app = on(page);
+    await app.shareSheet.do.shareAndLeave(listBurst('burst-tiny'));
+    expect(await app.shareSheet.do.storedShareCount()).toBe(3);
+
+    await app.picker.do.open();
+
+    await expect.poll(() => app.shareSheet.do.storedShareCount()).toBe(0);
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
   });
 

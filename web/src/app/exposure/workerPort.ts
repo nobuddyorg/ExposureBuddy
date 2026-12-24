@@ -7,7 +7,7 @@ export interface WorkerPort {
   postMessage(message: unknown, transfer?: readonly ArrayBuffer[]): void;
   /** Subscribes to every message; returns the unsubscribe. */
   onMessage(listener: (message: unknown) => void): () => void;
-  /** Subscribes to the worker failing outright (a script that does not load or throws at top level). */
+  /** Subscribes to the worker failing outright (a script that does not load or throws at top level), also when it failed before it ever answered. */
   onError(listener: (message: string) => void): () => void;
   terminate(): void;
 }
@@ -76,6 +76,24 @@ export function request<Response extends WorkerMessage>(
 
 /** Wraps a real `Worker` as a port. */
 export function portFromWorker(worker: Worker): WorkerPort {
+  const errorListeners = new Set<(message: string) => void>();
+  let answered = false;
+  // Why the worker never started, for a request made after its error event; empty while it has not failed.
+  let startFailure = '';
+  const fail = (message: string) => {
+    if (!answered) startFailure = message;
+    errorListeners.forEach((listener) => listener(message));
+  };
+  worker.addEventListener('message', () => {
+    answered = true;
+  });
+  // A script that fails to load fires a bare Event; one that throws at top level fires an ErrorEvent.
+  worker.addEventListener('error', (event: { message?: string }) =>
+    fail(event.message || 'The worker failed to start.'),
+  );
+  worker.addEventListener('messageerror', () =>
+    fail("The worker's answer could not be read."),
+  );
   return {
     postMessage: (message, transfer = []) =>
       worker.postMessage(message, [...transfer]),
@@ -85,13 +103,15 @@ export function portFromWorker(worker: Worker): WorkerPort {
       return () => worker.removeEventListener('message', handler);
     },
     onError: (listener) => {
-      // A script that fails to load fires a bare Event; one that throws at top level fires an ErrorEvent.
-      const handler = (event: Event) => {
-        const { message } = event as { message?: string };
-        listener(message || 'The worker failed to start.');
+      errorListeners.add(listener);
+      // Deferred, because the caller does not hold the unsubscribe yet; it may have used it by then.
+      if (startFailure)
+        queueMicrotask(() => {
+          if (errorListeners.has(listener)) listener(startFailure);
+        });
+      return () => {
+        errorListeners.delete(listener);
       };
-      worker.addEventListener('error', handler);
-      return () => worker.removeEventListener('error', handler);
     },
     terminate: () => worker.terminate(),
   };

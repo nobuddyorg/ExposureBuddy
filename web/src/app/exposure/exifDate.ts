@@ -6,8 +6,9 @@ export type ShotDate =
   | { readonly kind: 'undated' };
 
 const UNDATED: ShotDate = { kind: 'undated' };
-// Tested against exactly 19 characters, so the pattern needs no anchors.
-const TIMESTAMP = /\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}/;
+// Tested against exactly 19 characters, so no anchors; a camera whose clock was never set writes zeros, which is no date.
+const TIMESTAMP =
+  /(?!0000)\d{4}:(?:0[1-9]|1[0-2]):(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d/;
 const EXIF_HEADER = [0x45, 0x78, 0x69, 0x66, 0, 0];
 const MARKER = 0xff;
 const START_OF_IMAGE = 0xd8;
@@ -47,8 +48,10 @@ function tiffReader(view: DataView, start: number) {
 function dateIn(view: DataView, tiffStart: number): ShotDate {
   const tiff = tiffReader(view, tiffStart);
   const ifd0 = tiff.u32(4);
+  // An IFD holds a tag once; following every pointer a crafted file repeats would freeze the page.
   const originals = tiff
     .find(ifd0, EXIF_IFD_POINTER)
+    .slice(0, 1)
     .flatMap((pointer) => tiff.find(tiff.u32(pointer), DATE_TIME_ORIGINAL));
   // In this order, one at a time: DateTimeOriginal wins, and a broken DateTime cannot spoil a good original.
   for (const at of [...originals, ...tiff.find(ifd0, DATE_TIME)]) {

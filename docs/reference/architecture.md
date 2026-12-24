@@ -130,8 +130,8 @@ the items left times the time per item since the step was first seen, shown as
    FAST-9 corners with non-maximum suppression, bucketed on a grid so the
    corners spread over the whole frame, an intensity-centroid orientation,
    and 256-bit rotated BRIEF descriptors.
-3. **Align.** A pool of workers (`min(hardwareConcurrency - 1, 4)`, at least
-   1. takes one frame each: same ORB features, brute-force Hamming matching
+3. **Align.** A pool of one to four workers (`hardwareConcurrency - 1` within
+   that range) takes one frame each: same ORB features, brute-force Hamming matching
       with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
       homography with a 3 px inlier threshold, least-squares refinement on the
       inliers, and a sanity check on the model (scale, skew and perspective
@@ -252,7 +252,7 @@ link.
 Everything at working resolution lives in one worker as RGB `Uint8ClampedArray`
 bands of 64 rows; the main thread only forwards transferable buffers. Peak
 memory is `max(frameCount × 3 + 5, 37)` bytes per working pixel
-(`peakBytesPerPixel`):
+(`peakBytes`, `vision/pipeline/budget.ts`):
 
 - while stacking, every aligned frame (3 bytes, no alpha and no coverage
   mask: a frame's coverage is two numbers per row), plus the copy of the
@@ -597,7 +597,7 @@ device and what the host sees.
 | Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
 | Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                |
 | Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                 |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                      |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider`, `grow-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                      |
 | Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                 |
 | Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                         |
 
@@ -643,7 +643,10 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   (`exposure/useSharedPhotos.ts`) drops it from the address, takes the files
   in order and empties the cache (`exposure/sharedPhotos.ts`), and hands them
   to the picker as if chosen there (`usePickedPhotos.addShared`); a share that
-  delivered nothing shows the `share-empty` notice.
+  delivered nothing shows the `share-empty` notice. Any other launch deletes a
+  share no page ever took. An installed app asks the browser not to evict its
+  storage (`useServiceWorker.ts`), since without the worker the `POST` goes to
+  the host ([why](../explanation/design-decisions.md#why-shared-photos-reach-the-picker-through-the-service-worker-and-cache-storage)).
 - GitHub Pages sets no response headers, and the first page comes from it, not
   from the worker, so the CSP is a `<meta>`
   tag and a frame-busting script deters casual framing in place of

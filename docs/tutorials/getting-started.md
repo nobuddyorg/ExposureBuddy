@@ -26,7 +26,7 @@ checkout and open `http://localhost:3000`
 
 Tap **Choose photos** and select the whole burst; on a desktop you can also
 drop the files onto the dotted area. Thumbnails and a count appear, and with
-two or more photos the burst settings below them. Leave **Output size** on
+two or more photos the burst settings below them. Set **Output size** to
 **Standard** for now.
 
 Tap **Combine**. The progress screen names each stage and lists every photo
@@ -53,7 +53,8 @@ whether the scene came out sharp.
 **Save image** writes a JPEG. On a phone, **Share** hands it to the share
 sheet instead, so it can go straight to a chat or your photo library.
 
-**Start over** returns to the picker for the next burst.
+**New photos** returns to an empty picker for the next burst; **Change
+settings** returns with the same photos.
 
 ## 6. Make it an app
 

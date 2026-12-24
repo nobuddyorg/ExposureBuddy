@@ -11,14 +11,7 @@ import {
   readFixturePng,
   renderThroughTransform,
 } from '../burst';
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-  mainLandmark,
-  recordShares,
-  shares,
-} from '../helpers';
+import { listBurst, mainLandmark, recordShares, shares } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
@@ -39,7 +32,6 @@ test.describe('the whole journey', () => {
     page,
   }) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     await recordShares(page);
     const app = on(page);
 
@@ -187,8 +179,6 @@ test.describe('the whole journey', () => {
     await app.result.do.newPhotos();
     await expect(app.picker()).toBeVisible();
     await expect(app.picker.locators.thumbnails).toHaveCount(0);
-
-    expectNoPageProblems(problems);
   });
 });
 
