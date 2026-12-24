@@ -51,9 +51,11 @@ export default function SingleResult({
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || render.image;
   const showingOriginal = shown !== render.image;
+  // Nothing is being drawn once it failed; the message below says why.
+  const drawing = render.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
-  const exporter = useExport(canvasRef, { shotDate });
+  const exporter = useExport(canvasRef, { picture: render.image, shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
 
@@ -138,7 +140,7 @@ export default function SingleResult({
         caption={caption()}
       />
 
-      <div className="space-y-4 lg:col-start-2 lg:row-start-2">
+      <div className="under-figure space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
           <div className="space-y-4">
             <div className={cardClasses('space-y-1 p-4 sm:p-5')}>
@@ -213,7 +215,7 @@ export default function SingleResult({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {render.final ? statusText(exporter.status) : t('result.rendering')}
+          {render.final ? statusText(exporter.status) : drawing}
         </p>
         {render.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

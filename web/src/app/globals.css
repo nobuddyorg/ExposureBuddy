@@ -23,6 +23,9 @@
   --accent: #9a5300;
   --accent-foreground: #fffaf0;
 
+  /* The result's picture below lg, at most. svh, not dvh: the phone's browser bar collapsing on scroll must not resize it. */
+  --figure-height: 45svh;
+
   --shadow-rgb: 28 25 22;
   --shadow-contact: 0.08;
   --shadow-ambient: 0.16;
@@ -76,6 +79,9 @@
   html {
     /* Only the theme toggle's colour swap animates; layout never does. */
     background: var(--background);
+    /* Keyboard focus never comes to rest under the sticky header, or under the picker's sticky Combine button. */
+    scroll-padding-top: calc(4rem + env(safe-area-inset-top));
+    scroll-padding-bottom: 5rem;
   }
 
   body {
@@ -114,6 +120,19 @@
     box-shadow:
       0 1px 2px rgb(var(--shadow-rgb) / var(--shadow-contact)),
       0 12px 28px -10px rgb(var(--shadow-rgb) / var(--shadow-ambient));
+  }
+
+  /* Below lg the picture stays under the header while the controls scroll, unless the window is too short to leave them room. */
+  @media (width < 64rem) and (min-height: 30rem) {
+    .pinned-figure {
+      position: sticky;
+      top: calc(3.5rem + env(safe-area-inset-top));
+    }
+
+    /* A focused control scrolls clear of the pinned picture; the rest is its caption and the header. */
+    .under-figure :is(button, select, input) {
+      scroll-margin-top: calc(var(--figure-height) + 3.5rem);
+    }
   }
 
   /*

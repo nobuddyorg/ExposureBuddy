@@ -268,6 +268,22 @@ describe('runPipeline', () => {
     expect(factory.stacks[0].terminated).toBe(true);
   });
 
+  it('names the first unreadable file when no photo but the reference could be read', async () => {
+    const files = [
+      file('ok', 'a.jpg'),
+      file('bad', 'b.heic'),
+      file('bad', 'c.heic'),
+    ];
+    const { result } = run([], {
+      files,
+      reference: 0,
+      names: files.map((each) => each.name),
+    });
+    await expect(result).rejects.toMatchObject({
+      failure: { kind: 'decode_failed', name: 'b.heic' },
+    });
+  });
+
   it('names the reference file when it cannot be decoded', async () => {
     const files = [
       file('ok', 'a.jpg'),

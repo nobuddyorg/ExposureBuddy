@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, type ChangeEvent } from 'react';
 
 import type { DeviceProfile } from '../../exposure/deviceProfile';
 import {
@@ -100,6 +100,16 @@ export default function PhotoPicker({
   const isSinglePhoto = photos.length === 1;
   const isBurst = photos.length >= MIN_PHOTOS;
 
+  const pickButton = useRef<HTMLButtonElement>(null);
+  const hadPhotos = useRef(hasPhotos);
+  useEffect(() => {
+    if (hadPhotos.current === hasPhotos) return;
+    hadPhotos.current = hasPhotos;
+    // The empty and the filled picker swap their buttons: a focus that went with one of them would start over at the page's top.
+    if (document.activeElement === document.body)
+      pickButton.current?.focus({ preventScroll: true });
+  }, [hasPhotos]);
+
   const openChooser = () => input.current?.click();
   const onInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -121,7 +131,7 @@ export default function PhotoPicker({
         {...handlers}
         className={cardClasses(
           `transition-[box-shadow,background-color] ${
-            dragging ? 'bg-muted ring-2 ring-accent' : ''
+            dragging ? 'bg-muted ring-2 ring-accent!' : ''
           }`,
         )}
       >
@@ -152,6 +162,7 @@ export default function PhotoPicker({
               </div>
               <div className="flex gap-2">
                 <button
+                  ref={pickButton}
                   type="button"
                   data-testid="pick-photos"
                   onClick={openChooser}
@@ -204,6 +215,7 @@ export default function PhotoPicker({
               </p>
             </div>
             <button
+              ref={pickButton}
               type="button"
               data-testid="pick-photos"
               onClick={openChooser}

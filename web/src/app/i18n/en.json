@@ -168,6 +168,8 @@
     "skipped": "{count} photos did not line up with the others and were left out. Keep the phone as still as you can between shots.",
     "blurred_one": "{count} photo was blurred, so it was left out rather than soften the result.",
     "blurred": "{count} photos were blurred, so they were left out rather than soften the result.",
+    "unreadable_one": "{count} photo could not be read by this browser and was left out.",
+    "unreadable": "{count} photos could not be read by this browser and were left out.",
     "unseen": "{percent} % of the picture showed something moving in every photo, so no photo showed what is behind it: that part is filled from its surroundings.",
     "unseen_learned": "{percent} % of the picture showed something moving in every photo, so no photo showed what is behind it: a learned model invented that part.",
     "fill_failed": "The learned fill did not work ({message}), so that part is filled from its surroundings.",
@@ -187,7 +189,7 @@
   },
   "errors": {
     "title": "That did not work",
-    "too_few_aligned_one": "Only {count} photo lined up with the others. Shoot the burst from one spot without moving the phone, then try again.",
+    "too_few_aligned_one": "None of the other photos lined up with the reference photo. Shoot the burst from one spot without moving the phone, then try again.",
     "too_few_aligned": "Only {count} photos lined up with each other. Shoot the burst from one spot without moving the phone, then try again.",
     "no_overlap": "The photos do not overlap enough to share any area. Shoot the burst from one spot, then try again.",
     "decode_failed": "{name} could not be read.",

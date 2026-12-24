@@ -98,4 +98,57 @@ describe('saveBlob', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
     vi.unstubAllGlobals();
   });
+
+  it('keeps saving nothing, not even through a link, when the dialog is cancelled', async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      'showSaveFilePicker',
+      vi.fn(() => Promise.reject(new DOMException('cancelled', 'AbortError'))),
+    );
+    await saveBlob(new Blob(['x']), 'shot.jpg').catch(() => {});
+    expect(click).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to the download link when the dialog may not open', async () => {
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:exposure',
+      revokeObjectURL: () => {},
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      'showSaveFilePicker',
+      vi.fn(() =>
+        Promise.reject(new DOMException('no gesture', 'SecurityError')),
+      ),
+    );
+    await saveBlob(new Blob(['x']), 'shot.jpg');
+    expect(click).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
+  it('reports a file that could not be written instead of saving it again elsewhere', async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      'showSaveFilePicker',
+      vi.fn(async () => ({
+        createWritable: async () => ({
+          write: () => Promise.reject(new Error('disk full')),
+          close: async () => {},
+        }),
+      })),
+    );
+    await expect(saveBlob(new Blob(['x']), 'shot.jpg')).rejects.toThrow(
+      'disk full',
+    );
+    expect(click).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
 });

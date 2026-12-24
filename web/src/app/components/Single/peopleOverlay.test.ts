@@ -93,6 +93,30 @@ describe('detectionPixels', () => {
     ]);
   });
 
+  it('outlines a gap in the first row and the first column on every side of it', () => {
+    const gaps = [3, 3 * 7];
+    const notched: InstanceMask = {
+      score: 0.9,
+      bounds: { x: 0, y: 0, width: 7, height: 7 },
+      data: Uint8Array.from({ length: 49 }, (_, at) =>
+        gaps.includes(at) ? 0 : 255,
+      ),
+    };
+    const pixels = detectionPixels(
+      { width: 7, height: 7, instances: [notched] },
+      [],
+    );
+    expect(Array.from({ length: 7 }, (_, y) => row(pixels, 7, y))).toEqual([
+      'OOO-OOO',
+      'OIOOOIO',
+      'OOIIIIO',
+      '-OIIIIO',
+      'OOIIIIO',
+      'OIIIIIO',
+      'OOOOOOO',
+    ]);
+  });
+
   it('widens the outline with the photo: two pixels at 640 px', () => {
     const found: FoundInstances = {
       width: 640,

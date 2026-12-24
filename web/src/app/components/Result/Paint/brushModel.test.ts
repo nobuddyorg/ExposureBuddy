@@ -76,4 +76,18 @@ describe('overlayPixels', () => {
       242, 163, 58, 76, 242, 163, 58, 0, 242, 163, 58, 30,
     ]);
   });
+
+  it('tints every mask value by the emptiness formula, rounded as a canvas pixel', () => {
+    const values = Array.from({ length: 256 }, (_, value) => value);
+    const pixels = overlayPixels({
+      width: 256,
+      height: 1,
+      data: Uint8Array.from(values),
+    });
+    expect(pixels).toEqual(
+      Uint8ClampedArray.from(
+        values.flatMap((keep) => [242, 163, 58, (255 - keep) * 0.3]),
+      ),
+    );
+  });
 });

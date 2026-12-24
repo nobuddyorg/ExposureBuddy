@@ -12,6 +12,8 @@ export function useHelp() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isHelpShortcut(event)) return;
       event.preventDefault();
+      // Inert behind an open dialog: a second one on top would lift that, and one Escape would close both.
+      if (document.getElementById('app-root')?.inert) return;
       setOpen(true);
     };
     document.addEventListener('keydown', onKeyDown);

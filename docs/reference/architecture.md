@@ -132,34 +132,34 @@ the items left times the time per item since the step was first seen, shown as
    and 256-bit rotated BRIEF descriptors.
 3. **Align.** A pool of one to four workers (`hardwareConcurrency - 1` within
    that range) takes one frame each: same ORB features, brute-force Hamming matching
-      with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
-      homography with a 3 px inlier threshold, least-squares refinement on the
-      inliers, and a sanity check on the model (scale, skew and perspective
-      bounds). The homography is scaled to working coordinates. What it leaves
-      is then measured at the working size (`vision/warp/residualMesh.ts`): the
-      reference's decode picks, in every tile of a grid of at most 48 × 36 tiles
-      (none narrower than 64 px), its most textured 48 px square, and the align
-      worker finds each square in the frame as the homography lays it over the
-      reference, within ±8 px by normalised cross-correlation (0.9 or better)
-      and to a fraction of a pixel by Lucas–Kanade steps. A tile that strays
-      more than 2 px from its neighbours' median is dropped, the empty tiles
-      (sky, movers) take their neighbours' mean, and the mesh of shifts is
-      warped away with the homography: the frame is
-      inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
-      an RGB image in bands of 64 rows and, per row, the one run of columns the
-      source covers (a warped rectangle is convex, so a row never covers two
-      runs). A tone curve per channel (`vision/stack/exposure.ts`), estimated over the
-      overlap, brings each frame to the reference's exposure. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
-      few inliers is **skipped**, not guessed at, and so is one that finds less
-      than 0.7 of the burst's lower median share of the reference's squares
-      (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
-      the stack worker like a blurred frame and reported as skipped. Every aligned frame, and the
-      reference, also reports its **sharpness** at the alignment size
-      (`vision/image/sharpness.ts`: the variance of the 4-neighbour Laplacian
-      over the variance of the pixels, so exposure does not count). Once all
-      are aligned, a frame below 0.7 of the burst's lower median is
-      **blurred** (`vision/pipeline/blurred.ts`) and dropped from the stack
-      worker before the crop; the reference never is.
+   with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
+   homography with a 3 px inlier threshold, least-squares refinement on the
+   inliers, and a sanity check on the model (scale, skew and perspective
+   bounds). The homography is scaled to working coordinates. What it leaves
+   is then measured at the working size (`vision/warp/residualMesh.ts`): the
+   reference's decode picks, in every tile of a grid of at most 48 × 36 tiles
+   (none narrower than 64 px), its most textured 48 px square, and the align
+   worker finds each square in the frame as the homography lays it over the
+   reference, within ±8 px by normalised cross-correlation (0.9 or better)
+   and to a fraction of a pixel by Lucas–Kanade steps. A tile that strays
+   more than 2 px from its neighbours' median is dropped, the empty tiles
+   (sky, movers) take their neighbours' mean, and the mesh of shifts is
+   warped away with the homography: the frame is
+   inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
+   an RGB image in bands of 64 rows and, per row, the one run of columns the
+   source covers (a warped rectangle is convex, so a row never covers two
+   runs). A tone curve per channel (`vision/stack/exposure.ts`), estimated over the
+   overlap, brings each frame to the reference's exposure. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
+   few inliers is **skipped**, not guessed at, and so is one that finds less
+   than 0.7 of the burst's lower median share of the reference's squares
+   (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
+   the stack worker like a blurred frame and reported as skipped. Every aligned frame, and the
+   reference, also reports its **sharpness** at the alignment size
+   (`vision/image/sharpness.ts`: the variance of the 4-neighbour Laplacian
+   over the variance of the pixels, so exposure does not count). Once all
+   are aligned, a frame below 0.7 of the burst's lower median is
+   **blurred** (`vision/pipeline/blurred.ts`) and dropped from the stack
+   worker before the crop; the reference never is.
 4. **Stack.** A dedicated worker keeps every aligned frame. The largest
    rectangle every aligned frame covers, found from the row runs alone,
    becomes the output crop, and only its pixels are stacked: per pixel over
@@ -203,7 +203,8 @@ blur(moved − background) + glow × blur(max(moved − background, 0)))`, where
 
 The result screen shows the picture in `ResultFigure`, shared by the burst and
 the single-photo result: pinned under the header while the controls scroll on
-a phone, beside them over the window's whole width on a desktop. A tap on it
+a phone (from 30rem of window height up; in a shorter window it scrolls away and
+leaves them the room), beside them over the window's whole width on a desktop. A tap on it
 (a release before compare's 150 ms hold) or its full-screen button opens
 `Viewer`, which draws the same `RgbaImage` the screen holds on a second canvas
 (no new render; one more 4 bytes per working pixel while it is open) and places
@@ -218,7 +219,11 @@ is `aria-busy`, Save, Share and the full-screen button are disabled and the
 status line says the picture is being drawn (`LiveRenderController.final`;
 `renderLanes.ts` decides, pure, which answer replaces the picture shown and
 when it is final). The canvas keeps the result's full size throughout: a
-smaller preview is stretched over it, so the layout never moves.
+smaller preview is stretched over it, so the layout never moves. A render that
+fails shows its message and the status line falls silent; the message goes with
+the next change or once the full-size picture of the same change arrives after
+all. A saved or shared picture counts as such (`useExport`) only until another
+one replaces it on the screen.
 
 ### The ghost mask
 
@@ -590,20 +595,22 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `learned-fill-toggle`, `standing-select`, `combine`, `picker-notice`                                                                                                   |
-| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                                                                                |
-| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                 |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider`, `grow-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                      |
-| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                 |
-| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                         |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `learned-fill-toggle`, `standing-select`, `combine`, `picker-notice`                                                                                                                        |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                                                                                                     |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `result-unreadable`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                                     |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                                      |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider`, `grow-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                            |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                                      |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                                              |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy
-line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
+line (`footer-privacy`) and its link to the privacy page (`privacy-link`). That
+link, the way back and the 404 page's are document navigations, not `next/link`:
+only leaving the document raises the question `useLeaveWarning` asks.
 
 ## Static hosting
 
@@ -648,8 +655,7 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   storage (`useServiceWorker.ts`), since without the worker the `POST` goes to
   the host ([why](../explanation/design-decisions.md#why-shared-photos-reach-the-picker-through-the-service-worker-and-cache-storage)).
 - GitHub Pages sets no response headers, and the first page comes from it, not
-  from the worker, so the CSP is a `<meta>`
-  tag and a frame-busting script deters casual framing in place of
+  from the worker, so the CSP is a `<meta>` tag and a frame-busting script deters casual framing in place of
   `frame-ancestors` (a sandboxed frame that forbids top navigation defeats
   it; no header is available to close that gap).
 

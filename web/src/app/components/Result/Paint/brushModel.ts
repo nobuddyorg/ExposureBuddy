@@ -1,4 +1,5 @@
 import type { GrayImage, Point, Size } from '../../../vision/types';
+import { maskPixels, rgbaWord } from '../rgbaWords';
 
 /** What a stroke paints: the composite as it is, ghosts included, or the background alone. */
 export type Brush = 'keep' | 'empty';
@@ -19,7 +20,6 @@ const RADIUS_SHARE: Record<BrushSize, number> = {
 // The tint over a cell that shows the empty scene: the dark theme's accent, at most this opaque.
 const TINT = [242, 163, 58] as const;
 const TINT_OPACITY = 0.3;
-const RGBA = 4;
 const OPAQUE = 255;
 
 /** The brush's radius in cells of `grid`. */
@@ -61,10 +61,7 @@ export function remember(
 
 /** The overlay that shows `mask` while painting: clear where the ghosts stay, tinted the more the emptier a cell is. */
 export function overlayPixels(mask: GrayImage): Uint8ClampedArray {
-  const pixels = new Uint8ClampedArray(mask.data.length * RGBA);
-  mask.data.forEach((keep, cell) => {
-    pixels.set(TINT, cell * RGBA);
-    pixels[cell * RGBA + 3] = (OPAQUE - keep) * TINT_OPACITY;
-  });
-  return pixels;
+  return maskPixels(mask, (keep) =>
+    rgbaWord([...TINT, (OPAQUE - keep) * TINT_OPACITY]),
+  );
 }

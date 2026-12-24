@@ -116,6 +116,19 @@ describe('useLiveRender without a preview', () => {
     expect(result.current.image).toBe(later);
   });
 
+  it('clears the message of a failed render as soon as the params change', async () => {
+    const { render, settle, fail } = controlled();
+    const { result } = renderHook(() => useLiveRender(renderer(render)));
+    act(() => result.current.setParams(1));
+    await fail(0, new Error('boom'));
+    expect(result.current.error).toBe('boom');
+    act(() => result.current.setParams(2));
+    expect(result.current.error).toBe('');
+    await settle(1, rgbaImage(4, 3, 2));
+    expect(result.current.error).toBe('');
+    expect(result.current.final).toBe(true);
+  });
+
   it('ignores a render that settles after unmount, and starts nothing more', async () => {
     const { render, settle, calls } = controlled();
     const { result, unmount } = renderHook(() =>
@@ -222,5 +235,41 @@ describe('useLiveRender with a preview', () => {
       await vi.advanceTimersByTimeAsync(SETTLE_MS);
     });
     expect(full.calls()).toEqual([]);
+  });
+  it('clears the message of a failed preview when the full size of the same change lands', async () => {
+    vi.useFakeTimers();
+    const full = controlled();
+    const preview = controlled();
+    const { result } = renderHook(() =>
+      useLiveRender(renderer(full.render, preview.render)),
+    );
+    act(() => result.current.setParams(1));
+    await preview.fail(0, new Error('no preview'));
+    expect(result.current.error).toBe('no preview');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    });
+    await full.settle(0, rgbaImage(4, 3, 1));
+    expect(result.current.error).toBe('');
+    expect(result.current.final).toBe(true);
+  });
+
+  it('keeps the message of a failed full size when its late preview lands', async () => {
+    vi.useFakeTimers();
+    const full = controlled();
+    const preview = controlled();
+    const { result } = renderHook(() =>
+      useLiveRender(renderer(full.render, preview.render)),
+    );
+    act(() => result.current.setParams(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    });
+    await full.fail(0, new Error('no picture'));
+    const late = rgbaImage(2, 1, 1);
+    await preview.settle(0, late);
+    expect(result.current.image).toBe(late);
+    expect(result.current.error).toBe('no picture');
+    expect(result.current.final).toBe(false);
   });
 });

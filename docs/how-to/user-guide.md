@@ -155,8 +155,9 @@ not be read.
 
 A **skipped** photo did not line up well enough with the reference and is
 left out rather than blended in blurry; a few skips in a hand-held burst are
-normal. If too few line up, the result screen is replaced by an error saying
-so; **Try again** goes back to the picker.
+normal. If no other photo lines up with the reference, the result screen is
+replaced by an error saying so, or naming the first file when the browser
+could read none of them; **Try again** goes back to the picker.
 
 When something keeps failing, **Copy diagnostic info** on the error screen
 copies a short report for a bug report: the app version, the browser, the
@@ -177,8 +178,9 @@ sharper thumbnail in the picker to use that as the reference instead.
 The screen stays on while the photos are combined, so the phone does not
 lock half way through. Keep the app in front: a phone may pause or close a
 tab in the background. Where the browser allows it, closing or reloading the
-tab asks for confirmation while a burst is combining and while a result has
-not been saved or shared yet; phone browsers often skip that question.
+tab, or following the **Privacy** link, asks for confirmation while a burst is
+combining and while the picture as it is now has not been saved or shared yet;
+phone browsers often skip that question.
 
 ## Adjust the result
 
@@ -220,7 +222,9 @@ lines, where the average would fade them. The sliders keep working on the
 trails as they do on ghosts; switch it off to go back.
 
 A line on the result screen says how many photos were aligned out of how
-many, and the result's size in pixels. After **Remove** or **Blur**, another
+many, and the result's size in pixels. Others say how many were left out and
+why: they did not line up, they were blurred, or this browser could not read
+them (a HEIC photo, for instance, in many browsers). After **Remove** or **Blur**, another
 says what share of the picture no photo showed free of people or vehicles, if
 any: that part is filled from its surroundings.
 
@@ -263,6 +267,7 @@ check that the still scene is really sharp before you save. With a keyboard,
 
 On a phone the picture stays at the top of the screen while you scroll
 through **Adjust the look**, so you see what every slider does as you move it.
+Held sideways, the screen is too short for both, and the picture scrolls away.
 
 ## Save or share
 

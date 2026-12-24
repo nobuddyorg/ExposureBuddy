@@ -129,6 +129,7 @@ export const MUTATE_TARGETS = [
   'src/app/components/Single/labels.ts',
   'src/app/components/Single/peopleOverlay.ts',
   'src/app/components/Result/inventedOverlay.ts',
+  'src/app/components/Result/rgbaWords.ts',
   'src/app/components/PipelineError/failureMessage.ts',
   'src/app/components/Result/exportFileName.ts',
   'src/app/components/Result/canShareFiles.ts',

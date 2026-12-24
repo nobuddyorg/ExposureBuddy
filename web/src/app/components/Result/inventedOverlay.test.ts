@@ -46,5 +46,7 @@ describe('inventedPixels', () => {
     for (const y of [0, 1, 2]) data[y * 640] = 0;
     const alpha = alphaOf(inventedPixels({ width: 640, height: 3, data }));
     expect(alpha.slice(640, 645)).toEqual([0, 230, 230, 70, 70]);
+    // The area reaches the last row, and so does its drawing.
+    expect(alpha.slice(2 * 640, 2 * 640 + 5)).toEqual([0, 230, 230, 70, 70]);
   });
 });

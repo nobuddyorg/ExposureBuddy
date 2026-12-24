@@ -12,6 +12,7 @@ test.describe('the privacy page', () => {
       await app.picker.do.open();
       await app.privacy.do.openFromFooter();
       await expect(app.privacy.locators.heading).toHaveText('Privacy');
+      await expect(page).toHaveTitle('Privacy · ExposureBuddy');
       await expect(page).toHaveURL(/\/privacy\/$/);
       await expect(app.privacy()).toContainText('no cookies');
       await expect(app.privacy.locators.stored).toContainText('output size');
@@ -19,6 +20,7 @@ test.describe('the privacy page', () => {
 
       await app.privacy.do.back();
       await expect(app.picker()).toBeVisible();
+      await expect(page).toHaveTitle('ExposureBuddy');
     });
 
     test('opens on its own address, as a bookmark or a shared link would', async ({
@@ -38,6 +40,7 @@ test.describe('the privacy page', () => {
       await app.picker.do.open();
       await app.privacy.do.openFromFooter();
       await expect(app.privacy.locators.heading).toHaveText('Datenschutz');
+      await expect(page).toHaveTitle('Datenschutz · ExposureBuddy');
       await expect(app.privacy()).toContainText('keine Cookies');
       await expect(app.privacy.locators.stored).toContainText('Ausgabegröße');
     });

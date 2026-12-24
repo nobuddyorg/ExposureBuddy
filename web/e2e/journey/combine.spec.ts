@@ -11,7 +11,13 @@ import {
   readFixturePng,
   renderThroughTransform,
 } from '../burst';
-import { listBurst, mainLandmark, recordShares, shares } from '../helpers';
+import {
+  LIGHT_ACCENT,
+  listBurst,
+  mainLandmark,
+  recordShares,
+  shares,
+} from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
@@ -146,6 +152,10 @@ test.describe('the whole journey', () => {
     const composite = await app.result.do.canvasDigest();
     await app.result.do.toggleCompare();
     await expect.poll(() => app.result.do.canvasDigest()).not.toBe(composite);
+    await expect(app.result.locators.buttons.compare).toHaveCSS(
+      'box-shadow',
+      LIGHT_ACCENT,
+    );
     await app.result.do.toggleCompare();
     await expect.poll(() => app.result.do.canvasDigest()).toBe(composite);
 
@@ -248,6 +258,11 @@ async function expectSlidersBehindTheBarOnAPhone(
     await expect(result.locators.buttons.adjust).toHaveAttribute(
       'aria-expanded',
       'false',
+    );
+    // The label at one end of the bar, its chevron at the other.
+    await expect(result.locators.buttons.adjust).toHaveCSS(
+      'justify-content',
+      'space-between',
     );
   }
   await result.do.openControls();
