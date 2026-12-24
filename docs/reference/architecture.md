@@ -42,12 +42,14 @@ web/src/app/
     geometry/      homography algebra, normalised DLT, RANSAC
     warp/          inverse-mapped bicubic warp (sharp or soft kernel) into RGB bands, with the covered run of each row; the residual
                    mesh on top of the homography (reference squares, square shift, the mesh and its interpolation)
-    stack/         exposure gain, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
+    stack/         exposure matching, crop, median / mean / robust backgrounds stack, composite, ghost mask (ghostMask: the grid the brush
                    paints; ghostMaskRows: feathered and stretched over the rows at a render), in-place blur; the background
-                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it)
+                   that leaves a burst's movers out (cleanBackground: one frame's colour per pixel; hiddenFrames: which frames hide it);
+                   the sort of a pixel's values and what is read off it (sortBytes)
     effects/       the single-photo mode's kernels: how hard to look (detectionDetail), the detection's regions (tiles), input tensor
                    (detectionInput) and instance masks (instanceMask: one instance cut to its bounds, and whether a pixel is on it;
-                   instances: found with their scores, merged across passes, in reading order; over shared bilinear taps), the user's
+                   findInstances: found in one pass, with their scores, over shared bilinear taps; instances: merged across passes, in
+                   reading order), the user's
                    corrections to them (peopleEdit) and the mask they give (editedMask), person mask, grown (dilateMask) and added up
                    (maskUnion), premultiplied layers, hole fill, line blur, noise, displacement, render; the learned fill's crops
                    (fillTiles), model input (fillInput) and feathered blend into the hole (fillBlend)
@@ -59,11 +61,12 @@ web/src/app/
     containsPoint.ts   whether a point lies on a rectangle, its left and top edges included
   workers/         exposure.worker.ts, the one entry point of the burst: `self.onmessage` glue over vision/pipeline handlers;
                    single.worker.ts, the single-photo mode's, and fill.worker.ts, the learned fill's: the two that carry the ML runtime
-  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD), instanceSegmenter
+  exposure/ml/     the shared ML/WASM runtime layer: fetchBytes (progress), runtimeSupport (WebAssembly SIMD, the threads and the runtime
+                   build), probeInferenceBackend (is there a GPU), gpuFallback (a model whose GPU fails goes on on Wasm), instanceSegmenter
                    (people and movers over an injected model), onnxModel (ONNX Runtime Web and the models from the app's own ml/ folder:
                    the people model and the inpainting model)
 web/public/        sw.js (precaches out/precache.json at install; receives the share target), site.webmanifest, icons, logo.svg,
-                   ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's loader and Wasm copied in by scripts/copy-ml-assets.mjs)
+                   ml/ (rfdetr-seg-small.q8.onnx, lama-inpaint.q8.onnx and xfeat-core.bin committed; ONNX Runtime Web's plain and WebGPU builds copied in by scripts/copy-ml-assets.mjs)
 web/e2e/           Playwright: page objects, public specs, synthetic burst fixtures
 web/scripts/       Node tools: precache-manifest (runs in `npm run build`), copy-ml-assets, serve-export, make-fixtures, benchmark-photos, benchmark-render, benchmark-movers, decode-bursts, segment-people, make-icons, lighthouse, summaries;
                    export-rfdetr-seg.py, the Python that reproduces the people model
@@ -127,36 +130,36 @@ the items left times the time per item since the step was first seen, shown as
    FAST-9 corners with non-maximum suppression, bucketed on a grid so the
    corners spread over the whole frame, an intensity-centroid orientation,
    and 256-bit rotated BRIEF descriptors.
-3. **Align.** A pool of workers (`min(hardwareConcurrency - 1, 4)`, at least
-   1. takes one frame each: same ORB features, brute-force Hamming matching
-      with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
-      homography with a 3 px inlier threshold, least-squares refinement on the
-      inliers, and a sanity check on the model (scale, skew and perspective
-      bounds). The homography is scaled to working coordinates. What it leaves
-      is then measured at the working size (`vision/warp/residualMesh.ts`): the
-      reference's decode picks, in every tile of a grid of at most 48 × 36 tiles
-      (none narrower than 64 px), its most textured 48 px square, and the align
-      worker finds each square in the frame as the homography lays it over the
-      reference, within ±8 px by normalised cross-correlation (0.9 or better)
-      and to a fraction of a pixel by Lucas–Kanade steps. A tile that strays
-      more than 2 px from its neighbours' median is dropped, the empty tiles
-      (sky, movers) take their neighbours' mean, and the mesh of shifts is
-      warped away with the homography: the frame is
-      inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
-      an RGB image in bands of 64 rows and, per row, the one run of columns the
-      source covers (a warped rectangle is convex, so a row never covers two
-      runs). A per-channel gain estimated over the
-      overlap flattens auto-exposure flicker between frames. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
-      few inliers is **skipped**, not guessed at, and so is one that finds less
-      than 0.7 of the burst's lower median share of the reference's squares
-      (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
-      the stack worker like a blurred frame and reported as skipped. Every aligned frame, and the
-      reference, also reports its **sharpness** at the alignment size
-      (`vision/image/sharpness.ts`: the variance of the 4-neighbour Laplacian
-      over the variance of the pixels, so exposure does not count). Once all
-      are aligned, a frame below 0.7 of the burst's lower median is
-      **blurred** (`vision/pipeline/blurred.ts`) and dropped from the stack
-      worker before the crop; the reference never is.
+3. **Align.** A pool of one to four workers (`hardwareConcurrency - 1` within
+   that range) takes one frame each: same ORB features, brute-force Hamming matching
+   with Lowe's ratio test and cross-check, RANSAC over a normalised-DLT
+   homography with a 3 px inlier threshold, least-squares refinement on the
+   inliers, and a sanity check on the model (scale, skew and perspective
+   bounds). The homography is scaled to working coordinates. What it leaves
+   is then measured at the working size (`vision/warp/residualMesh.ts`): the
+   reference's decode picks, in every tile of a grid of at most 48 × 36 tiles
+   (none narrower than 64 px), its most textured 48 px square, and the align
+   worker finds each square in the frame as the homography lays it over the
+   reference, within ±8 px by normalised cross-correlation (0.9 or better)
+   and to a fraction of a pixel by Lucas–Kanade steps. A tile that strays
+   more than 2 px from its neighbours' median is dropped, the empty tiles
+   (sky, movers) take their neighbours' mean, and the mesh of shifts is
+   warped away with the homography: the frame is
+   inverse-warped into the reference frame with bicubic sampling (Catmull-Rom for clean frames, Mitchell–Netravali for noisy ones), producing
+   an RGB image in bands of 64 rows and, per row, the one run of columns the
+   source covers (a warped rectangle is convex, so a row never covers two
+   runs). A tone curve per channel (`vision/stack/exposure.ts`), estimated over the
+   overlap, brings each frame to the reference's exposure. While stacking, a sample of pixels also records how noisy the burst is (`noise` histogram in `stackRows`); the first render smooths the median background and the mean with a guided filter when the stacked result keeps 1.5 levels of noise or more. A frame with too
+   few inliers is **skipped**, not guessed at, and so is one that finds less
+   than 0.7 of the burst's lower median share of the reference's squares
+   (`misalignedFrames` in `vision/pipeline/blurred.ts`): it is dropped from
+   the stack worker like a blurred frame and reported as skipped. Every aligned frame, and the
+   reference, also reports its **sharpness** at the alignment size
+   (`vision/image/sharpness.ts`: the variance of the 4-neighbour Laplacian
+   over the variance of the pixels, so exposure does not count). Once all
+   are aligned, a frame below 0.7 of the burst's lower median is
+   **blurred** (`vision/pipeline/blurred.ts`) and dropped from the stack
+   worker before the crop; the reference never is.
 4. **Stack.** A dedicated worker keeps every aligned frame. The largest
    rectangle every aligned frame covers, found from the row runs alone,
    becomes the output crop, and only its pixels are stacked: per pixel over
@@ -171,11 +174,11 @@ the items left times the time per item since the step was first seen, shown as
 
    When the burst does not fit whole, the plan splits the rows into up to
    eight **strips** (`WorkingPlan.stripRows`, whole bands). Each frame then
-   keeps only its first strip on arrival, after its exposure gain is taken
+   keeps only its first strip on arrival, after its tone curve is taken
    from the whole frame; the crop still follows from every frame's row runs.
    For every later strip each aligned frame is decoded and warped again,
    only those rows, with the homography and the mesh its alignment returned, gets the
-   same gain, and is stacked before the next strip is fetched. The result is
+   same tone curve, and is stacked before the next strip is fetched. The result is
    the same, bit for bit, as one pass (`runPipeline.strips.test.ts` runs the
    real services both ways); the price is one more decode of every photo
    per strip.
@@ -200,7 +203,8 @@ blur(moved − background) + glow × blur(max(moved − background, 0)))`, where
 
 The result screen shows the picture in `ResultFigure`, shared by the burst and
 the single-photo result: pinned under the header while the controls scroll on
-a phone, beside them over the window's whole width on a desktop. A tap on it
+a phone (from 30rem of window height up; in a shorter window it scrolls away and
+leaves them the room), beside them over the window's whole width on a desktop. A tap on it
 (a release before compare's 150 ms hold) or its full-screen button opens
 `Viewer`, which draws the same `RgbaImage` the screen holds on a second canvas
 (no new render; one more 4 bytes per working pixel while it is open) and places
@@ -215,7 +219,11 @@ is `aria-busy`, Save, Share and the full-screen button are disabled and the
 status line says the picture is being drawn (`LiveRenderController.final`;
 `renderLanes.ts` decides, pure, which answer replaces the picture shown and
 when it is final). The canvas keeps the result's full size throughout: a
-smaller preview is stretched over it, so the layout never moves.
+smaller preview is stretched over it, so the layout never moves. A render that
+fails shows its message and the status line falls silent; the message goes with
+the next change or once the full-size picture of the same change arrives after
+all. A saved or shared picture counts as such (`useExport`) only until another
+one replaces it on the screen.
 
 ### The ghost mask
 
@@ -249,7 +257,7 @@ link.
 Everything at working resolution lives in one worker as RGB `Uint8ClampedArray`
 bands of 64 rows; the main thread only forwards transferable buffers. Peak
 memory is `max(frameCount × 3 + 5, 37)` bytes per working pixel
-(`peakBytesPerPixel`):
+(`peakBytes`, `vision/pipeline/budget.ts`):
 
 - while stacking, every aligned frame (3 bytes, no alpha and no coverage
   mask: a frame's coverage is two numbers per row), plus the copy of the
@@ -340,11 +348,12 @@ tests drive it with in-process fakes that call those same handlers.
 
 The reference frame is decoded first (its dimensions and the frame count fix
 the working size, the align workers and the strips), its features and its
-squares are computed once, and both go out: the features and the squares (about
-2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
+squares are computed once, and both go out: the features, the blur radius they
+were found with and the squares (about 2 MB at 12 MP) to every align worker, the frame itself to the stack worker. Every other frame is decoded, aligned and warped
 inside one align worker and then forwarded, still as a transferable, to the
-stack worker (`add-frame`), which applies the exposure gain against the
-reference and keeps its first strip. `drop-frame` forgets a frame again
+stack worker (`add-frame`), which brings it to the reference's exposure
+and keeps its first strip. The frames are stacked in burst order, whatever order
+they arrived in. `drop-frame` forgets a frame again
 that turned out blurred. `crop` then fixes the crop, and
 `stack-rows` stacks one strip and answers `stacked` with how many pixels of
 the crop so far every frame's mask hides (`unseen`); the coordinator reports
@@ -375,7 +384,7 @@ The picker's **Moving things** setting (`Classic`, `Remove`, `Blur`, and how har
 search; with `Blur` also what becomes of people who stand about) starts the single-photo worker after the frames are
 aligned, and as many more as search with it (`burstMovers.ts`). Each gets a
 `movers-search` with a run of neighbouring photos (the reference and the
-stacked frames, in that order): it decodes each at the alignment size and finds people, vehicles and
+stacked frames, in the order they were picked, whatever order they finished aligning in): it decodes each at the alignment size and finds people, vehicles and
 animals (the COCO classes `person`, `bicycle`, `car`, `motorcycle`, `airplane`,
 `bus`, `train`, `boat`, `bird`, `cat`, `dog`, `horse`, `sheep`, `cow`; no truck)
 with one model load and the same regions as the single-photo mode, keeping every
@@ -383,16 +392,20 @@ instance the model is more than 10 % sure of with its score, and answers
 `movers-searched` with the decoded photos and those instances, moved out. How many search
 at once is `moverFinders` (`vision/pipeline/moverFinders.ts`): one where the model
 runs on WebGPU (`useInferenceBackend` asks the browser for an adapter when the
-page opens, and assumes WebGPU until it has answered), else as many as the pool
+page opens, and assumes WebGPU until it has answered) or on several Wasm threads
+(`inferenceThreads`, [below](#static-hosting)), else as many as the pool
 has workers, at most two, while every model past the first fits in a quarter of
 the memory budget at 256 MiB each (`FINDER_BYTES`); a phone that reports no memory
 (768 MiB) searches on one. The others stop once their share is searched. The first
-then gets `movers-masks` with every file and transform and what all the searches
-answered, in the order of the photos; it moves
-each instance onto the reference (`effects/warpMask.ts`) and judges it there against the
-frames laid over the reference (`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
-a mover is an instance whose own frame lies at least 18 levels from the per-pixel median of
-all frames over its pixels, or one the model is more than 30 % sure of that is under 200 pixels
+then gets `movers-masks` with every file and transform, which of them is the
+reference (`reference`, a position) and what all the searches
+answered, in the order of the photos; it lays every frame over the reference at the reference's
+exposure (the stack's tone curve), moves
+each instance there too (`effects/warpMask.ts`) and judges it
+(`pipeline/movingInstances.ts`, over `pipeline/staticMovers.ts`):
+a mover is an instance whose own frame lies at least 18 levels over its pixels from the scene
+(`sceneMedian`: per pixel the median of the frames that reach it with no detection there, or of all frames where
+fewer than a quarter are left), or one the model is more than 30 % sure of that is under 200 pixels
 or whose pixels change by 18 levels or more on average over the burst. An instance the model is
 unsure of that does not move is dropped, a sure one that does not move is still (a statue, or
 someone standing about). The movers of each photo, added up, grow by 1.2 % of the long edge into
@@ -418,10 +431,11 @@ around it (`effects/inpaint.ts`) at the first render. `Remove` stops there and
 opens with the ghosts and the glow at 0 (`openingCompositeParams`), so the
 render is that background. With `Blur` the same request
 takes up to eight frames evenly spread over the
-burst (`pipeline/blurFrames.ts`), follows each mover from one sample to the next
+burst (`pipeline/blurFrames.ts`), in burst order, follows each mover from one sample to the next
 by the centre of its mask area (`pipeline/trackAreas.ts`: nearest plausible
 pair first, a step of at most 40 % of the long edge, an area that changes by
-less than three times), decodes and aligns those frames at the working size and
+less than three times), decodes and aligns those frames at the working size, brings them to the
+exposure of the reference (decoded first, once) and
 smears every mover along its step (`effects/smear.ts`): each pixel under the
 mover's soft mask is stamped at every position of the path, so the streak joins
 one sample to the next as a long exposure would. The last sample's movers
@@ -435,7 +449,7 @@ the masks, the standing areas and the sums of premultiplied colour and coverage
 exposure as `background × (1 − coverage) + colour`, mixed with the plain mean by
 the trail slider (`stack/trailMean.ts`), so the background mode and the sliders
 keep working. `movers-trail` carries masks and standing areas an earlier
-`movers-masked` answered, with the files, the transforms and the trail settings,
+`movers-masked` answered, with the files, the transforms, the position of the reference and the trail settings,
 and answers `movers-trailed` with the sums alone: the search is skipped and only
 the sampled frames are decoded and smeared. The coordinator copies the masks to
 the stack worker (`add-mask`) rather than moving them, so they can stay for the
@@ -458,7 +472,7 @@ on and the stack reports an unseen area, the coordinator runs `fillLearned`
 move that background and the hole mask out (`unseen`); `fill.worker.ts`, started
 for this alone and stopped after, answers `fill` (with the folder the model is
 served from) by opening big-lama, 8-bit, on ONNX Runtime Web (WebGPU where the
-device has it, one Wasm thread elsewhere) and working through `fillTiles`'
+device has it, Wasm elsewhere) and working through `fillTiles`'
 512² crops one after another (`pipeline/fillService.ts`): each crop's input from
 `fillInput`, the model's output blended into the hole by `fillBlend`, feathered
 over three pixels. Progress goes out as `fill-progress` with a `phase`: `model`
@@ -470,7 +484,7 @@ background. The mask stays on the main thread (1 byte per working pixel) as
 names (`result-unseen`) and draws over the picture on request (`invented-toggle`,
 `invented-overlay`). A model that fails leaves the surround fill and the run
 ends with `fill` `failed` and the cause, shown as `result-fill-error`; Cancel
-ends the run and stops the worker. The model is about 56 MB and is fetched only
+ends the run and stops the worker. The model is about 53 MB and is fetched only
 then, cached by the service worker's `ml/` route.
 
 ## The single-photo mode
@@ -480,11 +494,12 @@ of the burst's settings and Combine. `useSinglePhoto` → `runSinglePhoto` start
 runs `createSingleService` over three requests: `single-prepare` (decode to
 the detection long edge, 1600, or 1024 below the default memory budget and
 never above the output; segment with RF-DETR-Seg Small on ONNX Runtime Web, WebGPU where the device has
-it and one Wasm thread elsewhere: `fast` reads the whole photo stretched to the model's 384²,
+it and Wasm elsewhere: `fast` reads the whole photo stretched to the model's 384²,
 `thorough` adds squares of 384 px a quarter overlapping, 1:1 on the photo (`effects/tiles.ts`; 19 passes
 for a 1600 × 901 photo); every instance the model is more than 30 % sure is a person, or 25 % when its mask covers
-less than 512 of the 384² input pixels, is marked where its
-mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds; an
+less than 512 of the 384² input pixels, or 40 % when it covers 4096 or more of them in a tile, is marked where its
+mask logit, stretched bilinearly onto its region, is positive, and kept as a mask of its own, cut to its bounds
+(`effects/findInstances.ts`); the whole photo's outline of a person goes where a tile shows the same one finer, an
 instance two passes see (sharing at least half the smaller one's pixels, as the whole photo and a tile see the same
 person) is merged into one, and the list goes in reading order (`effects/instances.ts`);
 reject the photo when no instance is left; decode the photo again at the output
@@ -530,7 +545,7 @@ headless Chromium on four shared cores, with DeepLab before #63, one 2000 px str
 the preview, the first picture of a change follows in 0.2 to 0.6 s at either size
 (`npm run benchmark:render`; the numbers are in design-decisions.md). One pass of RF-DETR-Seg at 384² takes 3.0 to 3.3 s on Wasm,
 one thread, in headless Chromium on four shared cores, contended; a 640 × 480 photo searched `thorough` (5 passes) took about
-18 s in the e2e suite, the 83 MB download from the local server and the session included. A phone has not been measured.
+18 s in the e2e suite, the 83 MB download (69 MB since the plain runtime build) from the local server and the session included. A phone has not been measured.
 
 ### Correcting who the effect covers
 
@@ -580,27 +595,29 @@ second, static route, `/privacy/` (`privacy/page.tsx`, test ids `privacy`,
 `privacy-hosting`, `privacy-back`), says in both languages what stays on the
 device and what the host sees.
 
-| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `learned-fill-toggle`, `standing-select`, `combine`, `picker-notice`                                                                                                   |
-| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                                                                                |
-| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
-| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                |
-| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                 |
-| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                      |
-| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                 |
-| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                         |
+| State          | Component                                                                           | Test ids                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Picking photos | `PhotoPicker`                                                                       | `photo-dropzone`, `photo-input`, `pick-photos`, `photo-tile` (with `data-reference`), `photo-thumb`, `choose-reference`, `remove-photo`, `reference-badge`, `reference-hint`, `photo-count`, `clear-photos`, `quality-select`, `result-size`, `movers-select`, `movers-detail-select`, `learned-fill-toggle`, `standing-select`, `combine`, `picker-notice`                                                                                                                        |
+| Combining      | `Progress`                                                                          | `progress`, `progress-photo`, `progress-stage`, `progress-count`, `progress-bar`, `progress-time-left`, `progress-reused`, `progress-reused-step` (with `data-step`), `frame-status`, `cancel`                                                                                                                                                                                                                                                                                     |
+| Result         | `Result`                                                                            | `result-canvas`, `result-stats`, `result-skipped`, `result-blurred`, `result-unreadable`, `adjust-toggle`, `background-select`, `trails-toggle`, `ghost-slider`, `blur-slider`, `glow-slider`, `people-slider`, `trail-slider`, `compare-toggle`, `open-viewer`, `result-unseen`, `result-fill-error`, `invented-toggle`, `invented-overlay`, `download`, `share`, `export-status`, `change-settings`, `new-photos`; each slider's `<slider>-info` button and `<slider>-help` text |
+| Ghost brush    | `PaintPanel` among the burst result's controls, `PaintSurface` over its picture     | `paint-toggle`, `paint-surface`, `brush-empty`, `brush-keep`, `brush-size`, `paint-undo`, `preset-everywhere`, `preset-nowhere`, `preset-top`, `preset-bottom`                                                                                                                                                                                                                                                                                                                     |
+| Full screen    | `ResultFigure` opens `Viewer` (both results)                                        | `viewer`, `viewer-stage`, `viewer-canvas`, `viewer-zoom`, `viewer-zoom-in`, `viewer-zoom-out`, `viewer-fit`, `viewer-compare`, `viewer-close`                                                                                                                                                                                                                                                                                                                                      |
+| One photo      | `SinglePhotoCard` in the picker, then `SingleProgress` and `SingleResult`           | `single-photo-card`, `detail-select`, `quality-select`, `result-size`, `single-photo`; the progress and result ids above, plus `effect-select`, `strength-slider`, `angle-slider`, `grow-slider` (`single-result` is the result's root)                                                                                                                                                                                                                                            |
+| Corrections    | `PeoplePanel` among the single result's controls, `DetectionLayer` over its picture | `people-toggle`, `people-surface`, `person-toggle` (one per instance, in reading order); the brush's `paint-toggle`, `paint-surface`, `brush-keep` (adds), `brush-empty` (leaves as photographed), `brush-size`, `paint-undo`                                                                                                                                                                                                                                                      |
+| Failed         | `PipelineError`                                                                     | `pipeline-error`, `retry`, `copy-diagnostics`, `copy-status`, `diagnostics`, `diagnostics-toggle`, `diagnostics-text`                                                                                                                                                                                                                                                                                                                                                              |
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy
-line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
+line (`footer-privacy`) and its link to the privacy page (`privacy-link`). That
+link, the way back and the 404 page's are document navigations, not `next/link`:
+only leaving the document raises the question `useLeaveWarning` asks.
 
 ## Static hosting
 
 - `next.config.ts` sets `output: 'export'`, `trailingSlash: true`, and a
   `basePath` of `/ExposureBuddy` in production builds (the Pages project
   URL; `PAGES_BASE_URL` overrides it for a custom domain).
-- `public/sw.js` precaches the shell (`./`, `site.webmanifest`, `logo.svg`)
+- `public/sw.js` precaches the shell (`./`, `privacy/`, `site.webmanifest`, `logo.svg`)
   and every file in `precache.json` at install, then serves `_next/static/**`
   cache-first, `ml/**` (the models and their runtime, none precached) cache-first in a separate cache that outlives builds, and the shell network-first, one cache per build
   (`NEXT_PUBLIC_BUILD_ID`); a new build's worker deletes the previous builds'
@@ -608,9 +625,23 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   `scripts/precache-manifest.mjs` after `next build`, which lists
   `out/_next/static/**` without source maps into `out/precache.json`; a
   build without the manifest (`next dev`) logs a warning and caches on
-  demand instead. A cached `_next/static` hit goes out as a fresh `Response`
+  demand instead. Every answer goes out as a fresh `Response`
   copy so the request's `#params=` fragment, which Turbopack's worker chunk
-  boots from, survives. Offline, the shell is matched whatever the query.
+  boots from, survives. Offline, the shell is matched whatever the query. Two
+  requests for the same `ml/` file at once take turns (`mlAsset`), so the second
+  gets the first's copy instead of a download of its own; after 20 seconds it
+  downloads for itself, in case the first is stalled or was cancelled.
+- The worker adds `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` to everything it serves
+  (`isolated`), when serving, never to what it stores; a response of status 0
+  and the share's redirect pass untouched. A page opened through it is
+  cross-origin isolated, and there the model runs on
+  `min(hardwareConcurrency - 1, 4)` Wasm threads (`inferenceThreads` in
+  `exposure/ml/runtimeSupport.ts`, asked by the page and by the ML workers
+  alike). It stays on one thread on the first visit and after a hard reload,
+  which the worker does not serve, on WebKit, and where WebGPU does the work.
+  Nothing ever reloads a page to gain isolation
+  ([why](../explanation/design-decisions.md#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads)).
 - The manifest's `share_target` POSTs the shared files as multipart field
   `photos` to `share-target/` under the scope; nothing is served there. The
   worker answers that one POST itself: it keeps every non-empty file in the
@@ -620,9 +651,12 @@ line (`footer-privacy`) and its link to the privacy page (`privacy-link`).
   (`exposure/useSharedPhotos.ts`) drops it from the address, takes the files
   in order and empties the cache (`exposure/sharedPhotos.ts`), and hands them
   to the picker as if chosen there (`usePickedPhotos.addShared`); a share that
-  delivered nothing shows the `share-empty` notice.
-- Response headers cannot be set on GitHub Pages, so the CSP is a `<meta>`
-  tag and a frame-busting script deters casual framing in place of
+  delivered nothing shows the `share-empty` notice. Any other launch deletes a
+  share no page ever took. An installed app asks the browser not to evict its
+  storage (`useServiceWorker.ts`), since without the worker the `POST` goes to
+  the host ([why](../explanation/design-decisions.md#why-shared-photos-reach-the-picker-through-the-service-worker-and-cache-storage)).
+- GitHub Pages sets no response headers, and the first page comes from it, not
+  from the worker, so the CSP is a `<meta>` tag and a frame-busting script deters casual framing in place of
   `frame-ancestors` (a sandboxed frame that forbids top navigation defeats
   it; no header is available to close that gap).
 

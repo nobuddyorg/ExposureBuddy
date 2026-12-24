@@ -8,15 +8,35 @@ import {
 } from '../effects/effects.test-support';
 import type { DetectionDetail } from '../effects/detectionDetail';
 import type { FoundInstances } from '../effects/instanceMask';
-import type { Homography, RgbaImage, Size } from '../types';
+import { containsPoint } from '../containsPoint';
+import type { Homography, Rect, RgbaImage, Size } from '../types';
 import { ALIGNMENT_LONG_EDGE } from './budget';
 import type {
   SingleWorkerRequest,
   SingleWorkerResponse,
 } from './singleProtocol';
-import { alignedTo, MOVER_MARGIN_SHARE } from './singleMovers';
+import { MOVER_MARGIN_SHARE } from './singleMovers';
 import { createSingleService, type SingleSteps } from './singleService';
 import type { TrailSettings } from './trail';
+
+const PERSON: Rect = { x: 10, y: 10, width: 30, height: 20 };
+
+/**
+ * A street with a level of its own per column, 100 × 50, and a person in check trousers who sways: every pixel of `PERSON` is
+ * `sway` levels lighter in one photo and darker in the other. The camera moved 10 px on for the second, which `ITEMS` undoes.
+ */
+function swaying(file: Blob, sway: number): RgbaImage {
+  const second = file === SECOND;
+  const image = solidImage(100, 50, [0, 0, 0]);
+  for (let pixel = 0; pixel < 100 * 50; pixel += 1) {
+    const x = (pixel % 100) + (second ? 10 : 0);
+    const y = Math.floor(pixel / 100);
+    const check = ((x + y) % 2 === 0) === second ? sway : -sway;
+    const level = 60 + x + (containsPoint(PERSON, { x, y }) ? check : 0);
+    image.data.set([level, level, level], pixel * 4);
+  }
+  return image;
+}
 
 const translation = (dx: number, dy: number): Homography =>
   Float64Array.from([1, 0, dx, 0, 1, dy, 0, 0, 1]);
@@ -51,11 +71,20 @@ async function findMovers(
     type: 'movers-masks',
     id: 4,
     items: ITEMS,
+    reference: 0,
     working,
     searched: { images, found },
     ...(overrides.trail && { trail: overrides.trail }),
   });
 }
+
+/** Steps for a request that must not reach the model. */
+const unusedSteps: SingleSteps = {
+  decode: () => Promise.reject(new Error('unused')),
+  decodeAt: () => Promise.reject(new Error('unused')),
+  segmentPeople: () => Promise.reject(new Error('unused')),
+  segmentMovers: () => Promise.reject(new Error('unused')),
+};
 
 function setup(decoded: RgbaImage, found: FoundInstances[]) {
   const progress: SingleWorkerResponse[] = [];
@@ -95,20 +124,6 @@ function setup(decoded: RgbaImage, found: FoundInstances[]) {
     seen,
   };
 }
-
-describe('alignedTo', () => {
-  const image = solidImage(4, 3, [10, 20, 30]);
-
-  it('leaves the reference untouched: the identity hands back the very image', () => {
-    expect(alignedTo(image, translation(0, 0), image)).toBe(image);
-  });
-
-  it('warps any other frame onto the reference, into a new image', () => {
-    const moved = alignedTo(image, translation(1, 0), image);
-    expect(moved).not.toBe(image);
-    expect(moved).toMatchObject({ width: 4, height: 3 });
-  });
-});
 
 describe('createSingleService, movers', () => {
   const decoded = solidImage(100, 50, [10, 10, 10]);
@@ -217,6 +232,7 @@ describe('createSingleService, movers', () => {
       type: 'movers-masks',
       id: 4,
       items: ITEMS,
+      reference: 0,
       working: { width: 1000, height: 500 },
       searched: { images: [decoded, decoded], found },
     });
@@ -316,18 +332,11 @@ describe('createSingleService, movers', () => {
     });
 
     it('blurs people who stand about, when asked to, and never a statue that does not change at all', async () => {
-      const still = [0, 1].map(() =>
-        rectMask(100, 50, { x: 10, y: 10, width: 20, height: 10 }),
+      const still = [PERSON, { ...PERSON, x: 0 }].map((at) =>
+        rectMask(100, 50, at),
       );
-      const covered = async (secondLevel: number, standingBlur: number) => {
-        const imageOf = (file: Blob) =>
-          solidImage(
-            100,
-            50,
-            file === FIRST
-              ? [100, 100, 100]
-              : [secondLevel, secondLevel, secondLevel],
-          );
+      const covered = async (sway: number, standingBlur: number) => {
+        const imageOf = (file: Blob) => swaying(file, sway);
         const steps: SingleSteps = {
           decode: async (file) => imageOf(file),
           decodeAt: async (file) => imageOf(file),
@@ -342,10 +351,10 @@ describe('createSingleService, movers', () => {
           throw new Error('wrong response');
         return response.trail?.sum.coverage.some((value) => value > 0);
       };
-      // A statue: both frames agree. A person who shifts a little: the frames differ by 32 levels, a deviation of 16.
-      expect(await covered(100, 0.05)).toBe(false);
-      expect(await covered(132, 0)).toBe(false);
-      expect(await covered(132, 0.05)).toBe(true);
+      // A statue: both frames agree. A person who sways a little: the frames differ by 34 levels, a deviation of 17.
+      expect(await covered(0, 0.05)).toBe(false);
+      expect(await covered(17, 0)).toBe(false);
+      expect(await covered(17, 0.05)).toBe(true);
     });
 
     it('moves the sums out of the worker with the masks', async () => {
@@ -375,6 +384,7 @@ describe('createSingleService, movers', () => {
         type: 'movers-trail',
         id: 7,
         items: ITEMS,
+        reference: 0,
         working,
         masks,
         standing: masks,
@@ -388,6 +398,40 @@ describe('createSingleService, movers', () => {
         [-100, FIRST],
         [-100, SECOND],
       ]);
+    });
+
+    it('exposes each smeared frame like the reference, as the stack holds it', async () => {
+      const service = createSingleService(
+        {
+          ...unusedSteps,
+          decodeAt: async (file) =>
+            solidImage(
+              100,
+              50,
+              file === FIRST ? [120, 120, 120] : [100, 104, 109],
+            ),
+        },
+        () => undefined,
+      );
+      const nobody = rectMask(100, 50, { x: 0, y: 0, width: 0, height: 0 });
+      const standing = rectMask(100, 50, {
+        x: 40,
+        y: 10,
+        width: 20,
+        height: 20,
+      });
+      const { response } = await service({
+        ...again(0.02),
+        masks: [nobody, nobody],
+        standing: [nobody, standing],
+      });
+      if (response.type !== 'movers-trailed') throw new Error('wrong response');
+      const { colour, coverage } = response.trail.sum;
+      const pixel = 20 * 100 + 50;
+      expect(coverage[pixel]).toBeCloseTo(1);
+      expect(
+        Array.from(colour.subarray(pixel * 3, pixel * 3 + 3), Math.round),
+      ).toEqual([120, 120, 120]);
     });
 
     it('answers with the trail the search would have drawn, moved out of the worker', async () => {
@@ -492,14 +536,14 @@ describe('createSingleService, movers', () => {
 
     it('stays where the frames do change there', async () => {
       const changing = (file: Blob) =>
-        file === FIRST ? still : solidImage(100, 50, [220, 40, 40]);
+        file === FIRST ? still : withRect(still, BIG, [220, 40, 40]);
       const masks = await run(changing);
       expect(masks[0].data[20 * 100 + 25]).toBe(255);
     });
 
     it('keeps a detection the model is unsure of only where its frame moves', async () => {
       const changing = (file: Blob) =>
-        file === FIRST ? still : solidImage(100, 50, [220, 40, 40]);
+        file === FIRST ? still : withRect(still, BIG, [220, 40, 40]);
       const moved = await run(changing, 0.2);
       expect(moved[0].data[20 * 100 + 25]).toBe(255);
       const unmoved = await run(() => still, 0.2);

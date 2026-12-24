@@ -364,16 +364,14 @@ describe('runPipeline, taking kept work over', () => {
       standing: kept.movers?.standing,
       trail: { standingBlur: 0.04 },
     });
-    expect((asked.items as { file: Blob }[]).map((item) => item.file)).toEqual([
-      FILES[1],
-      FILES[0],
-      FILES[2],
-    ]);
+    expect((asked.items as { file: Blob }[]).map((item) => item.file)).toEqual(
+      FILES,
+    );
     const masks = workers.stacks[0].sent.filter(
       (message) => message.type === 'add-mask',
     );
     expect(masks.map((message) => message.mask)).toEqual(kept.movers?.moving);
-    expect(masks.map((message) => message.index)).toEqual(['reference', 0, 2]);
+    expect(masks.map((message) => message.index)).toEqual([0, 'reference', 2]);
     expect(progress[0].reused).toEqual(['aligning', 'movers']);
     expect(progress.some((update) => update.stage === 'movers')).toBe(false);
     expect(
@@ -398,7 +396,7 @@ describe('runPipeline, taking kept work over', () => {
     const masks = workers.stacks[0].sent.filter(
       (message) => message.type === 'add-mask',
     );
-    expect(masks.map((message) => message.index)).toEqual(['reference', 0, 2]);
+    expect(masks.map((message) => message.index)).toEqual([0, 'reference', 2]);
     expect(masks.map((message) => message.mask)).toEqual(
       kept.movers?.moving.map((moving) => ({ ...moving })),
     );

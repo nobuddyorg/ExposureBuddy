@@ -54,7 +54,8 @@ export function createAlignService(
       throw error;
     }
     const { image, source, alignWorkers, stripRows, passes } = decoded;
-    const { features, sharpness, squares } = analyseReference(image);
+    const { features, sharpness, squares, smoothingRadius } =
+      analyseReference(image);
     return {
       response: {
         type: 'reference-decoded',
@@ -67,6 +68,7 @@ export function createAlignService(
         features,
         sharpness,
         squares,
+        smoothingRadius,
       },
       transfer: transferablesOf({ image }),
     };
@@ -195,7 +197,11 @@ export function createAlignService(
       case 'decode-reference':
         return decodeReference(request);
       case 'set-reference':
-        reference = { features: request.features, squares: request.squares };
+        reference = {
+          features: request.features,
+          squares: request.squares,
+          smoothingRadius: request.smoothingRadius,
+        };
         return Promise.resolve({
           response: { type: 'reference-set', id: request.id },
           transfer: [],

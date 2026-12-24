@@ -1,9 +1,9 @@
 'use client';
 
-import Link from 'next/link';
-
 import { useI18n } from '../../i18n/useI18n';
 
+// Read as a literal `process.env.NEXT_PUBLIC_X` expression, the only form Next's static export inlines.
+const PRIVACY_URL = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/privacy/`;
 const SOURCE_URL = 'https://github.com/nobuddyorg/ExposureBuddy';
 const LINK_CLASSES =
   'inline-flex min-h-11 items-center underline decoration-control-border underline-offset-4 hover:text-foreground';
@@ -17,15 +17,14 @@ export function Footer() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-5 text-sm text-muted-foreground">
         <p data-testid="footer-privacy">{t('footer.privacy')}</p>
         <div className="flex gap-x-6">
-          {/* No prefetch: every screen shows this link, the page is rarely read, and offline a prefetch only fails. */}
-          <Link
-            href="/privacy"
-            prefetch={false}
+          {/* Not a next/link: only leaving the document asks before an unsaved result or a run is lost (useLeaveWarning). */}
+          <a
+            href={PRIVACY_URL}
             data-testid="privacy-link"
             className={LINK_CLASSES}
           >
             {t('footer.privacy_link')}
-          </Link>
+          </a>
           <a
             href={SOURCE_URL}
             rel="noopener noreferrer"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -35,6 +35,9 @@ describe('Privacy', () => {
       'Bug reports',
       'Hosting',
     ]);
+    expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
+      "if this site's data was cleared, by you or by the browser to free space, open the app once before you share photos to it",
+    );
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'no cookies',
     );
@@ -72,9 +75,20 @@ describe('Privacy', () => {
     expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
       'nicht hochgeladen',
     );
+    expect(screen.getByTestId('privacy-photos')).toHaveTextContent(
+      'würde der Browser die geteilten Fotos an den Webhoster schicken',
+    );
     expect(screen.getByTestId('privacy-stored')).toHaveTextContent(
       'Sprache, Farbschema und Ausgabegröße',
     );
+  });
+
+  it('titles the tab after the page, in the language shown', () => {
+    renderPrivacy('en');
+    expect(document.title).toBe('Privacy · ExposureBuddy');
+    cleanup();
+    renderPrivacy('de');
+    expect(document.title).toBe('Datenschutz · ExposureBuddy');
   });
 
   it('keeps the app chrome around it', () => {

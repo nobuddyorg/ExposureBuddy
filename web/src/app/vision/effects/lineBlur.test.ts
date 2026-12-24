@@ -52,6 +52,52 @@ describe('blurAlongLine', () => {
     expect(alphaRow(blurred, 1).every((value) => value === 0)).toBe(true);
   });
 
+  it('writes nothing outside the region, on any side of it', () => {
+    const layer = emptyLayer(6, 5);
+    layer.data.fill(40);
+    const region = { x: 1, y: 1, width: 3, height: 2 };
+    for (const angle of [0, 90, 180]) {
+      const blurred = blurAlongLine(layer, region, {
+        angle,
+        length: 4,
+        trailing: true,
+      });
+      const marked = Array.from({ length: 30 }, (_, pixel) => pixel).filter(
+        (pixel) =>
+          blurred.data
+            .subarray(pixel * 4, pixel * 4 + 4)
+            .some((value) => value !== 0),
+      );
+      expect(marked).toEqual([7, 8, 9, 13, 14, 15]);
+    }
+  });
+
+  it('replicates the colour of the first and the last pixel of a row past its ends, channel by channel', () => {
+    const layer = emptyLayer(2, 1);
+    layer.data.set([10, 20, 30, 40, 50, 60, 70, 80]);
+    const trailing = (angle: number) =>
+      Array.from(
+        blurAlongLine(layer, WHOLE(layer), {
+          angle,
+          length: 1,
+          trailing: true,
+        }).data,
+        (value) => Math.round(value * 100) / 100,
+      );
+    // Two taps, the pixel itself and its neighbour, weighted 1 and exp(-3).
+    const far = Math.exp(-3) / (1 + Math.exp(-3));
+    const mixed = [10, 20, 30, 40].map(
+      (value) => Math.round((value + 40 * far) * 100) / 100,
+    );
+    expect(trailing(0)).toEqual([...mixed, 50, 60, 70, 80]);
+    expect(trailing(180)).toEqual([
+      ...[10, 20, 30, 40],
+      ...[50, 60, 70, 80].map(
+        (value) => Math.round((value - 40 * far) * 100) / 100,
+      ),
+    ]);
+  });
+
   it('spreads a point down the column at angle 90', () => {
     const layer = impulse(5, 15, 2, 7);
     const blurred = blurAlongLine(layer, WHOLE(layer), {

@@ -6,6 +6,7 @@ import type { ShotDate } from '../../exposure/exifDate';
 import type { ExposureResult } from '../../exposure/runPipeline';
 import { useI18n } from '../../i18n/useI18n';
 import { useLeaveWarning } from '../../useLeaveWarning';
+import type { AlignmentStatus } from '../../vision/types';
 import { ActionRow } from './ActionRow';
 import { AdjustPanel } from './AdjustPanel';
 import { InventedLayer } from './InventedLayer';
@@ -52,9 +53,11 @@ export default function Result({
   const compare = useCompare(result);
   const shown = (compare.comparing && compare.reference) || composite.image;
   const showingReference = shown !== composite.image;
+  // Nothing is being drawn once it failed; the message below says why.
+  const drawing = composite.error === '' ? t('result.rendering') : '';
   const size = { width: result.width, height: result.height };
   const canvasRef = useCanvasImage(shown, size);
-  const exporter = useExport(canvasRef, { shotDate });
+  const exporter = useExport(canvasRef, { picture: composite.image, shotDate });
   // Nothing is kept between visits, so an unsaved result is lost on leaving.
   useLeaveWarning(!exporter.exported);
 
@@ -87,10 +90,11 @@ export default function Result({
     }
   };
 
-  const blurredCount = result.frames.filter(
-    (frame) => frame.status === 'blurred',
-  ).length;
-  const skippedCount = totalCount - result.alignedCount - blurredCount;
+  const countOf = (status: AlignmentStatus) =>
+    result.frames.filter((frame) => frame.status === status).length;
+  const skippedCount = countOf('skipped');
+  const blurredCount = countOf('blurred');
+  const unreadableCount = countOf('unreadable');
   const longEdge = Math.max(result.width, result.height);
 
   return (
@@ -122,6 +126,14 @@ export default function Result({
             className="pt-1 text-sm text-foreground"
           >
             {tCount('result.blurred', blurredCount)}
+          </p>
+        )}
+        {unreadableCount > 0 && (
+          <p
+            data-testid="result-unreadable"
+            className="pt-1 text-sm text-foreground"
+          >
+            {tCount('result.unreadable', unreadableCount)}
           </p>
         )}
         <UnseenReport
@@ -160,7 +172,7 @@ export default function Result({
         caption={painting ? t('result.paint_caption') : undefined}
       />
 
-      <div className="space-y-4 lg:col-start-2 lg:row-start-2">
+      <div className="under-figure space-y-4 lg:col-start-2 lg:row-start-2">
         <AdjustPanel>
           <div className="space-y-4">
             <SliderPanel
@@ -194,9 +206,7 @@ export default function Result({
           data-testid="export-status"
           className="min-h-5 text-sm text-muted-foreground"
         >
-          {composite.final
-            ? statusText(exporter.status)
-            : t('result.rendering')}
+          {composite.final ? statusText(exporter.status) : drawing}
         </p>
         {composite.error !== '' && (
           <p role="alert" className="text-sm text-foreground">

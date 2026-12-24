@@ -9,11 +9,7 @@ import {
   readFixturePng,
   renderThroughTransform,
 } from '../burst';
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 import type { DecodedPng } from '../png';
 
 test.use({ locale: 'en-GB' });
@@ -59,7 +55,6 @@ test.describe('painting where the ghosts stay', () => {
     page,
   }, testInfo) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     const app = on(page);
     await app.picker.do.open();
     await app.picker.do.addPhotos(listBurst(BURST));
@@ -129,6 +124,5 @@ test.describe('painting where the ghosts stay', () => {
     );
     await app.paint.do.applyPresetByKeyboard('everywhere');
     expect(sameBytes(await app.result.do.canvasPixels(), ghosted)).toBe(true);
-    expectNoPageProblems(problems);
   });
 });

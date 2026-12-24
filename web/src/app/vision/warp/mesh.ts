@@ -51,33 +51,45 @@ export function nodeCentre(
   return ((node + 0.5) * extent) / count - 0.5;
 }
 
-/** Writes the mesh's shift along row `y` of an image of `size` into `shifts`, one value per column. */
-export function meshRow(
-  mesh: DisplacementMesh,
-  at: { readonly size: Size; readonly y: number },
+/** Writes the mesh's shift along row `y` into `shifts`, one value per column. */
+export type MeshRows = (
+  y: number,
   shifts: { readonly dx: Float32Array; readonly dy: Float32Array },
-): void {
-  const { columns, rows } = mesh;
-  const { size, y } = at;
-  const vertical = nodeCoordinate(y, size.height, rows);
-  const above = Math.floor(vertical);
-  const below = Math.min(above + 1, rows - 1);
-  const down = vertical - above;
-  // The row of nodes is interpolated to this y first; each pixel then mixes its two neighbouring columns.
-  const across = Float64Array.from({ length: 2 * columns }, (_, index) => {
-    const values = index < columns ? mesh.dx : mesh.dy;
-    const column = index % columns;
-    const top = values[above * columns + column];
-    return top + (values[below * columns + column] - top) * down;
-  });
-  for (const x of indices(size.width)) {
-    const horizontal = nodeCoordinate(x, size.width, columns);
-    const left = Math.floor(horizontal);
-    const right = Math.min(left + 1, columns - 1);
-    const fraction = horizontal - left;
-    shifts.dx[x] = across[left] + (across[right] - across[left]) * fraction;
-    shifts.dy[x] =
-      across[columns + left] +
-      (across[columns + right] - across[columns + left]) * fraction;
-  }
+) => void;
+
+/** The rows of `mesh` stretched over an image of `size`; where each column lies among the nodes is worked out once for all of them. */
+export function meshRows(mesh: DisplacementMesh, size: Size): MeshRows {
+  const { columns, rows, dx, dy } = mesh;
+  const nodes = indices(columns);
+  const pixels = indices(size.width);
+  const left = Int32Array.from(pixels, (x) =>
+    Math.floor(nodeCoordinate(x, size.width, columns)),
+  );
+  const right = left.map((node) => Math.min(node + 1, columns - 1));
+  const fraction = Float64Array.from(
+    pixels,
+    (x) => nodeCoordinate(x, size.width, columns) - left[x],
+  );
+  const acrossX = new Float64Array(columns);
+  const acrossY = new Float64Array(columns);
+  return (y, shifts) => {
+    const vertical = nodeCoordinate(y, size.height, rows);
+    const above = Math.floor(vertical);
+    const below = Math.min(above + 1, rows - 1);
+    const down = vertical - above;
+    // The row of nodes is interpolated to this y first; each pixel then mixes its two neighbouring columns.
+    for (const node of nodes) {
+      const top = above * columns + node;
+      const bottom = below * columns + node;
+      acrossX[node] = dx[top] + (dx[bottom] - dx[top]) * down;
+      acrossY[node] = dy[top] + (dy[bottom] - dy[top]) * down;
+    }
+    for (const x of pixels) {
+      const near = left[x];
+      const far = right[x];
+      const along = fraction[x];
+      shifts.dx[x] = acrossX[near] + (acrossX[far] - acrossX[near]) * along;
+      shifts.dy[x] = acrossY[near] + (acrossY[far] - acrossY[near]) * along;
+    }
+  };
 }

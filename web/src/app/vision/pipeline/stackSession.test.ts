@@ -101,7 +101,7 @@ describe('createStackSession', () => {
   it('normalises each frame’s exposure to the reference before stacking', () => {
     const session = createStackSession();
     session.addReference(flat(100, 120, 140), HEIGHT);
-    // Half as bright everywhere: the gain must bring it back to the reference.
+    // Half as bright everywhere: the tone curve must bring it back to the reference.
     session.addFrame(0, covered([50, 60, 70]));
     session.addFrame(2, covered([50, 60, 70]));
     expect(session.frameCount).toBe(3);
@@ -156,20 +156,20 @@ describe('createStackSession', () => {
     expect(reference.data[(140 * size.width + 1) * 4 + 1]).toBe(255);
   });
 
-  it('keeps only the first strip of each frame on arrival, gain applied', () => {
-    const size = { width: 2, height: 150 };
+  it('keeps only the first strip of each frame on arrival, its exposure matched', () => {
+    const size = { width: 4, height: 150 };
     const session = createStackSession();
     session.addReference(flat(100, 100, 100, size), 64);
     const frame = covered([50, 50, 50], 0, size);
     session.addFrame(1, frame);
-    expect(frame.image.bands.map((band) => band.length)).toEqual([384, 0, 0]);
+    expect(frame.image.bands.map((band) => band.length)).toEqual([768, 0, 0]);
     expect(Array.from(rowOf(frame.image, 63).subarray(0, 3))).toEqual([
       100, 100, 100,
     ]);
   });
 
   it('stacks strip by strip to the same result as one pass', () => {
-    const size = { width: 3, height: 150 };
+    const size = { width: 8, height: 150 };
     const reference = flat(100, 110, 120, size);
     const frameOf = (color: Rgb, ghostRow: number) => {
       const frame = covered(color, 0, size);
@@ -206,7 +206,7 @@ describe('createStackSession', () => {
       { start: 128, end: 150 },
     ]) {
       colors.forEach((color, index) => {
-        // The strip as the align worker sends it again: only its rows, the gain not yet applied.
+        // The strip as the align worker sends it again: only its rows, the exposure not yet matched.
         const again = frameOf(color, 60 + index * 30);
         again.image.bands.forEach((_, band) => {
           if (band * 64 < rows.start || band * 64 >= rows.end)

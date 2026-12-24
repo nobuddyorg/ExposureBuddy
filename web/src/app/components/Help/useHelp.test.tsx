@@ -42,6 +42,20 @@ describe('useHelp', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it('stays shut while another dialog has the page behind it inert, and still takes the shortcut', () => {
+    const root = document.createElement('div');
+    root.id = 'app-root';
+    document.body.append(root);
+    const { result } = renderHook(() => useHelp());
+    root.inert = true;
+    expect(pressHelpShortcut().defaultPrevented).toBe(true);
+    expect(result.current.open).toBe(false);
+    root.inert = false;
+    pressHelpShortcut();
+    expect(result.current.open).toBe(true);
+    root.remove();
+  });
+
   it('leaves any other key alone', () => {
     const { result } = renderHook(() => useHelp());
     const event = pressHelpShortcut('z');

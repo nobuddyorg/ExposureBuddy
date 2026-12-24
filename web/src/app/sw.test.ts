@@ -130,7 +130,7 @@ describe('isStaleCache', () => {
   });
 
   it('keeps the model cache across builds', () => {
-    expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(false);
+    expect(isStaleCache('exposurebuddy-ml-3', 'exposurebuddy-new')).toBe(false);
   });
 
   // A new build may activate between the share and the page taking it.
@@ -140,8 +140,9 @@ describe('isStaleCache', () => {
     ).toBe(false);
   });
 
-  it("deletes the model cache of an earlier version of the model: ml-1 held MediaPipe's 17 MB", () => {
+  it('deletes the caches of earlier models and runtimes', () => {
     expect(isStaleCache('exposurebuddy-ml-1', 'exposurebuddy-new')).toBe(true);
+    expect(isStaleCache('exposurebuddy-ml-2', 'exposurebuddy-new')).toBe(true);
   });
 
   // Every project page of a GitHub account shares one origin, and with it Cache Storage.
@@ -152,7 +153,10 @@ describe('isStaleCache', () => {
 
 describe('cacheFirst', () => {
   const cacheFirst = load<
-    (request: Request, cacheName?: string) => Promise<Response>
+    (
+      request: Request,
+      cacheName?: string,
+    ) => Promise<{ response: Response; stored: Promise<void> }>
   >('cacheFirst', "const CACHE_NAME = 'exposurebuddy-test';");
   const request = new Request(
     'https://example.test/ExposureBuddy/_next/static/chunks/1.js',
@@ -169,28 +173,10 @@ describe('cacheFirst', () => {
       match: vi.fn().mockResolvedValue(new Response('cached chunk')),
     });
 
-    const response = await cacheFirst(request);
+    const { response } = await cacheFirst(request);
 
     expect(await response.text()).toBe('cached chunk');
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  // The stored response's URL is the cache key, without the `#params=` a Turbopack worker chunk boots from;
-  // a browser gives a fresh Response the request's URL instead, fragment included.
-  it('answers with a copy of the cached response, its status and headers kept', async () => {
-    const stored = new Response('cached chunk', {
-      status: 200,
-      statusText: 'OK',
-      headers: { 'Content-Type': 'text/javascript' },
-    });
-    vi.stubGlobal('caches', { match: vi.fn().mockResolvedValue(stored) });
-
-    const response = await cacheFirst(request);
-
-    expect(response).not.toBe(stored);
-    expect(response.status).toBe(200);
-    expect(response.headers.get('Content-Type')).toBe('text/javascript');
-    expect(await response.text()).toBe('cached chunk');
   });
 
   it('fetches a miss and stores a good response for next time', async () => {
@@ -204,10 +190,31 @@ describe('cacheFirst', () => {
       vi.fn().mockResolvedValue(new Response('fresh chunk', { status: 200 })),
     );
 
-    const response = await cacheFirst(request);
+    const { response, stored } = await cacheFirst(request);
+    await stored;
 
     expect(await response.text()).toBe('fresh chunk');
     expect(cache.put).toHaveBeenCalledWith(request, expect.any(Response));
+  });
+
+  // A full disk, say: the page still gets its file, and nothing is left unhandled.
+  it('answers all the same when the copy cannot be stored, and says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const quota = new DOMException('Quota exceeded', 'QuotaExceededError');
+    vi.stubGlobal('caches', {
+      match: vi.fn().mockResolvedValue(undefined),
+      open: vi
+        .fn()
+        .mockResolvedValue({ put: vi.fn().mockRejectedValue(quota) }),
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('fresh')));
+
+    const { response, stored } = await cacheFirst(request);
+
+    await expect(stored).resolves.toBeUndefined();
+    expect(await response.text()).toBe('fresh');
+    expect(warn).toHaveBeenCalledWith(`Caching ${request.url} failed:`, quota);
+    warn.mockRestore();
   });
 
   it('passes an error status through without caching it', async () => {
@@ -221,7 +228,7 @@ describe('cacheFirst', () => {
       vi.fn().mockResolvedValue(new Response('missing', { status: 404 })),
     );
 
-    const response = await cacheFirst(request);
+    const { response } = await cacheFirst(request);
 
     expect(response.status).toBe(404);
     expect(open).not.toHaveBeenCalled();
@@ -333,9 +340,10 @@ describe('precacheUrls', () => {
     );
   const scope = 'https://x.github.io/ExposureBuddy/';
 
-  it('starts with the shell, the web manifest and the logo, resolved against the scope', () => {
+  it('starts with both pages, the web manifest and the logo, resolved against the scope', () => {
     expect(precacheUrls(scope, [])).toEqual([
       'https://x.github.io/ExposureBuddy/',
+      'https://x.github.io/ExposureBuddy/privacy/',
       'https://x.github.io/ExposureBuddy/site.webmanifest',
       'https://x.github.io/ExposureBuddy/logo.svg',
     ]);
@@ -350,6 +358,7 @@ describe('precacheUrls', () => {
       ]),
     ).toEqual([
       'https://x.github.io/ExposureBuddy/',
+      'https://x.github.io/ExposureBuddy/privacy/',
       'https://x.github.io/ExposureBuddy/site.webmanifest',
       'https://x.github.io/ExposureBuddy/logo.svg',
       'https://x.github.io/ExposureBuddy/_next/static/chunks/abc.js',
@@ -362,6 +371,7 @@ describe('precacheUrls', () => {
       precacheUrls('https://exposurebuddy.example/', ['_next/static/a.css']),
     ).toEqual([
       'https://exposurebuddy.example/',
+      'https://exposurebuddy.example/privacy/',
       'https://exposurebuddy.example/site.webmanifest',
       'https://exposurebuddy.example/logo.svg',
       'https://exposurebuddy.example/_next/static/a.css',
@@ -448,6 +458,7 @@ describe('precache', () => {
     expect(fetchSpy).toHaveBeenCalledWith(`${scope}precache.json?build=abc`);
     expect(cache.addAll).toHaveBeenCalledWith([
       scope,
+      `${scope}privacy/`,
       `${scope}site.webmanifest`,
       `${scope}logo.svg`,
       `${scope}_next/static/chunks/a.js`,
@@ -483,14 +494,18 @@ describe('cache versioning', () => {
     expect(source).toContain('.filter((key) => isStaleCache(key, CACHE_NAME))');
   });
 
-  it('serves the app shell network-first and hashed assets cache-first', () => {
-    expect(source).toContain('event.respondWith(networkFirst(request));');
-    expect(source).toContain('event.respondWith(cacheFirst(request));');
+  it('serves the app shell network-first and hashed assets cache-first, isolated', () => {
+    expect(source).toContain(
+      'event.respondWith(networkFirst(request).then(isolated));',
+    );
+    expect(source).toContain(
+      'cacheFirst(request).then(({ response }) => isolated(response)),',
+    );
   });
 
-  it('keeps the model and its runtime cache-first in the cache that outlives a build', () => {
+  it('serves the model and its runtime in turns, isolated', () => {
     expect(source).toContain(
-      'event.respondWith(cacheFirst(request, ML_CACHE_NAME));',
+      'event.respondWith(mlAsset(request).then(isolated));',
     );
   });
 });

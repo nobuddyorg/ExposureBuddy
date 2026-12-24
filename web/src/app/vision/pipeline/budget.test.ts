@@ -369,7 +369,42 @@ describe('chooseWorkingSize with workers', () => {
       height: 480,
       scale: MIN_LONG_EDGE / 8000,
       alignWorkers: 1,
+      // Strips would not shrink the decode, only repeat it.
+      passes: 1,
+      stripRows: 480,
     });
+  });
+
+  it('takes strips at the floor only as far as they lower the peak by more than a twentieth', () => {
+    const source = { width: 8064, height: 6048 };
+    const budgetBytes = 256 * 1024 * 1024;
+    for (const [frameCount, passes] of [
+      [10, 1],
+      [30, 2],
+      [100, 4],
+    ]) {
+      const plan = chooseWorkingSize({
+        source,
+        frameCount,
+        budgetBytes,
+        maxLongEdge: 2400,
+        requestedWorkers: 1,
+      });
+      expect(plan).toMatchObject({ width: MIN_LONG_EDGE, passes });
+      const peakIn = (count: number) =>
+        peakBytes({
+          source,
+          frameCount,
+          budgetBytes,
+          size: plan,
+          alignWorkers: 1,
+          passes: count,
+        });
+      const enough = 1.05 * peakIn(MAX_PASSES);
+      expect(peakIn(MAX_PASSES)).toBeGreaterThan(budgetBytes);
+      expect(peakIn(passes)).toBeLessThanOrEqual(enough);
+      if (passes > 1) expect(peakIn(passes - 1)).toBeGreaterThan(enough);
+    }
   });
 });
 

@@ -1,6 +1,13 @@
 import { invertHomography } from '../geometry/homography';
+import { indices } from '../indices';
 import type { GrayImage, Homography } from '../types';
 import { SEARCH_RADIUS as RADIUS, SQUARE as SIDE } from './meshSquares';
+import {
+  centredPatch,
+  correlationAt,
+  searchOf,
+  type Patch,
+} from './squareCorrelation';
 
 /** A best shift that correlates less than this is a mover or an occlusion, not the static scene. */
 const MIN_CORRELATION = 0.9;
@@ -8,10 +15,13 @@ const MIN_CORRELATION = 0.9;
 const SUBPIXEL_STEPS = 3;
 /** A step smaller than this, in pixels, ends the refinement early. */
 const SETTLED_STEP = 0.01;
-// Local copies: an imported binding is read through the module on every use, which the search's inner loop cannot afford.
+// Local copies: an imported binding is read through the module on every use, which the inner loops cannot afford.
 const SQUARE = SIDE;
 const SEARCH_RADIUS = RADIUS;
 const PIXELS = SQUARE * SQUARE;
+/** The lines of the window the square is searched in, and the places the square can take in it. */
+const SPAN_LINES = indices(SQUARE + 2 * SEARCH_RADIUS);
+const SHIFTS = indices(2 * SEARCH_RADIUS + 1);
 
 /** The frame as the homography lays it over the reference: its grey value at any reference point, bilinearly, clamped to the frame. */
 export type WarpedGray = (x: number, y: number) => number;
@@ -54,46 +64,36 @@ export type SquareShift =
 
 const LOST: SquareShift = { kind: 'lost' };
 
-/** The reference square, less its mean, and its sum of squares. */
-function centred(pixels: Uint8Array): {
-  readonly values: Float64Array;
-  readonly squares: number;
-} {
-  const mean = pixels.reduce((sum, value) => sum + value, 0) / PIXELS;
-  const values = Float64Array.from(pixels, (value) => value - mean);
-  return {
-    values,
-    squares: values.reduce((sum, value) => sum + value * value, 0),
-  };
+/** The frame's values at `side` × `side` reference points from `from` on, a pixel apart, row by row. */
+function sampled(
+  frame: WarpedGray,
+  from: { readonly x: number; readonly y: number },
+  lines: readonly number[],
+): Float64Array {
+  const side = lines.length;
+  const values = new Float64Array(side * side);
+  for (const row of lines)
+    for (const column of lines)
+      values[row * side + column] = frame(from.x + column, from.y + row);
+  return values;
 }
 
-/** The whole-pixel shift within ±SEARCH_RADIUS that correlates best with the square, and that correlation. */
+/** The whole-pixel shift within ±SEARCH_RADIUS that correlates best with the square and at least MIN_CORRELATION, if there is one. */
 function bestWholeShift(
   window: Float64Array,
-  patch: { readonly values: Float64Array; readonly squares: number },
+  patch: Patch,
 ): { readonly x: number; readonly y: number; readonly correlation: number } {
-  const span = SQUARE + 2 * SEARCH_RADIUS;
-  let best = { x: 0, y: 0, correlation: -1 };
-  for (let y = 0; y <= 2 * SEARCH_RADIUS; y += 1)
-    for (let x = 0; x <= 2 * SEARCH_RADIUS; x += 1) {
-      let sum = 0;
-      let squares = 0;
-      let cross = 0;
-      for (let row = 0; row < SQUARE; row += 1) {
-        const start = (y + row) * span + x;
-        for (let column = 0; column < SQUARE; column += 1) {
-          const value = window[start + column];
-          sum += value;
-          squares += value * value;
-          cross += value * patch.values[row * SQUARE + column];
-        }
-      }
-      const variance = squares - (sum * sum) / PIXELS;
-      // A flat stretch of the frame correlates with nothing.
-      const correlation =
-        variance > 0 ? cross / Math.sqrt(patch.squares * variance) : 0;
+  const search = searchOf(patch, window);
+  let best = { x: 0, y: 0, correlation: 0 };
+  for (const top of SHIFTS)
+    for (const left of SHIFTS) {
+      const correlation = correlationAt(
+        search,
+        { left, top },
+        Math.max(best.correlation, MIN_CORRELATION),
+      );
       if (correlation > best.correlation)
-        best = { x: x - SEARCH_RADIUS, y: y - SEARCH_RADIUS, correlation };
+        best = { x: left - SEARCH_RADIUS, y: top - SEARCH_RADIUS, correlation };
     }
   return best;
 }
@@ -103,6 +103,14 @@ interface Step {
   readonly dx: number;
   readonly dy: number;
 }
+
+/** The square with a rim of one pixel around it, and where the square's own pixels lie in that. */
+const RIMMED_LINES = indices(SQUARE + 2);
+const INNER = Int32Array.from(
+  { length: PIXELS },
+  (_, index) =>
+    (Math.floor(index / SQUARE) + 1) * (SQUARE + 2) + (index % SQUARE) + 1,
+);
 
 const NO_STEP: Step = { dx: NaN, dy: NaN };
 
@@ -115,19 +123,15 @@ function subpixelStep(
   patch: { readonly values: Float64Array },
   at: { readonly x: number; readonly y: number },
 ): Step {
-  const stride = SQUARE + 2;
-  const values = Float64Array.from({ length: stride * stride }, (_, index) =>
-    frame(at.x - 1 + (index % stride), at.y - 1 + Math.floor(index / stride)),
-  );
-  const inner = (index: number) =>
-    (Math.floor(index / SQUARE) + 1) * stride + (index % SQUARE) + 1;
+  const stride = RIMMED_LINES.length;
+  const values = sampled(frame, { x: at.x - 1, y: at.y - 1 }, RIMMED_LINES);
   let mean = 0;
-  for (let index = 0; index < PIXELS; index += 1) mean += values[inner(index)];
+  for (const pixel of INNER) mean += values[pixel];
   mean /= PIXELS;
   let cross = 0;
   let own = 0;
   for (let index = 0; index < PIXELS; index += 1) {
-    const value = values[inner(index)] - mean;
+    const value = values[INNER[index]] - mean;
     cross += value * patch.values[index];
     own += value * value;
   }
@@ -139,7 +143,7 @@ function subpixelStep(
   let towardX = 0;
   let towardY = 0;
   for (let index = 0; index < PIXELS; index += 1) {
-    const pixel = inner(index);
+    const pixel = INNER[index];
     const gradientX = (values[pixel + 1] - values[pixel - 1]) / 2;
     const gradientY = (values[pixel + stride] - values[pixel - stride]) / 2;
     const error = (patch.values[index] * own) / cross - (values[pixel] - mean);
@@ -169,13 +173,11 @@ export function squareShift(
     readonly pixels: Uint8Array;
   },
 ): SquareShift {
-  const patch = centred(square.pixels);
-  const span = SQUARE + 2 * SEARCH_RADIUS;
-  const window = Float64Array.from({ length: span * span }, (_, index) =>
-    frame(
-      square.x - SEARCH_RADIUS + (index % span),
-      square.y - SEARCH_RADIUS + Math.floor(index / span),
-    ),
+  const patch = centredPatch(square.pixels);
+  const window = sampled(
+    frame,
+    { x: square.x - SEARCH_RADIUS, y: square.y - SEARCH_RADIUS },
+    SPAN_LINES,
   );
   const whole = bestWholeShift(window, patch);
   if (

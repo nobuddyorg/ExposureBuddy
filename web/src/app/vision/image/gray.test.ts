@@ -30,6 +30,20 @@ describe('rgbaToGray', () => {
     expect(gray.height).toBe(1);
   });
 
+  it('converts every row of a taller image', () => {
+    const values = [10, 60, 110, 160, 210, 250];
+    const image = {
+      width: 2,
+      height: 3,
+      data: new Uint8ClampedArray(values.flatMap((v) => [v, v, v, 255])),
+    };
+    expect(rgbaToGray(image)).toEqual({
+      width: 2,
+      height: 3,
+      data: Uint8Array.from(values),
+    });
+  });
+
   it('ignores alpha', () => {
     const opaque = rgbaToGray(rgbaOf([[90, 120, 200, 255]]));
     const transparent = rgbaToGray(rgbaOf([[90, 120, 200, 0]]));

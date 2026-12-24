@@ -29,7 +29,7 @@ export function CompareButton({
       onClick={onToggle}
       className={iconButtonClasses({
         variant: 'secondary',
-        className: `gap-2 text-sm font-medium min-[24rem]:w-auto min-[24rem]:px-3 ${pressed ? 'ring-2 ring-accent' : ''} ${className}`,
+        className: `gap-2 text-sm font-medium min-[24rem]:w-auto min-[24rem]:px-3 ${pressed ? 'ring-2 ring-accent!' : ''} ${className}`,
       })}
     >
       <Icon name="compare" />

@@ -40,7 +40,8 @@ export function DetectionLayer({
   }, [found, excluded]);
 
   const tap = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!event.isPrimary) return;
+    // The first finger or the main mouse button; a right click toggles no one.
+    if (!event.isPrimary || event.button !== 0) return;
     const under = instancesAt(
       found,
       toCell({

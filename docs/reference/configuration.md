@@ -5,24 +5,30 @@ below is read by a build, a test run or a CI job.
 
 ## Environment variables
 
-| Variable                    | Read by                                                                                | Effect                                                                                                                                                                                                                                               |
-| --------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PAGES_BASE_URL`            | `web/next.config.ts` (build)                                                           | Unset: the export is built for `/ExposureBuddy`, the Pages project URL. `pages-deploy.yml` sets it to the Pages site URL from `actions/configure-pages`, whose path becomes `basePath`; empty on a custom domain. `next dev` always serves from `/`. |
-| `E2E_BASE_URL`              | `web/playwright.config.ts`                                                             | Unset: the suite serves `web/out` under the base path and tests it. Set: tests that origin instead, starts no server, `retries: 2`.                                                                                                                  |
-| `E2E_PORT`                  | `web/playwright.config.ts`                                                             | Port of the local export server, default `4173`.                                                                                                                                                                                                     |
-| `E2E_ALL_ENGINES`           | `web/playwright.config.ts`                                                             | Set (as `CI` always is): the `firefox` and `webkit-mobile` projects join the run. Unset: the Chromium projects only, so a checkout without those browsers still runs the suite.                                                                      |
-| `CHROMIUM_EXECUTABLE_PATH`  | `web/playwright.config.ts`, `web/scripts/lighthouse.mjs`, `web/scripts/make-icons.mjs` | A Chromium binary to launch instead of the one Playwright downloaded, for a machine where that download is blocked.                                                                                                                                  |
-| `E2E_COVERAGE`              | `web/e2e/coverage.ts`                                                                  | `true` collects JS/CSS coverage on the Chromium projects and applies the floor in the global teardown. Only worth it on a build made with `E2E_COVERAGE_SOURCEMAPS`.                                                                                 |
-| `E2E_COVERAGE_SOURCEMAPS`   | `web/next.config.ts` (build)                                                           | `true` makes `next build` emit browser source maps so the coverage report maps to `src/app/**`. The deploy build never sets it.                                                                                                                      |
-| `FC_SEED`                   | `web/vitest.setup.ts`                                                                  | Replaces fast-check's fixed seed for one run ([Replay a property-test failure](../how-to/developer-guide.md#replay-a-property-test-failure)).                                                                                                        |
-| `CHROME_PATH`               | `web/scripts/lighthouse.mjs`                                                           | The browser Lighthouse launches; defaults to Playwright's Chromium so no second browser is downloaded.                                                                                                                                               |
-| `STRYKER_DASHBOARD_API_KEY` | `web/stryker.config.mjs`                                                               | Present: Stryker adds its `dashboard` reporter. CI passes it on `main` only.                                                                                                                                                                         |
-| `CODECOV_TOKEN`             | `ci.yml` (`build_and_test`)                                                            | Codecov's upload token; when it is set a refused upload fails the job (`fail_ci_if_error`), when it is missing the upload is best effort.                                                                                                            |
+| Variable                    | Read by                                                                            | Effect                                                                                                                                                                                                                                               |
+| --------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PAGES_BASE_URL`            | `web/next.config.ts` (build)                                                       | Unset: the export is built for `/ExposureBuddy`, the Pages project URL. `pages-deploy.yml` sets it to the Pages site URL from `actions/configure-pages`, whose path becomes `basePath`; empty on a custom domain. `next dev` always serves from `/`. |
+| `E2E_BASE_URL`              | `web/playwright.config.ts`                                                         | Unset: the suite serves `web/out` under the base path and tests it. Set: tests that origin instead, starts no server, `retries: 2`.                                                                                                                  |
+| `E2E_PORT`                  | `web/playwright.config.ts`                                                         | Port of the local export server, default `4173`.                                                                                                                                                                                                     |
+| `E2E_ALL_ENGINES`           | `web/playwright.config.ts`                                                         | Set (as `CI` always is): the `firefox` and `webkit-mobile` projects join the run. Unset: the Chromium projects only, so a checkout without those browsers still runs the suite.                                                                      |
+| `CHROMIUM_EXECUTABLE_PATH`  | `web/playwright.config.ts` and every script in `web/scripts/` that opens a browser | A Chromium binary to launch instead of the one Playwright downloaded, for a machine where that download is blocked.                                                                                                                                  |
+| `E2E_COVERAGE`              | `web/e2e/coverage.ts`                                                              | `true` collects JS/CSS coverage on the Chromium projects and applies the floor in the global teardown. Only worth it on a build made with `E2E_COVERAGE_SOURCEMAPS`.                                                                                 |
+| `E2E_COVERAGE_SOURCEMAPS`   | `web/next.config.ts` (build)                                                       | `true` makes `next build` emit browser source maps so the coverage report maps to `src/app/**`. The deploy build never sets it.                                                                                                                      |
+| `FC_SEED`                   | `web/vitest.setup.ts`                                                              | Replaces fast-check's fixed seed for one run ([Replay a property-test failure](../how-to/developer-guide.md#replay-a-property-test-failure)).                                                                                                        |
+| `CHROME_PATH`               | `web/scripts/lighthouse.mjs`                                                       | The browser Lighthouse launches; defaults to Playwright's Chromium so no second browser is downloaded.                                                                                                                                               |
+| `STRYKER_DASHBOARD_API_KEY` | `web/stryker.config.mjs`                                                           | Present: Stryker adds its `dashboard` reporter. CI passes it on `main` only.                                                                                                                                                                         |
+| `MUTATION_SHARD`            | `web/stryker.config.mjs`                                                           | `i/n` mutates every n-th target from the i-th on and leaves the threshold to the merged report; `mutation.yml` sets it.                                                                                                                              |
+| `BENCHMARK_QUALITY`         | `web/src/app/exposure/benchmark/bursts.benchmark.test.ts`                          | Output size of the burst benchmark: `low`, `standard`, `high` or `original` (default).                                                                                                                                                               |
+| `BENCHMARK_LOOKS`           | same file                                                                          | The looks it runs, separated by commas; default `classic,remove`.                                                                                                                                                                                    |
+| `BENCHMARK_PORT`            | `web/scripts/segment-people.mjs`                                                   | Port of the export server the people benchmark starts, default `4175`.                                                                                                                                                                               |
+| `GITHUB_SHA`                | `web/next.config.ts` (build)                                                       | Set by GitHub Actions: the commit shown beside the version in Help and the diagnostic report. Unset: `(local)`.                                                                                                                                      |
+| `CODECOV_TOKEN`             | `ci.yml` (`build_and_test`)                                                        | Codecov's upload token; when it is set a refused upload fails the job (`fail_ci_if_error`), when it is missing the upload is best effort.                                                                                                            |
 
-Two values `next.config.ts` derives and bakes into the bundle, not inputs:
+Three values `next.config.ts` derives and bakes into the bundle, not inputs:
 `NEXT_PUBLIC_BASE_PATH` (the base path, for the service-worker registration
-and asset URLs) and `NEXT_PUBLIC_BUILD_ID` (a UUID per build that versions
-the service worker's cache).
+and asset URLs), `NEXT_PUBLIC_BUILD_ID` (a UUID per build that versions
+the service worker's cache) and `NEXT_PUBLIC_APP_VERSION` (the package version
+and the commit).
 
 ## GitHub Actions secrets
 
@@ -44,6 +50,7 @@ the commit from the branch.
 | ------ | ----------------------------------------------------------------------------------------------------------- |
 | `3000` | `npm run dev`                                                                                               |
 | `4173` | The export server for the e2e suite (`E2E_PORT`), Lighthouse (`web/lighthouserc.json`) and the ZAP baseline |
+| `4175` | The export server of the people benchmark (`BENCHMARK_PORT`)                                                |
 
 ## Coverage, mutation and performance thresholds
 
@@ -148,8 +155,8 @@ the journey spec uses to check the result against the known scene.
 English (`en`, default) and German (`de`):
 [`web/src/app/i18n/en.json`](../../web/src/app/i18n/en.json), `de.json`, keys
 grouped by area (`app`, `brand`, `header`, `picker`, `progress`, `result`,
-`errors`, `help`, `footer`, `not_found`, `page`). The language is a stored
-choice (`lang` in `localStorage`), else the browser's, else English;
+`viewer`, `errors`, `help`, `footer`, `not_found`, `page`, `privacy`,
+`single`). The language is a stored choice (`lang` in `localStorage`), else the browser's, else English;
 `pickLanguage()` in `I18nProvider.tsx` and `LANG_INIT_SCRIPT` in `layout.tsx`
 decide alike, so `<html lang>` is right before first paint. A `{name}`
 placeholder is filled through `t(key, { name })`. `parity.test.ts` fails on a
@@ -162,9 +169,11 @@ key missing from either file or on the two files declaring different key sets.
 the picker, for a burst and a single photo alike; absent until one is chosen,
 and the picker then opens on the device's default).
 Cache Storage: one `exposurebuddy-<build>` cache per build, holding the app
-shell and its hashed assets, and `exposurebuddy-ml-2`, the models and their
+shell and its hashed assets, and `exposurebuddy-ml-3`, the models and their
 runtime once used. Photos shared to the installed app wait in
 `exposurebuddy-shared-photos` only from the share until the page opens,
-which takes and deletes them at once. Nothing else: no result, no
-identifier. The footer and the help dialog say so; a change here updates
-`help.privacy_body` and `footer.privacy` in both dictionaries.
+which takes and deletes them at once; a share no page ever took goes on the
+next launch. Nothing else: no result, no identifier. The privacy page says
+so; a change here updates
+`privacy.stored_body` (and `privacy.photos_body` for shared photos) in both
+dictionaries.

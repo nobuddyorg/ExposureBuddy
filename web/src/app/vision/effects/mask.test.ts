@@ -104,6 +104,24 @@ describe('growRect', () => {
 });
 
 describe('resizeMask', () => {
+  it('gives a part of the stretched mask exactly as the whole holds it', () => {
+    const mask = {
+      width: 5,
+      height: 4,
+      data: Uint8Array.from({ length: 20 }, (_, at) => (at * 83) % 256),
+    };
+    const size = { width: 13, height: 9 };
+    const whole = resizeMask(mask, size);
+    const part = { x: 3, y: 2, width: 7, height: 5 };
+    const cut = resizeMask(mask, size, part);
+    expect([cut.width, cut.height, cut.data.length]).toEqual([7, 5, 35]);
+    cut.data.forEach((value, at) =>
+      expect(value).toBe(
+        whole.data[(2 + Math.floor(at / 7)) * 13 + 3 + (at % 7)],
+      ),
+    );
+  });
+
   it('keeps a mask as it is at its own size', () => {
     const mask = grayOf(3, 2, [0, 255, 10, 40, 200, 255]);
     expect(resizeMask(mask, { width: 3, height: 2 })).toEqual(mask);

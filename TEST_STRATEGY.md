@@ -65,7 +65,8 @@ Write this into the project's own docs with its real pieces:
 | Web Workers | Message-passing glue around pure handlers; the glue only exists in a browser, the handlers must not depend on one |
 | Canvas, `createImageBitmap`, `OffscreenCanvas` | The one step (decoding a file to pixels) only a browser can run, and where engines differ most |
 | Typed-array kernels | Pure, deterministic, testable in Node — and the place a wrong answer hides |
-| File API | The only input channel; hostile input is a file that is not an image, is huge, or carries orientation metadata |
+| File API | The main input channel; hostile input is a file that is not an image, is huge, or carries orientation metadata |
+| Share target (Web Share Target) | The second input channel: a multipart `POST` only the service worker answers, so without a worker the browser sends it to the host |
 | Service worker | Caches the shell; can serve a stale shell that names assets the host no longer has |
 | CI/CD | Holds the deploy token and the coverage upload token; the highest-privilege *code* is shell in a workflow, not app code |
 
@@ -74,7 +75,11 @@ Write this into the project's own docs with its real pieces:
 1. **The visitor's own files → the pipeline.** The only untrusted input. The
    threat is not another user but a malformed, enormous or oddly-oriented
    file: the pipeline must refuse, shrink, or rotate it, never hang or crash
-   the tab.
+   the tab. Files shared from another app arrive as a `POST` the service
+   worker answers, go through the same picker rules as chosen ones, and are
+   asserted in the browser suite. No test and no CSP covers a share that finds
+   no worker (its storage was cleared): the browser posts it to the host, so
+   the privacy text has to say so.
 2. **The pipeline → the screen.** A wrong kernel crosses this boundary as a
    plausible image. Only a fixture with a known answer can see it.
 3. **Main thread ↔ workers.** A message protocol with transferable buffers; a
@@ -88,9 +93,11 @@ Write this into the project's own docs with its real pieces:
 6. **App → the network.** Nothing but the shell itself. For the document,
    enforced by a CSP with no foreign origin and checked by a passive scan;
    for the workers, which a static host cannot hand a CSP of their own,
-   enforced by the module-boundary rule that the pipeline layer imports
-   nothing that reaches the network, and by review. A request carrying
-   pixels anywhere is a design violation, not a bug.
+   enforced by replacing the worker's own network entry points, before it
+   serves a request, with ones that refuse a foreign origin (unit-tested),
+   and by the module-boundary rule that the kernel layer imports nothing that
+   reaches the network. A request carrying pixels anywhere is a design
+   violation, not a bug.
 
 ---
 
@@ -177,7 +184,7 @@ incidents happen.
 | Behavior | Owning layer | Not this |
 | --- | --- | --- |
 | Kernel arithmetic (conversion, resize, blur, features, matching, geometry, warp, stacking, compositing, the budget) | Unit + property + mutation | Not the browser |
-| The pipeline's decisions: reference choice, skip rule, gain, crop, progress reporting, cancellation | Pure-handler tests with faked workers | Not the browser, except one journey |
+| The pipeline's decisions: reference choice, skip rule, exposure, crop, progress reporting, cancellation | Pure-handler tests with faked workers | Not the browser, except one journey |
 | Rendering, disabled states, focus, keyboard paths, a11y attributes | Component | Not E2E, unless the journey depends on it |
 | Decoding a file to pixels, orientation, canvas export | Browser suite | Not unit — it does not exist in Node |
 | The algorithm's end-to-end correctness on a known scene | Browser fixture with ground truth | Not a screenshot |
@@ -216,7 +223,7 @@ arithmetic a unit test could have settled in milliseconds.
 | Thing | Unit / component | Browser suite |
 | --- | --- | --- |
 | Kernels | **Real** — never simulated | Real |
-| Workers | Faked through an injected factory whose fakes call the real handlers in-process | **Real** |
+| Workers | Faked through an injected factory whose fakes call the real handlers in-process, and move transferables as a real `postMessage` does: a buffer used after it was sent is empty in the test too | **Real** |
 | Canvas, `createImageBitmap`, `OffscreenCanvas` | Faked behind an injected decoder | **Real** |
 | File inputs | A Blob in memory | **Real**, through the input element |
 | Randomness | Injected, seeded | Seeded through the same parameter |
@@ -378,7 +385,9 @@ beyond a dedicated hook and the platform's own tooling.
 ### Setup that must not be weakened
 
 - **Fail on an unexpected console or runtime error.** This catches a worker
-  error swallowed behind a passing assertion.
+  error swallowed behind a passing assertion. It is an automatic fixture, so
+  no test can forget it; a test that provokes a console error names that error
+  and says why.
 - **Flush browser coverage before every full navigation.** V8 keeps counts
   only for the live document; a reload or `goto` discards everything the
   test did before it, silently.
@@ -511,8 +520,8 @@ unbounded, so properties are adopted up front rather than after a near-miss:
 - **Invariants of the budget.** The chosen size never exceeds the source,
   never exceeds the cap, and the byte formula never exceeds the budget unless
   the floor forced it.
-- **Symmetry.** A distance is symmetric and zero on identical inputs; a gain
-  estimated between identical frames is one.
+- **Symmetry.** A distance is symmetric and zero on identical inputs; a tone
+  curve estimated between identical frames changes nothing.
 
 Seeded and deterministic, one dependency, beside the example tests rather
 than replacing them, inside the unit suite's time budget: generated images

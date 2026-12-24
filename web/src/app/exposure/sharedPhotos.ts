@@ -32,10 +32,13 @@ function toSharedEntry(request: Request): SharedEntry[] {
   ];
 }
 
-/** The files shared to the app since the last call, in the order shared; the cache is emptied either way. */
-export async function takeSharedPhotos(): Promise<File[]> {
-  if (typeof caches === 'undefined') return [];
-  const cache = await caches.open(SHARED_PHOTOS_CACHE);
+/** Deletes whatever a share left behind. */
+export async function discardSharedPhotos(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  await caches.delete(SHARED_PHOTOS_CACHE);
+}
+
+async function readSharedPhotos(cache: Cache): Promise<File[]> {
   const entries = (await cache.keys())
     .flatMap(toSharedEntry)
     .sort((first, second) => first.index - second.index);
@@ -47,6 +50,15 @@ export async function takeSharedPhotos(): Promise<File[]> {
     const type = response.headers.get('content-type') ?? '';
     files.push(new File([await response.blob()], name, { type }));
   }
-  await caches.delete(SHARED_PHOTOS_CACHE);
   return files;
+}
+
+/** The files shared to the app since the last call, in the order shared; the cache is emptied either way, a failed read included. */
+export async function takeSharedPhotos(): Promise<File[]> {
+  if (typeof caches === 'undefined') return [];
+  try {
+    return await readSharedPhotos(await caches.open(SHARED_PHOTOS_CACHE));
+  } finally {
+    await discardSharedPhotos();
+  }
 }

@@ -21,6 +21,8 @@ const QUALITY_LONG_EDGE: Record<OutputQuality, number> = {
 export const MAX_WORKING_PIXELS = 4096 * 4096;
 /** A burst that does not fit in one pass is stacked in at most this many strips; each one decodes every photo again. */
 export const MAX_PASSES = 8;
+/** Where no number of passes fits, more of them are taken only while they save more than this share of the least peak. */
+const WORTHLESS_SAVING = 0.05;
 /** An aligned frame is RGB in bands; what it covers is two numbers per row, not a mask. */
 export const FRAME_BYTES_PER_PIXEL = 3;
 /** While stacking, on top of the frames: the reference copy kept for compare (3) and one band of the six output layers in flight. */
@@ -137,7 +139,8 @@ export function peakBytes(
  * Returns the largest working size with the source's aspect, long edge at most `maxLongEdge`, never upscaled, at most
  * MAX_WORKING_PIXELS, both dimensions even and at least 2, whose peak fits `budgetBytes` in as few passes as possible (one when
  * the frames fit whole, else up to MAX_PASSES strips, each of which decodes every photo again).
- * The budget alone never shrinks the long edge below MIN_LONG_EDGE: that size is returned, in MAX_PASSES passes, and the caller decides.
+ * The budget alone never shrinks the long edge below MIN_LONG_EDGE: that size is returned, in the fewest passes whose peak is about
+ * as low as MAX_PASSES would make it (strips save nothing where the decode alone is over the budget), and the caller decides.
  * `scale` is `width / source.width`, the factor actually applied along x.
  */
 export function chooseWorkingSize(input: PlanInput): WorkingPlan {
@@ -155,27 +158,26 @@ export function chooseWorkingSize(input: PlanInput): WorkingPlan {
     width: evenAtLeastTwo((source.width * longEdge) / sourceLongEdge),
     height: evenAtLeastTwo((source.height * longEdge) / sourceLongEdge),
   });
-  // The fewest passes that fit at this long edge, or none.
-  const passesAt = (longEdge: number): number => {
-    const size = sizeAt(longEdge);
-    const fits = (passes: number) =>
-      peakBytes({ ...input, size, alignWorkers, passes }) <= budgetBytes;
-    return (
-      indices(MAX_PASSES)
-        .map((index) => index + 1)
-        .find(fits) ?? 0
-    );
-  };
+  const peakOf = (size: Size, passes: number) =>
+    peakBytes({ ...input, size, alignWorkers, passes });
+  // The fewest passes that stay within `limit` bytes at this size, or none.
+  const passesWithin = (size: Size, limit: number): number =>
+    indices(MAX_PASSES)
+      .map((index) => index + 1)
+      .find((passes) => peakOf(size, passes) <= limit) ?? 0;
   // Largest long edge in [floor, longest] that fits, or the floor when none does: memory only grows with the size.
   let low = floor;
   let high = longest;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (passesAt(middle) > 0) low = middle;
+    if (passesWithin(sizeAt(middle), budgetBytes) > 0) low = middle;
     else high = middle - 1;
   }
-  const { width, height } = sizeAt(low);
-  const passes = passesAt(low) || MAX_PASSES;
+  const size = sizeAt(low);
+  const { width, height } = size;
+  const passes =
+    passesWithin(size, budgetBytes) ||
+    passesWithin(size, peakOf(size, MAX_PASSES) * (1 + WORTHLESS_SAVING));
   const stripRows = passes === 1 ? height : stripRowsFor(height, passes);
   return {
     width,

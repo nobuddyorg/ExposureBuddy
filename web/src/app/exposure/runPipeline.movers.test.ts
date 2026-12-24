@@ -139,20 +139,16 @@ describe('runPipeline with movers', () => {
     const [search, masks] = workers.singles[0].sent;
     expect(search).toMatchObject({
       type: 'movers-search',
-      files: [files[1], files[0], files[2]],
+      files,
       working: WORKING,
       assetBase: MOVERS.assetBase,
       detail: 'fast',
     });
     expect(masks).toMatchObject({ type: 'movers-masks', working: WORKING });
     const items = masks.items as { file: Blob; homography: Float64Array }[];
-    expect(items.map((item) => item.file)).toEqual([
-      files[1],
-      files[0],
-      files[2],
-    ]);
-    expect([...items[0].homography]).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-    expect([...items[1].homography]).toEqual([...HOMOGRAPHY]);
+    expect(items.map((item) => item.file)).toEqual(files);
+    expect([...items[0].homography]).toEqual([...HOMOGRAPHY]);
+    expect([...items[1].homography]).toEqual([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   });
 
   it('hands the worker what its search found, moved rather than copied', async () => {
@@ -161,7 +157,7 @@ describe('runPipeline with movers', () => {
     const [, masks] = workers.singles[0].sent;
     const { searched } = masks as unknown as { searched: MoversSearch };
     expect(searched.found.map((photo) => photo.instances[0].data[0])).toEqual(
-      [...'bac'].map((letter) => letter.charCodeAt(0)),
+      [...'abc'].map((letter) => letter.charCodeAt(0)),
     );
     expect(searched.images).toHaveLength(3);
     expect(workers.singles[0].transfers[1]).toEqual(transferablesOf(searched));
@@ -172,7 +168,7 @@ describe('runPipeline with movers', () => {
     await result;
     const sent = workers.stacks[0].sent;
     const masks = sent.filter((request) => request.type === 'add-mask');
-    expect(masks.map((request) => request.index)).toEqual(['reference', 0, 2]);
+    expect(masks.map((request) => request.index)).toEqual([0, 'reference', 2]);
     expect(
       sent.findIndex((request) => request.type === 'crop'),
     ).toBeGreaterThan(
@@ -289,7 +285,7 @@ describe('runPipeline with movers', () => {
       const { workers, result } = start({ movers: TWO });
       await result;
       expect(workers.singles).toHaveLength(2);
-      expect(workers.singles[0].sent[0].files).toEqual([files[1], files[0]]);
+      expect(workers.singles[0].sent[0].files).toEqual([files[0], files[1]]);
       expect(workers.singles[1].sent[0].files).toEqual([files[2]]);
       expect(workers.singles[1].sent).toHaveLength(1);
     });
@@ -300,7 +296,7 @@ describe('runPipeline with movers', () => {
       const [, masks] = workers.singles[0].sent;
       const { searched } = masks as unknown as { searched: MoversSearch };
       expect(searched.found.map((photo) => photo.instances[0].data[0])).toEqual(
-        [...'bac'].map((letter) => letter.charCodeAt(0)),
+        [...'abc'].map((letter) => letter.charCodeAt(0)),
       );
       expect(searched.images).toHaveLength(3);
     });

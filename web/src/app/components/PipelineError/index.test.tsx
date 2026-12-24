@@ -83,7 +83,10 @@ describe('PipelineError', () => {
   });
 
   it.each<[PipelineFailure, string]>([
-    [{ kind: 'too_few_aligned', count: 1 }, 'Only 1 photo lined up'],
+    [
+      { kind: 'too_few_aligned', count: 1 },
+      'None of the other photos lined up',
+    ],
     [
       { kind: 'decode_failed', name: 'IMG_0001.HEIC' },
       'IMG_0001.HEIC could not be read.',
@@ -110,7 +113,7 @@ describe('PipelineError', () => {
     localStorage.setItem('lang', 'de');
     renderError({ kind: 'too_few_aligned', count: 1 });
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Nur 1 Foto ließ sich auf die anderen ausrichten',
+      'Keines der anderen Fotos ließ sich auf das Referenzfoto ausrichten',
     );
     expect(screen.getByRole('button', { name: 'Noch einmal' })).toBeVisible();
   });

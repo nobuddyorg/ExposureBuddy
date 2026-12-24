@@ -1,4 +1,3 @@
-import { indices } from '../indices';
 import type { GrayImage, Rect, RgbaImage } from '../types';
 
 /** Premultiplied RGBA floats, four per pixel on the 0–255 scale: the people lifted off the photo, to be moved and laid back. */
@@ -15,13 +14,14 @@ export function emptyLayer(width: number, height: number): Layer {
 /** `image` where `coverage` says so: colour scaled by coverage, coverage kept as alpha. */
 export function liftLayer(image: RgbaImage, coverage: GrayImage): Layer {
   const layer = emptyLayer(image.width, image.height);
-  for (const pixel of indices(image.width * image.height)) {
-    const alpha = coverage.data[pixel];
+  coverage.data.forEach((alpha, pixel) => {
     const scale = alpha / 255;
-    for (const channel of [0, 1, 2])
-      layer.data[pixel * 4 + channel] = image.data[pixel * 4 + channel] * scale;
-    layer.data[pixel * 4 + 3] = alpha;
-  }
+    const offset = pixel * 4;
+    layer.data[offset] = image.data[offset] * scale;
+    layer.data[offset + 1] = image.data[offset + 1] * scale;
+    layer.data[offset + 2] = image.data[offset + 2] * scale;
+    layer.data[offset + 3] = alpha;
+  });
   return layer;
 }
 
@@ -32,13 +32,15 @@ export function composeOver(
   region: Rect,
 ): RgbaImage {
   const data = Uint8ClampedArray.from(plate.data);
-  for (const y of indices(region.height)) {
-    for (const x of indices(region.width)) {
-      const offset = ((region.y + y) * plate.width + region.x + x) * 4;
+  for (let y = region.y; y < region.y + region.height; y += 1) {
+    const start = (y * plate.width + region.x) * 4;
+    for (let offset = start; offset < start + region.width * 4; offset += 4) {
       const behind = 1 - layer.data[offset + 3] / 255;
-      for (const channel of [0, 1, 2])
-        data[offset + channel] =
-          layer.data[offset + channel] + plate.data[offset + channel] * behind;
+      data[offset] = layer.data[offset] + plate.data[offset] * behind;
+      data[offset + 1] =
+        layer.data[offset + 1] + plate.data[offset + 1] * behind;
+      data[offset + 2] =
+        layer.data[offset + 2] + plate.data[offset + 2] * behind;
       data[offset + 3] = 255;
     }
   }
@@ -52,13 +54,14 @@ export function mixByMask(
   mask: GrayImage,
 ): RgbaImage {
   const data = Uint8ClampedArray.from(from.data);
-  for (const pixel of indices(from.width * from.height)) {
-    const weight = mask.data[pixel] / 255;
-    for (const channel of [0, 1, 2]) {
-      const offset = pixel * 4 + channel;
-      data[offset] =
-        from.data[offset] * (1 - weight) + to.data[offset] * weight;
-    }
-  }
+  mask.data.forEach((value, pixel) => {
+    const weight = value / 255;
+    const red = pixel * 4;
+    const green = red + 1;
+    const blue = red + 2;
+    data[red] = from.data[red] * (1 - weight) + to.data[red] * weight;
+    data[green] = from.data[green] * (1 - weight) + to.data[green] * weight;
+    data[blue] = from.data[blue] * (1 - weight) + to.data[blue] * weight;
+  });
   return { width: from.width, height: from.height, data };
 }

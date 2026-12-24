@@ -1,32 +1,17 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { expect, type Page } from '@playwright/test';
-
-export type PageProblems = { errors: string[]; console: string[] };
+import { type Page } from '@playwright/test';
 
 /** Where `npm run fixtures` (scripts/make-fixtures.mjs) writes the synthetic bursts. */
 const GENERATED_FIXTURES = resolve(process.cwd(), 'e2e/fixtures/generated');
 
-/** Call before the first navigation -- listeners attached later miss everything from page load. */
-export function collectPageProblems(page: Page): PageProblems {
-  const problems: PageProblems = { errors: [], console: [] };
-  page.on('pageerror', (error) => problems.errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.console.push(message.text());
-  });
-  return problems;
-}
+/** The light theme's accent as a computed style holds it: what marks a control as on, above the edge it has anyway. */
+export const LIGHT_ACCENT = /rgb\(154, 83, 0\)/;
 
 /** The main landmark, which receives focus whenever the screen changes. */
 export function mainLandmark(page: Page) {
   return page.getByRole('main');
-}
-
-/** Console errors are held to the same standard as thrown ones. */
-export function expectNoPageProblems(problems: PageProblems) {
-  expect(problems.errors, 'uncaught errors').toEqual([]);
-  expect(problems.console, 'console errors').toEqual([]);
 }
 
 /** The computed value of a custom property (or any property) on `<html>`, trimmed. */
@@ -95,6 +80,18 @@ export function leaveIsGuarded(page: Page): Promise<boolean> {
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
     return event.defaultPrevented;
+  });
+}
+
+/** Whether the focused control can be seen: nothing beside it, such as the header or the picture, is drawn over its middle. */
+export function focusIsOnTop(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const focused = document.activeElement;
+    if (!focused) return false;
+    const { x, y, width, height } = focused.getBoundingClientRect();
+    const drawn = document.elementFromPoint(x + width / 2, y + height / 2);
+    // On touch a slider's track takes no pointer, so the hit goes through to the box around it.
+    return focused.contains(drawn) || Boolean(drawn?.contains(focused));
   });
 }
 

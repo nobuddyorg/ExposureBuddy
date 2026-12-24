@@ -8,6 +8,7 @@ import { identityHomography } from '../geometry/homography';
 import type { Homography, Rect } from '../types';
 import {
   isMover,
+  placeInstances,
   SEARCH_FLOOR,
   sortInstances,
   SURE_SCORE,
@@ -52,11 +53,14 @@ const instance = (bounds: Rect, score: number) => ({
 const found = (
   ...instances: ReturnType<typeof instance>[]
 ): FoundInstances => ({ width: W, height: H, instances });
-const inFrame = (frame: number, homography = identityHomography()) => ({
-  homography,
+const inFrame = (frame: number) => ({
+  size: { width: W, height: H },
   motion: frameDeviation(frames[frame], median),
   change,
 });
+/** The detections of `photo`, moved through `homography` onto the reference. */
+const placed = (photo: FoundInstances, homography = identityHomography()) =>
+  placeInstances(photo, homography);
 const at = (x: number, y: number) => y * W + x;
 
 const judged = (overrides: Partial<JudgedInstance>): JudgedInstance => ({
@@ -96,18 +100,34 @@ describe('isMover', () => {
   });
 });
 
+describe('placeInstances', () => {
+  it('lays every detection of a photo onto the reference, with its score', () => {
+    const box = { x: 5, y: 3, width: 2, height: 1 };
+    const back: Homography = Float64Array.from([1, 0, -4, 0, 1, 2, 0, 0, 1]);
+    expect(placed(found(instance(box, 0.4), instance(box, 0.7)), back)).toEqual(
+      [
+        { score: 0.4, pixels: Uint32Array.of(at(1, 5), at(2, 5)) },
+        { score: 0.7, pixels: Uint32Array.of(at(1, 5), at(2, 5)) },
+      ],
+    );
+  });
+});
+
 describe('sortInstances', () => {
   it('keeps a lone walker the burst-wide change would call still: one frame in nine is far from the median', () => {
     const walker = walkerAt(0);
     expect(change[at(walker.x + 1, walker.y + 1)]).toBeLessThan(STATIC_LEVEL);
-    const sorted = sortInstances(found(instance(walker, 0.9)), inFrame(0));
+    const sorted = sortInstances(
+      placed(found(instance(walker, 0.9))),
+      inFrame(0),
+    );
     expect(sorted.moving.data[at(walker.x + 1, walker.y + 1)]).toBe(255);
     expect(sorted.still.data.every((value) => value === 0)).toBe(true);
   });
 
   it('judges each detection on its own: the statue beside the walker stays out of the movers', () => {
     const sorted = sortInstances(
-      found(instance(STATUE, 0.9), instance(walkerAt(0), 0.9)),
+      placed(found(instance(STATUE, 0.9), instance(walkerAt(0), 0.9))),
       inFrame(0),
     );
     expect(sorted.moving.data[at(STATUE.x + 1, STATUE.y + 1)]).toBe(0);
@@ -117,7 +137,7 @@ describe('sortInstances', () => {
 
   it('keeps a walker the model is unsure of, and drops a statue it is unsure of altogether', () => {
     const sorted = sortInstances(
-      found(instance(STATUE, 0.2), instance(walkerAt(4), 0.2)),
+      placed(found(instance(STATUE, 0.2), instance(walkerAt(4), 0.2))),
       inFrame(4),
     );
     expect(sorted.moving.data[at(walkerAt(4).x + 1, 15)]).toBe(255);
@@ -127,7 +147,7 @@ describe('sortInstances', () => {
 
   it('counts a still detection scored exactly the sure score as unsure: neither a mover nor still', () => {
     const sorted = sortInstances(
-      found(instance(STATUE, SURE_SCORE)),
+      placed(found(instance(STATUE, SURE_SCORE))),
       inFrame(0),
     );
     expect(sorted.still.data.every((value) => value === 0)).toBe(true);
@@ -139,8 +159,8 @@ describe('sortInstances', () => {
     const shifted = { ...walkerAt(2), x: walkerAt(2).x + 5 };
     const back: Homography = Float64Array.from([1, 0, -5, 0, 1, 0, 0, 0, 1]);
     const sorted = sortInstances(
-      found(instance(shifted, 0.2)),
-      inFrame(2, back),
+      placed(found(instance(shifted, 0.2)), back),
+      inFrame(2),
     );
     expect(sorted.moving.data[at(walkerAt(2).x, 15)]).toBe(255);
     expect(sorted.moving.data[at(shifted.x + walkerAt(2).width, 15)]).toBe(0);
@@ -150,8 +170,8 @@ describe('sortInstances', () => {
     const away: Homography = Float64Array.from([1, 0, 500, 0, 1, 0, 0, 0, 1]);
     for (const score of [0.2, 0.9]) {
       const sorted = sortInstances(
-        found(instance(walkerAt(0), score)),
-        inFrame(0, away),
+        placed(found(instance(walkerAt(0), score)), away),
+        inFrame(0),
       );
       expect(sorted.moving.data.every((value) => value === 0)).toBe(true);
       expect(sorted.still.data.every((value) => value === 0)).toBe(true);
@@ -159,7 +179,7 @@ describe('sortInstances', () => {
   });
 
   it('answers empty masks of the photo size for a photo with nothing found', () => {
-    const sorted = sortInstances(found(), inFrame(0));
+    const sorted = sortInstances(placed(found()), inFrame(0));
     expect(sorted.moving).toMatchObject({ width: W, height: H });
     expect(sorted.still.data).toHaveLength(W * H);
     expect(sorted.moving.data.every((value) => value === 0)).toBe(true);
@@ -189,7 +209,10 @@ describe('sortInstances', () => {
             ...detections.map(({ bounds, score }) => instance(bounds, score)),
           );
           const all = unionMask(photo);
-          const { moving, still } = sortInstances(photo, inFrame(frame));
+          const { moving, still } = sortInstances(
+            placed(photo),
+            inFrame(frame),
+          );
           return moving.data.every(
             (value, pixel) =>
               (value === 0 || all.data[pixel] === 255) &&

@@ -185,8 +185,11 @@ async function withFinder<Result>(
   }
 }
 
-const itemsOf = (photos: readonly StackedPhoto[]) =>
-  photos.map(({ file, homography }) => ({ file, homography }));
+/** The photos as the single-photo worker takes them, and which of them is the reference. */
+const itemsOf = (photos: readonly StackedPhoto[]) => ({
+  items: photos.map(({ file, homography }) => ({ file, homography })),
+  reference: photos.findIndex(({ key }) => key === 'reference'),
+});
 
 const trailProgress =
   (step: MoversStep) =>
@@ -210,7 +213,7 @@ function searchAndMask(
       {
         type: 'movers-masks',
         id: nextId(),
-        items: itemsOf(photos),
+        ...itemsOf(photos),
         working,
         searched,
         ...(options.trail && { trail: options.trail }),
@@ -247,7 +250,7 @@ function trailAgain(
       {
         type: 'movers-trail',
         id: nextId(),
-        items: itemsOf(run.photos),
+        ...itemsOf(run.photos),
         working: run.working,
         masks: found.moving,
         standing: found.standing,
@@ -284,14 +287,15 @@ export async function findBurstMovers(
 ): Promise<MoversTrail | undefined> {
   const { files, reference, kept } = run;
   const { options, working, alignment } = burst;
-  const photos: StackedPhoto[] = [
-    { key: 'reference', file: files[reference], homography: IDENTITY() },
-    ...[...alignment.placements].map(([key, { homography }]) => ({
-      key,
-      file: files[key],
-      homography,
-    })),
-  ];
+  // In burst order, whatever order the frames finished aligning in: the trails follow a mover from one photo to the next.
+  const photos = files.flatMap((file, index): StackedPhoto[] => {
+    if (index === reference)
+      return [{ key: 'reference', file, homography: IDENTITY() }];
+    const placement = alignment.placements.get(index);
+    return placement
+      ? [{ key: index, file, homography: placement.homography }]
+      : [];
+  });
   const settled = await settleMovers(run, {
     photos,
     working,

@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { seededRandom } from '../golden.test-support';
+import { mulberry32, standardNormal } from '../features/random';
 import type { GrayImage } from '../types';
 import {
   CLEAN_NOISE,
@@ -10,7 +10,8 @@ import {
   noiseLevel,
 } from './noiseLevel';
 
-const SCALE = Math.sqrt(Math.PI / 2) / 6;
+// The mask turns noise of one level into 6, and half of all normal values lie within 0.6745 standard deviations.
+const MASK_MEDIAN = 6 * 0.6745;
 
 function gray(
   width: number,
@@ -31,28 +32,66 @@ describe('noiseLevel', () => {
   });
 
   it('is the scaled response of the mask for a single bright point: 4 · value on a 3 × 3 image', () => {
-    const point = gray(3, 3, (x, y) => (x === 1 && y === 1 ? 10 : 0));
-    expect(noiseLevel(point)).toBeCloseTo(SCALE * 40, 12);
+    const point = gray(3, 3, (x, y) => (x === 1 && y === 1 ? 60 : 50));
+    expect(noiseLevel(point)).toBeCloseTo(40 / MASK_MEDIAN, 12);
   });
 
-  it('averages the response over every 3 × 3 window', () => {
-    const point = gray(5, 3, (x, y) => (x === 2 && y === 1 ? 10 : 0));
-    // Windows at x = 0 and x = 2 see the point off-centre at the edge (weight −2 → 20) and in the middle (weight 4 → 40); x = 1 sees it at the edge too.
-    expect(noiseLevel(point)).toBeCloseTo((SCALE * (20 + 20 + 40)) / 3, 12);
+  it('takes the median response over every 3 × 3 window, not the mean', () => {
+    const point = gray(5, 3, (x, y) => (x === 2 && y === 1 ? 60 : 50));
+    // The middle window sees the point in its centre (weight 4 → 40), the two beside it on their edge (weight −2 → 20).
+    expect(noiseLevel(point)).toBeCloseTo(20 / MASK_MEDIAN, 12);
+  });
+
+  it('takes the lower of two middle responses', () => {
+    // Two windows: the first sees the point in its centre (40), the second on its edge (20).
+    const point = gray(4, 3, (x, y) => (x === 1 && y === 1 ? 60 : 50));
+    expect(noiseLevel(point)).toBeCloseTo(20 / MASK_MEDIAN, 12);
   });
 
   it('reads the standard deviation of seeded noise to within 10 %', () => {
     for (const sigma of [3, 8, 16]) {
-      const random = seededRandom(sigma);
-      const noisy = gray(96, 96, () => {
-        const normal =
-          Math.sqrt(-2 * Math.log(1 - random())) *
-          Math.cos(2 * Math.PI * random());
-        return Math.round(128 + sigma * normal);
-      });
+      const random = mulberry32(sigma);
+      const noisy = gray(96, 96, () => 128 + sigma * standardNormal(random));
       expect(noiseLevel(noisy)).toBeGreaterThan(sigma * 0.9);
       expect(noiseLevel(noisy)).toBeLessThan(sigma * 1.1);
     }
+  });
+
+  it('is hardly raised by strong texture on a fifth of the picture', () => {
+    const noisy = (texturedShare: number) => {
+      const random = mulberry32(5);
+      return gray(96, 96, (x, y) => {
+        const textured = x < 96 * texturedShare;
+        const texture = textured && ((x >> 1) + (y >> 1)) % 2 === 0 ? 80 : 0;
+        return 90 + texture + 2 * standardNormal(random);
+      });
+    };
+    expect(noiseLevel(noisy(0.2))).toBeLessThan(noiseLevel(noisy(0)) * 1.5);
+    expect(noiseLevel(noisy(0.2))).toBeLessThan(CLEAN_NOISE);
+    expect(noiseLevel(noisy(1))).toBeGreaterThan(NOISY_NOISE);
+  });
+
+  it('still reads the noise of a picture that is mostly clipped, black or white', () => {
+    for (const clipped of [-60, 320]) {
+      const random = mulberry32(6);
+      const night = gray(96, 96, (x) =>
+        Math.min(
+          255,
+          Math.max(0, (x < 72 ? clipped : 128) + 12 * standardNormal(random)),
+        ),
+      );
+      expect(noiseLevel(night)).toBeGreaterThan(12 * 0.85);
+      expect(noiseLevel(night)).toBeLessThan(12 * 1.15);
+    }
+  });
+
+  it('measures the strongest response there is', () => {
+    const checks = gray(9, 9, (x, y) => ((x + y) % 2 === 0 ? 1 : 254));
+    expect(noiseLevel(checks)).toBeCloseTo((8 * 253) / MASK_MEDIAN, 9);
+  });
+
+  it('is 0 when every pixel is clipped', () => {
+    expect(noiseLevel(gray(9, 9, (x, y) => ((x + y) % 2) * 255))).toBe(0);
   });
 
   it('has nothing to measure on an image smaller than the mask', () => {
@@ -60,10 +99,14 @@ describe('noiseLevel', () => {
     expect(noiseLevel(gray(9, 2, () => 5))).toBe(0);
   });
 
-  it('never goes below 0 and is unchanged by a uniform brightening', () => {
+  it('never goes below 0 and is unchanged by a uniform brightening that clips nothing', () => {
     fc.assert(
       fc.property(fc.uint8Array({ minLength: 36, maxLength: 36 }), (values) => {
-        const image = { width: 6, height: 6, data: values.map((v) => v / 2) };
+        const image = {
+          width: 6,
+          height: 6,
+          data: values.map((v) => 1 + v / 2),
+        };
         const brighter = { ...image, data: image.data.map((v) => v + 100) };
         expect(noiseLevel(image)).toBeGreaterThanOrEqual(0);
         expect(noiseLevel(brighter)).toBeCloseTo(noiseLevel(image), 9);

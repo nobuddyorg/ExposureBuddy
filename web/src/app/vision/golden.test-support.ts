@@ -1,5 +1,6 @@
 import { invertHomography } from './geometry/homography';
 import { createBandedRows, rowOf } from './image/banded';
+import type { ToneCurve } from './stack/exposure';
 import type {
   AlignedFrame,
   Homography,
@@ -85,12 +86,15 @@ export const GOLDEN = {
   warp: [1957438214, 3661746345, 678904605, 1896834394],
   // Recorded from the production warp's sharp kernel when it replaced bilinear, not from the originals: a pin against drift.
   warpSharp: [875133213, 3311088450, 2770469466, 2617330574],
+  // The gains the frames below were multiplied by when their digests were recorded; the exposure is estimated as a tone curve since.
   gain: [
     [0.8968387776606954, 1.059367342392515, 1.0467131922557407],
     [0.9261363636363636, 1.1914307191180156, 1.083524441762221],
     [0.9206591727600131, 1.086601854955861, 1.0415049590340664],
     [0.8804525182203851, 1.1074285714285714, 1.055693909893593],
   ],
+  // Recorded from the tone curves when they replaced the gains, not from the originals: a pin against drift.
+  toneCurve: [471100076, 655873092, 4191900066, 1081024358],
   gained: [135715766, 815841895, 3195278434, 170272627],
   rect: { x: 2, y: 2, width: 35, height: 27 },
   stack: {
@@ -109,6 +113,17 @@ export const GOLDEN = {
     3818518751,
   ],
 } as const;
+
+/** `gain` per channel as a tone curve: how the recorded frames were exposed. */
+export function multiplyCurve(
+  gain: readonly [number, number, number],
+): ToneCurve {
+  const table = (factor: number) =>
+    Uint8ClampedArray.from({ length: 256 }, (_, level) =>
+      Math.round(level * factor),
+    );
+  return [table(gain[0]), table(gain[1]), table(gain[2])];
+}
 
 /**
  * The bilinear warp the digests below were recorded with, kept as the reference they were taken from: the stack, gain and composite

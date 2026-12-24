@@ -4,7 +4,7 @@ import { fixturePath } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
-// The model (about 83 MB from the local server), then every section of the photo through it on one Wasm thread.
+// The model (about 69 MB from the local server), then every section of the photo through it on Wasm.
 const SINGLE_TIMEOUT = 120_000;
 const ESTIMATE = /^About (\d+) (s|min) left for this step$/;
 

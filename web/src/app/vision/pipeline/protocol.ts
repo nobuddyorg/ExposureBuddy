@@ -35,6 +35,7 @@ export type AlignWorkerRequest =
       readonly id: number;
       readonly features: FeatureSet;
       readonly squares: ReferenceSquares;
+      readonly smoothingRadius: number;
     }
   | {
       readonly type: 'align';
@@ -83,6 +84,8 @@ export type AlignWorkerResponse =
       readonly sharpness: number;
       /** The squares at the working size every frame's leftover shift is measured on. */
       readonly squares: ReferenceSquares;
+      /** The box-blur radius the reference's features were found with, which every frame's are found with too. */
+      readonly smoothingRadius: number;
     }
   | { readonly type: 'reference-set'; readonly id: number }
   | { readonly type: 'learned-reference-set'; readonly id: number }

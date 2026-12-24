@@ -16,6 +16,7 @@ import {
   SHARP_KERNEL,
   SHARP_KERNEL_MAX_NOISE,
   SOFT_KERNEL,
+  cubicPieces,
   cubicWeights,
   kernelForNoise,
   warpRgba as warpToFrame,
@@ -383,7 +384,7 @@ describe('the sampling kernels', () => {
     fc.assert(
       fc.property(fc.double({ min: 0, max: 1, noNaN: true }), (fraction) => {
         for (const kernel of [SHARP_KERNEL, SOFT_KERNEL]) {
-          cubicWeights(fraction, weights, kernel);
+          cubicWeights(fraction, weights, cubicPieces(kernel));
           expect(weights.reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(
             1,
             9,
@@ -394,14 +395,14 @@ describe('the sampling kernels', () => {
   });
 
   it('take the sample itself, whole, at fraction 0 with the sharp kernel', () => {
-    cubicWeights(0, weights, SHARP_KERNEL);
+    cubicWeights(0, weights, cubicPieces(SHARP_KERNEL));
     expect([...weights].map((weight) => Math.abs(weight))).toEqual([
       0, 1, 0, 0,
     ]);
   });
 
   it('blur the sample 1:16:1 with its neighbours at fraction 0 with the soft kernel, and give the tap two away nothing', () => {
-    cubicWeights(0, weights, SOFT_KERNEL);
+    cubicWeights(0, weights, cubicPieces(SOFT_KERNEL));
     expect(weights[0]).toBeCloseTo(1 / 18, 12);
     expect(weights[1]).toBeCloseTo(16 / 18, 12);
     expect(weights[2]).toBeCloseTo(1 / 18, 12);

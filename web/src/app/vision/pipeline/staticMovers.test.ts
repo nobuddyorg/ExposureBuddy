@@ -6,8 +6,11 @@ import {
   withRect,
 } from '../effects/effects.test-support';
 import {
+  completedFrom,
   frameDeviation,
   medianFrame,
+  sceneHiddenIn,
+  sceneMedian,
   MIN_JUDGED_AREA,
   STATIC_LEVEL,
   STATUE_LEVEL,
@@ -61,6 +64,92 @@ describe('medianFrame', () => {
 
   it('is empty for no frames', () => {
     expect(medianFrame([])).toMatchObject({ width: 0, height: 0 });
+  });
+});
+
+describe('sceneMedian', () => {
+  /** One-pixel frames, red as listed; `covered` says which of them a detection covers there. */
+  const sceneOf = (reds: readonly number[], covered: readonly boolean[]) => {
+    const shown = reds.map((red) => solidImage(1, 1, [red, 7, 9]));
+    const scene = sceneMedian(shown, {
+      median: medianFrame(shown),
+      hidden: covered.map((is) => Uint8Array.of(is ? 1 : 0)),
+    });
+    return Array.from(scene.data);
+  };
+
+  it('takes the median of the frames whose detections leave the pixel free', () => {
+    expect(
+      sceneOf([10, 30, 50, 200, 220], [false, false, false, true, true]),
+    ).toEqual([30, 7, 9, 255]);
+    // Of two photos the plain median is the mean of both, half a mover.
+    expect(sceneOf([40, 100], [true, false])).toEqual([100, 7, 9, 255]);
+  });
+
+  it('keeps the plain median where every frame has a detection, and where none has', () => {
+    expect(sceneOf([10, 30, 50], [true, true, true])[0]).toBe(30);
+    expect(sceneOf([10, 30, 50], [false, false, false])[0]).toBe(30);
+  });
+
+  it('needs a quarter of the frames to show the scene: one odd frame of five is not enough', () => {
+    expect(sceneOf([10, 10, 10, 90], [true, true, true, false])[0]).toBe(90);
+    expect(
+      sceneOf([10, 10, 10, 10, 90], [true, true, true, true, false])[0],
+    ).toBe(10);
+  });
+
+  it('changes only the pixels detections cover, and not the median it was given', () => {
+    const shown = [10, 20, 60].map((red) => solidImage(3, 2, [red, red, red]));
+    const median = medianFrame(shown);
+    const scene = sceneMedian(shown, {
+      median,
+      hidden: [[4], [4], []].map((marked) =>
+        Uint8Array.from({ length: 6 }, (_, pixel) =>
+          marked.includes(pixel) ? 1 : 0,
+        ),
+      ),
+    });
+    expect(scene).toMatchObject({ width: 3, height: 2 });
+    const reds = (image: typeof scene) =>
+      Array.from({ length: 6 }, (_, pixel) => image.data[pixel * 4]);
+    expect(reds(scene)).toEqual([20, 20, 20, 20, 60, 20]);
+    expect(reds(median)).toEqual([20, 20, 20, 20, 20, 20]);
+  });
+});
+
+describe('completedFrom', () => {
+  it('shows the photo where it reaches and the reference everywhere else, neither changed', () => {
+    const frame = solidImage(4, 3, [1, 2, 3]);
+    const reference = solidImage(4, 3, [7, 8, 9]);
+    const spans = {
+      start: Int32Array.of(0, 1, 3),
+      end: Int32Array.of(4, 3, 1),
+    };
+    const whole = completedFrom(reference, frame, spans);
+    expect(whole).toMatchObject({ width: 4, height: 3 });
+    const reds = (image: typeof whole) =>
+      Array.from({ length: 12 }, (_, pixel) => image.data[pixel * 4]);
+    expect(reds(whole)).toEqual([1, 1, 1, 1, 7, 1, 1, 7, 7, 7, 7, 7]);
+    expect([...whole.data.subarray(16, 24)]).toEqual([
+      7, 8, 9, 255, 1, 2, 3, 255,
+    ]);
+    expect(new Set([...reds(frame), ...reds(reference)])).toEqual(
+      new Set([1, 7]),
+    );
+    expect(reference.data[4]).toBe(7);
+  });
+});
+
+describe('sceneHiddenIn', () => {
+  it('marks the detections and what the photo does not reach, row by row', () => {
+    const spans = {
+      start: Int32Array.of(0, 1, 2),
+      end: Int32Array.of(4, 3, 2),
+    };
+    const detections = [Uint32Array.of(1), Uint32Array.of(1, 6)];
+    expect([
+      ...sceneHiddenIn(spans, detections, { width: 4, height: 3 }),
+    ]).toEqual([0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1]);
   });
 });
 

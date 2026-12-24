@@ -7,6 +7,7 @@ import {
   defaultCompositeParams,
   trailCompositeParams,
 } from '../../vision/stack/compositeParams';
+import type { AlignmentStatus, FrameReport } from '../../vision/types';
 import { rgbaImage } from './canvas.test-support';
 import Result from './index';
 
@@ -17,6 +18,18 @@ export const FAKE_OPENING = {
   params: defaultCompositeParams({ frameCount: 5, longEdge: 4 }),
   image: rgbaImage(4, 3, 50),
 };
+
+/** One frame report per status, in the order of the photos. */
+export function frameReports(
+  statuses: readonly AlignmentStatus[],
+): FrameReport[] {
+  return statuses.map((status, index) => ({
+    index,
+    status,
+    matches: 90,
+    inliers: 60,
+  }));
+}
 
 /** A finished stack whose renders answer at once with a distinct image each; override to control timing. */
 export function fakeResult(

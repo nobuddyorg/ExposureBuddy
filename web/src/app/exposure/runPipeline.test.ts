@@ -89,6 +89,11 @@ describe('runPipeline', () => {
         (port) => port.sent.filter((m) => m.type === 'set-reference').length,
       ),
     ).toEqual([1, 1]);
+    // Every aligner looks for features in its frames the way the reference's were found.
+    for (const port of factory.aligners)
+      expect(port.sent.find((m) => m.type === 'set-reference')).toMatchObject({
+        smoothingRadius: 1,
+      });
     expect(factory.aligners.every((port) => port.terminated)).toBe(true);
     expect(stack.terminated).toBe(false);
 
@@ -263,6 +268,22 @@ describe('runPipeline', () => {
     expect(factory.stacks[0].terminated).toBe(true);
   });
 
+  it('names the first unreadable file when no photo but the reference could be read', async () => {
+    const files = [
+      file('ok', 'a.jpg'),
+      file('bad', 'b.heic'),
+      file('bad', 'c.heic'),
+    ];
+    const { result } = run([], {
+      files,
+      reference: 0,
+      names: files.map((each) => each.name),
+    });
+    await expect(result).rejects.toMatchObject({
+      failure: { kind: 'decode_failed', name: 'b.heic' },
+    });
+  });
+
   it('names the reference file when it cannot be decoded', async () => {
     const files = [
       file('ok', 'a.jpg'),
@@ -345,6 +366,14 @@ describe('runPipeline', () => {
     controller.abort();
     expect(factory.stacks[0].terminations).toBe(1);
     expect(factory.aligners.map((port) => port.terminations)).toEqual([1]);
+  });
+
+  it('fails when the stack worker does not start while the reference is still decoding', async () => {
+    const { factory, result } = run(['ok', 'ok']);
+    factory.stacks[0].emitError('Failed to load worker script');
+    await expect(result).rejects.toMatchObject({
+      failure: { kind: 'unknown', message: 'Failed to load worker script' },
+    });
   });
 
   it('reports a burst with no common area as its own failure', async () => {

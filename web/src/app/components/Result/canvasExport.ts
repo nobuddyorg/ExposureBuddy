@@ -1,3 +1,5 @@
+import { isAbortError } from '../../exposure/workerPort';
+
 const JPEG_TYPE = 'image/jpeg';
 const JPEG_QUALITY = 0.92;
 
@@ -17,29 +19,39 @@ export function canvasToJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
 
 export const REVOKE_DELAY_MS = 60_000;
 
+interface SaveHandle {
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}
+
 interface SavePicker {
   showSaveFilePicker?: (options: {
     suggestedName: string;
     types: { accept: Record<string, string[]> }[];
-  }) => Promise<{
-    createWritable: () => Promise<{
-      write: (data: Blob) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  }>;
+  }) => Promise<SaveHandle>;
 }
 
 /**
  * Saves `blob` under `name`: through the save dialog where the browser has one, which rejects with an
- * AbortError when cancelled; elsewhere through a transient `<a download>` click, which cannot report a cancel.
+ * AbortError when cancelled; elsewhere, or when the dialog may not open, through a transient `<a download>` click,
+ * which cannot report a cancel.
  */
 export async function saveBlob(blob: Blob, name: string): Promise<void> {
   const { showSaveFilePicker } = window as SavePicker;
   if (!showSaveFilePicker) return downloadBlob(blob, name);
-  const handle = await showSaveFilePicker.call(window, {
-    suggestedName: name,
-    types: [{ accept: { [JPEG_TYPE]: ['.jpg', '.jpeg'] } }],
-  });
+  let handle: SaveHandle;
+  try {
+    handle = await showSaveFilePicker.call(window, {
+      suggestedName: name,
+      types: [{ accept: { [JPEG_TYPE]: ['.jpg', '.jpeg'] } }],
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    // The dialog needs a fresh tap, which a share sheet or a long encoding has used up; the download link does not.
+    return downloadBlob(blob, name);
+  }
   const writable = await handle.createWritable();
   await writable.write(blob);
   await writable.close();

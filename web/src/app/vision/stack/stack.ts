@@ -16,11 +16,12 @@ import type {
 } from '../types';
 import { indices } from '../indices';
 import { ROBUST_MODE_COUNT, robustBackgrounds } from './backgrounds';
+import { distanceAtRank, medianOfSorted, sortBytes } from './sortBytes';
 import { cleanPixel } from './cleanBackground';
 import { hiddenFlagsOfRow, pixelColors } from './hiddenFrames';
 
 const RGB = 3;
-const OPAQUE = 255;
+const CHANNELS = [0, 1, 2];
 const PROGRESS_STEP = 0.02;
 const HOLE = 255;
 
@@ -87,7 +88,7 @@ export function stackRows(
   ];
   const work: Workspace = {
     frameCount,
-    channels: [0, 1, 2].map(() => new Uint8Array(frameCount)),
+    values: new Uint8Array(frameCount),
     scratch: new Uint8Array(frameCount),
     colors: new Uint8Array(frameCount * RGB),
     flags: new Uint8Array(frameCount),
@@ -139,16 +140,13 @@ function stackRow(
   const outputs = layers.map((layer) => rowOf(layer, y));
   const flagHidden =
     hidden && hiddenFlagsOfRow(hidden, frames[0].image, rect.y + y);
-  for (const x of indices(rect.width)) {
-    for (let channel = 0; channel < RGB; channel += 1) {
+  for (let x = 0; x < rect.width; x += 1) {
+    for (const channel of CHANNELS) {
       stackSample(work, {
         sourceRows,
         outputs,
-        offset: {
-          source: (rect.x + x) * RGB + channel,
-          target: x * RGB + channel,
-        },
-        channel,
+        source: (rect.x + x) * RGB + channel,
+        target: x * RGB + channel,
         noise: isNoiseSample(x, y, channel) ? noise : undefined,
       });
     }
@@ -166,14 +164,17 @@ function stackRow(
       },
       { scratch: work.scratch, color: work.color },
     );
-    outputs[0].set(work.color, x * RGB);
+    const target = x * RGB;
+    outputs[0][target] = work.color[0];
+    outputs[0][target + 1] = work.color[1];
+    outputs[0][target + 2] = work.color[2];
   }
 }
 
 interface Workspace {
   readonly frameCount: number;
-  /** One buffer of the frames' values per colour channel. */
-  readonly channels: readonly Uint8Array[];
+  /** The frames' values of one channel of one pixel. */
+  readonly values: Uint8Array;
   readonly scratch: Uint8Array;
   /** Every frame's colour at one pixel, for the background that leaves the movers out. */
   readonly colors: Uint8Array;
@@ -189,88 +190,57 @@ function isNoiseSample(x: number, y: number, channel: number): boolean {
   return channel === 1 && (x & 7) === 0 && (y & 3) === 0;
 }
 
-/** The median absolute deviation of `values[0, count)` from `median`, rounded and capped at 255; `scratch` is overwritten. */
-function deviationOf(
-  values: Uint8Array,
-  median: number,
-  scratch: Uint8Array,
-  count: number,
-): number {
-  for (let index = 0; index < count; index += 1)
-    scratch[index] = Math.abs(values[index] - median);
-  return selectMedian(scratch, count);
-}
-
 /** Writes one channel of one pixel into every layer's row, in the order of `layers` in stackRows. */
 function stackSample(
   work: Workspace,
   at: {
     readonly sourceRows: readonly Uint8ClampedArray[];
     readonly outputs: readonly Uint8ClampedArray[];
-    readonly offset: { readonly source: number; readonly target: number };
-    readonly channel: number;
+    readonly source: number;
+    readonly target: number;
     readonly noise?: Uint32Array;
   },
 ): void {
-  const { frameCount, scratch, estimates } = work;
-  const values = work.channels[at.channel];
-  const { source, target } = at.offset;
-  const [medianRow, trimmedRow, clippedRow, modeRow, meanRow, brightestRow] =
-    at.outputs;
+  const { frameCount, values, estimates } = work;
+  const { sourceRows, outputs, source, target, noise } = at;
   let sum = 0;
-  let highest = 0;
   for (let frame = 0; frame < frameCount; frame += 1) {
-    values[frame] = at.sourceRows[frame][source];
-    sum += values[frame];
-    highest = Math.max(highest, values[frame]);
+    const value = sourceRows[frame][source];
+    values[frame] = value;
+    sum += value;
   }
-  brightestRow[target] = highest;
   const median = selectMedian(values, frameCount);
-  medianRow[target] = median;
-  meanRow[target] = Math.round(sum / frameCount);
-  robustBackgrounds({ values, count: frameCount, median }, scratch, estimates);
-  if (at.noise) at.noise[deviationOf(values, median, scratch, frameCount)] += 1;
-  trimmedRow[target] = estimates[0];
-  clippedRow[target] = estimates[1];
-  modeRow[target] = estimates[2];
+  robustBackgrounds({ values, count: frameCount, median }, estimates);
+  if (noise) noise[deviationOf(values, frameCount, median)] += 1;
+  outputs[0][target] = median;
+  outputs[1][target] = estimates[0];
+  outputs[2][target] = estimates[1];
+  outputs[3][target] = estimates[2];
+  outputs[4][target] = Math.round(sum / frameCount);
+  outputs[5][target] = values[frameCount - 1];
 }
 
-/** Returns the rounded median of `values[0, count)`, permuting them; an even count averages the two middle values. */
-export function selectMedian(values: Uint8Array, count: number): number {
-  const lowerMiddle = (count - 1) >> 1;
-  quickselect(values, count, lowerMiddle);
-  const lower = values[lowerMiddle];
-  if (count % 2 === 1) return lower;
-  let upper = OPAQUE;
-  for (let index = lowerMiddle + 1; index < count; index += 1) {
-    upper = Math.min(upper, values[index]);
-  }
+/** The median absolute deviation of the ascending `sorted[0, count)` from `median`, rounded. */
+function deviationOf(
+  sorted: Uint8Array,
+  count: number,
+  median: number,
+): number {
+  const lower = distanceAtRank(sorted, count, {
+    center: median,
+    rank: (count - 1) >> 1,
+  });
+  const upper = distanceAtRank(sorted, count, {
+    center: median,
+    rank: count >> 1,
+  });
   return Math.round((lower + upper) / 2);
 }
 
-// Hoare quickselect: afterwards values[k] is the k-th smallest and every value at an index above k is at least as large.
-function quickselect(values: Uint8Array, count: number, k: number): void {
-  let left = 0;
-  let right = count - 1;
-  while (left < right) {
-    const pivot = values[(left + right) >> 1];
-    let i = left;
-    let j = right;
-    while (i <= j) {
-      while (values[i] < pivot) i += 1;
-      while (values[j] > pivot) j -= 1;
-      if (i <= j) {
-        const swapped = values[i];
-        values[i] = values[j];
-        values[j] = swapped;
-        i += 1;
-        j -= 1;
-      }
-    }
-    // Keep the side holding k; when k sits between j and i it already holds the pivot and both moves empty the window.
-    if (j < k) left = i;
-    if (k < i) right = j;
-  }
+/** Returns the rounded median of `values[0, count)`, sorting them; an even count averages the two middle values. */
+export function selectMedian(values: Uint8Array, count: number): number {
+  sortBytes(values, count);
+  return medianOfSorted(values, 0, count);
 }
 
 const EMPTY_RECT: Rect = { x: 0, y: 0, width: 0, height: 0 };

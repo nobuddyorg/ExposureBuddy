@@ -10,7 +10,7 @@ import {
   type BurstMeta,
 } from '../burst';
 import type { DecodedPng } from '../png';
-import { listBurst } from '../helpers';
+import { LIGHT_ACCENT, listBurst } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 
@@ -64,6 +64,10 @@ test.describe('choosing the photos', () => {
     await expect(app.picker.locators.dropzone).toHaveAttribute(
       'data-dragging',
       'true',
+    );
+    await expect(app.picker.locators.dropzone).toHaveCSS(
+      'box-shadow',
+      LIGHT_ACCENT,
     );
     await app.picker.do.dragAway();
     await expect(app.picker.locators.dropzone).toHaveAttribute(

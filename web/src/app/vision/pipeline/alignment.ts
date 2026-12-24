@@ -68,24 +68,27 @@ export interface ReferenceAnalysis {
   readonly sharpness: number;
   /** The reference's squares at the working size, which every frame's leftover shift is measured on. */
   readonly squares: ReferenceSquares;
+  /** How far the reference was box-blurred before its features were found; every frame is blurred alike, or the features match far less often. */
+  readonly smoothingRadius: number;
 }
 
-/** What a frame is aligned to: the reference's features and its squares. */
-export type AlignReference = Pick<ReferenceAnalysis, 'features' | 'squares'>;
-
-/** ORB features of `gray`, found on a copy smoothed as far as its noise calls for: noise makes corners that no other frame has. */
-function describeSmoothed(gray: GrayImage): FeatureSet {
-  return detectAndDescribe(boxBlurGray(gray, denoiseRadius(noiseLevel(gray))));
-}
+/** What a frame is aligned to: the reference's features, how they were found, and its squares. */
+export type AlignReference = Pick<
+  ReferenceAnalysis,
+  'features' | 'squares' | 'smoothingRadius'
+>;
 
 /** The reference's features and sharpness from a grayscale copy at the alignment size, its squares from one at the working size. */
 export function analyseReference(image: RgbaImage): ReferenceAnalysis {
   const workingGray = rgbaToGray(image);
   const gray = resizeGray(workingGray, fitWithin(image, ALIGNMENT_LONG_EDGE));
+  // Noise makes corners that no other frame has, so the search runs on a copy smoothed as far as the noise calls for.
+  const smoothingRadius = denoiseRadius(noiseLevel(gray));
   return {
-    features: describeSmoothed(gray),
+    features: detectAndDescribe(boxBlurGray(gray, smoothingRadius)),
     sharpness: sharpness(gray),
     squares: chooseSquares(workingGray),
+    smoothingRadius,
   };
 }
 
@@ -116,7 +119,9 @@ export function alignToReference(
   const { estimate } = { ...DEFAULT_ALIGN_OPTIONS, ...options };
   const workingGray = rgbaToGray(image);
   const gray = resizeGray(workingGray, reference.features);
-  const features = describeSmoothed(gray);
+  const features = detectAndDescribe(
+    boxBlurGray(gray, reference.smoothingRadius),
+  );
   const matches = matchDescriptors(features, reference.features);
   // Even a perfect fit could not be trusted on too few matches, so none is attempted.
   if (!explainsEnough(matches.length, matches.length)) {

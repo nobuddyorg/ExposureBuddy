@@ -63,6 +63,7 @@ async function primed() {
     id: 2,
     features: response.features,
     squares: response.squares,
+    smoothingRadius: response.smoothingRadius,
   });
   expect(acknowledged).toEqual({
     response: { type: 'reference-set', id: 2 },
@@ -95,6 +96,7 @@ describe('createAlignService', () => {
     expect(decoded.features.keypoints.length).toBeGreaterThan(50);
     expect(decoded.sharpness).toBeGreaterThan(0);
     expect(decoded.squares.places.length).toBeGreaterThan(0);
+    expect(decoded.smoothingRadius).toBe(0);
     expect(transfer).toEqual([decoded.image.data.buffer]);
   });
 

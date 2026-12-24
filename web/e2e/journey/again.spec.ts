@@ -8,7 +8,7 @@ const BURST = 'burst-street';
 const FRAME_COUNT = 12;
 // Twelve 640 px frames through ORB, RANSAC and the stack, on a CI runner's worker pool.
 const PIPELINE_TIMEOUT = 120_000;
-// The model (about 83 MB from the local server) and every frame through it on one Wasm thread.
+// The model (about 69 MB from the local server) and every frame through it on Wasm.
 const MOVERS_TIMEOUT = 240_000;
 
 type App = ReturnType<typeof import('../pages').createPageTree>;

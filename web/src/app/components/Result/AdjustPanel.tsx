@@ -22,7 +22,7 @@ export function AdjustPanel({ children }: { children: ReactNode }) {
         onClick={() => setOpen((wasOpen) => !wasOpen)}
         className={buttonClasses({
           variant: 'secondary',
-          className: 'w-full justify-between lg:hidden',
+          className: 'w-full justify-between! lg:hidden',
         })}
       >
         {t('result.adjust')}

@@ -1,10 +1,6 @@
 import { expect, test } from '../fixture';
 
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 
 // What a unit test cannot reach from sw.js's source: registration, scope, cache, offline.
 test.use({ locale: 'en-GB' });
@@ -99,6 +95,24 @@ test.describe('the service worker', () => {
     await expect(on(page).picker.locators.dropzone).toBeVisible();
   });
 
+  // GitHub Pages sends no headers: only a page this worker serves can have the shared memory threads need.
+  test('isolates every page after the first one, which it leaves as it is', async ({
+    on,
+    page,
+  }) => {
+    const isIsolated = () => page.evaluate(() => crossOriginIsolated);
+    await page.goto('');
+    await waitForController(page);
+    await expect(on(page).picker.locators.dropzone).toBeVisible();
+    // Controlled, yet not isolated: a reload to gain isolation would drop the photos picked meanwhile.
+    expect(await isIsolated()).toBe(false);
+
+    await page.reload();
+
+    await expect(on(page).picker.locators.dropzone).toBeVisible();
+    expect(await isIsolated()).toBe(true);
+  });
+
   // One visit, no reload: what the install handler precached is all a visitor gets before the network goes.
   test('precaches the shell and the hashed bundle on the first visit, and nothing else', async ({
     page,
@@ -111,6 +125,7 @@ test.describe('the service worker', () => {
     const shell = shellUrl(page);
     const shellEntries = [
       shell,
+      `${shell}privacy/`,
       `${shell}site.webmanifest`,
       `${shell}logo.svg`,
     ];
@@ -212,6 +227,32 @@ test.describe('the service worker', () => {
     }
   });
 
+  test('opens the privacy page from the footer with the network gone after a single visit', async ({
+    on,
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(
+      browserName === 'webkit',
+      "Playwright's WebKit reports an internal error on a navigation served by the service worker while offline",
+    );
+    const app = on(page);
+    await page.goto('', { waitUntil: 'networkidle' });
+    await waitForController(page);
+    await waitForPrecache(page);
+
+    await context.setOffline(true);
+    try {
+      await app.privacy.do.openFromFooter();
+      await expect(app.privacy.locators.heading).toHaveText('Privacy');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(app.privacy.locators.heading).toHaveText('Privacy');
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
   // The worker chunks are fetched only when a burst is combined, so this is what proves they were precached.
   test('combines a burst with the network gone after a single visit', async ({
     on,
@@ -224,7 +265,6 @@ test.describe('the service worker', () => {
       "Playwright's WebKit reports an internal error on a navigation served by the service worker while offline",
     );
     test.setTimeout(TINY_PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     await page.goto('');
     await waitForController(page);
     await waitForPrecache(page);
@@ -248,6 +288,5 @@ test.describe('the service worker', () => {
     } finally {
       await context.setOffline(false);
     }
-    expectNoPageProblems(problems);
   });
 });

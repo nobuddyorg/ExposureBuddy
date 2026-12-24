@@ -29,36 +29,38 @@ export function StepStatus({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Polite, on the step only: each frame's chip, or the estimate, changing would otherwise be read out too. */}
-      <div aria-live="polite" className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p data-testid="progress-stage" className="font-medium">
-            {stage}
-          </p>
-          {count !== '' && (
-            <p
-              data-testid="progress-count"
-              className="text-sm text-muted-foreground tabular-nums"
-            >
-              {count}
-            </p>
-          )}
-        </div>
-        <div
-          role="progressbar"
-          data-testid="progress-bar"
-          aria-label={stage}
-          aria-valuemin={0}
-          aria-valuenow={bar.now}
-          aria-valuemax={bar.max}
-          aria-valuetext={count === '' ? stage : `${stage}: ${count}`}
-          className="h-2 overflow-hidden rounded-full bg-muted"
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        {/* Polite, on the step's name only: the count, each frame's chip and the estimate would otherwise be read out at every change. */}
+        <p
+          aria-live="polite"
+          data-testid="progress-stage"
+          className="font-medium"
         >
-          <div
-            className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
-            style={{ width: `${bar.percent}%` }}
-          />
-        </div>
+          {stage}
+        </p>
+        {count !== '' && (
+          <p
+            data-testid="progress-count"
+            className="text-sm text-muted-foreground tabular-nums"
+          >
+            {count}
+          </p>
+        )}
+      </div>
+      <div
+        role="progressbar"
+        data-testid="progress-bar"
+        aria-label={stage}
+        aria-valuemin={0}
+        aria-valuenow={bar.now}
+        aria-valuemax={bar.max}
+        aria-valuetext={count === '' ? stage : `${stage}: ${count}`}
+        className="h-2 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
+          style={{ width: `${bar.percent}%` }}
+        />
       </div>
       {millisecondsLeft !== undefined && (
         <p

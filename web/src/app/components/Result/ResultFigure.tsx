@@ -52,6 +52,8 @@ export function ResultFigure({
   const close = useCallback(() => setViewing(false), []);
 
   const press = (event: PointerEvent) => {
+    // A right or middle click is neither a tap nor a hold.
+    if (event.button !== 0) return;
     pressedAt.current = event.timeStamp;
     compare.hold(true);
   };
@@ -67,8 +69,8 @@ export function ResultFigure({
   };
 
   return (
-    // Sticky below the header on a phone too, with the page's background, so the controls scroll beneath the picture.
-    <figure className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 flex flex-col items-center gap-2 bg-background pb-2 lg:top-24 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:pb-0">
+    // Pinned on a phone too (globals.css), with the page's background, so the controls scroll beneath the picture.
+    <figure className="pinned-figure z-10 flex flex-col items-center gap-2 bg-background pb-2 lg:sticky lg:top-24 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:pb-0">
       <div className="relative max-w-full">
         <canvas
           ref={canvasRef}
@@ -85,8 +87,7 @@ export function ResultFigure({
           onPointerCancel={abandon}
           onPointerLeave={abandon}
           onContextMenu={(event) => event.preventDefault()}
-          // svh, not dvh: the phone's browser bar collapsing on scroll must not resize the picture; 45svh leaves the controls room beneath it.
-          className="card-lift h-auto max-h-[45svh] w-auto max-w-full cursor-zoom-in touch-pan-y select-none rounded-xl bg-muted ring-1 ring-border lg:max-h-[calc(100svh-11rem)] [-webkit-touch-callout:none]"
+          className="card-lift h-auto max-h-(--figure-height) w-auto max-w-full cursor-zoom-in touch-pan-y select-none rounded-xl bg-muted ring-1 ring-border lg:max-h-[calc(100svh-11rem)] [-webkit-touch-callout:none]"
         />
         {overlay}
         <IconButton

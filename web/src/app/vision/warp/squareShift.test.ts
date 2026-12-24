@@ -125,6 +125,20 @@ describe('squareShift', () => {
     expect(Math.abs(shift.dy + 1.6)).toBeLessThan(0.05);
   });
 
+  it('finds a whole shift up to the last place inside the search’s edge, either way', () => {
+    const last = SEARCH_RADIUS - 1;
+    for (const [dx, dy] of [
+      [last, last],
+      [-last, last],
+      [last, -last],
+    ]) {
+      const shift = shiftIn(moved(dx, dy));
+      if (shift.kind !== 'matched') throw new Error('not matched');
+      expect(Math.abs(shift.dx - dx)).toBeLessThan(0.05);
+      expect(Math.abs(shift.dy - dy)).toBeLessThan(0.05);
+    }
+  });
+
   it('is blind to the exposure', () => {
     const shift = shiftIn(moved(-3.4, 0.7, { gain: 0.7, offset: 25 }));
     if (shift.kind !== 'matched') throw new Error('not matched');

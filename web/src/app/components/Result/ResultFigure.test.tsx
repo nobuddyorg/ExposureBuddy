@@ -62,6 +62,17 @@ describe('ResultFigure: full screen', () => {
     expect(screen.queryByTestId('viewer')).toBeNull();
   });
 
+  it('takes a right click for neither a tap nor a hold', async () => {
+    const renderReference = vi.fn(async () => rgbaImage(4, 3, 200));
+    renderResult(fakeResult({ renderReference }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.pointerDown(canvas(), { button: 2 });
+    vi.advanceTimersByTime(HOLD_DELAY_MS);
+    fireEvent.pointerUp(canvas(), { button: 2 });
+    expect(screen.queryByTestId('viewer')).toBeNull();
+    expect(renderReference).not.toHaveBeenCalled();
+  });
+
   it('opens from its button and closes on Escape, handing the focus back', async () => {
     const user = userEvent.setup();
     renderResult();

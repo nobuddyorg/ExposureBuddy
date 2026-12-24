@@ -64,6 +64,7 @@ interface Result {
     invented: Locator;
     inventedOverlay: Locator;
     skipped: Locator;
+    unreadable: Locator;
     blurred: Locator;
     status: Locator;
     sliders: Record<Slider, Locator>;
@@ -121,6 +122,7 @@ export function initResult(page: Page): Result {
     invented: page.getByTestId('invented-toggle'),
     inventedOverlay: page.getByTestId('invented-overlay'),
     skipped: page.getByTestId('result-skipped'),
+    unreadable: page.getByTestId('result-unreadable'),
     blurred: page.getByTestId('result-blurred'),
     status: page.getByTestId('export-status'),
     sliders: {

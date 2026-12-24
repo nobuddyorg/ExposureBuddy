@@ -4,6 +4,7 @@ interface Privacy {
   (): Locator;
   do: {
     back(): Promise<void>;
+    leaveFromFooter(): Promise<void>;
     openFromFooter(): Promise<void>;
   };
   locators: {
@@ -26,6 +27,10 @@ export function initPrivacy(page: Page): Privacy {
   const interactions = {
     back: async () => {
       await locators.back.click();
+    },
+    // Waits for no page to load: the spec turns the question to leave down.
+    leaveFromFooter: async () => {
+      await locators.footerLink.click({ noWaitAfter: true });
     },
     openFromFooter: async () => {
       await locators.footerLink.click();

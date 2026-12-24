@@ -1,10 +1,5 @@
+import { indices } from '../indices';
 import type { GrayImage } from '../types';
-
-/** The sum of the squared deviations of `values` from their mean; the count cancels in a ratio of two. */
-function squaredDeviations(values: Int16Array): number {
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  return values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-}
 
 /**
  * How crisp `image` is: the variance of the 4-neighbour Laplacian over the interior, divided by the variance of the pixels there.
@@ -13,25 +8,32 @@ function squaredDeviations(values: Int16Array): number {
  */
 export function sharpness(image: GrayImage): number {
   const { width, height, data } = image;
-  const interiorWidth = Math.max(0, width - 2);
-  const interiorHeight = Math.max(0, height - 2);
-  const pixels = new Int16Array(interiorWidth * interiorHeight);
-  const laplacians = new Int16Array(pixels.length);
-  pixels.forEach((_, index) => {
-    const at =
-      (Math.floor(index / interiorWidth) + 1) * width +
-      (index % interiorWidth) +
-      1;
-    pixels[index] = data[at];
-    laplacians[index] =
-      data[at - 1] +
-      data[at + 1] +
-      data[at - width] +
-      data[at + width] -
-      4 * data[at];
-  });
-  const pixelSpread = squaredDeviations(pixels);
-  // An empty interior has no deviations to sum, so it lands here too.
+  // Sums of integers, so exact; scaled by the count, which cancels in the ratio, a variance is count × Σx² − (Σx)².
+  let sum = 0;
+  let squares = 0;
+  let edgeSum = 0;
+  let edgeSquares = 0;
+  const columns = indices(width - 2);
+  for (const y of indices(height - 2)) {
+    const row = (y + 1) * width + 1;
+    for (const x of columns) {
+      const at = row + x;
+      const pixel = data[at];
+      const laplacian =
+        data[at - 1] +
+        data[at + 1] +
+        data[at - width] +
+        data[at + width] -
+        4 * pixel;
+      sum += pixel;
+      squares += pixel * pixel;
+      edgeSum += laplacian;
+      edgeSquares += laplacian * laplacian;
+    }
+  }
+  const count = (width - 2) * (height - 2);
+  const pixelSpread = count * squares - sum * sum;
+  // No contrast, or no interior: a side below 3 leaves nothing to sum.
   if (pixelSpread === 0) return 0;
-  return squaredDeviations(laplacians) / pixelSpread;
+  return (count * edgeSquares - edgeSum * edgeSum) / pixelSpread;
 }

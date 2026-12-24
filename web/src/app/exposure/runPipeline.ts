@@ -27,7 +27,11 @@ import {
 import { fillLearned, SURROUND_FILL, type UnseenFill } from './burstFill';
 import { findBurstMovers, type MoversOptions } from './burstMovers';
 import { stackBurst } from './burstStack';
-import { PipelineError, toPipelineFailure } from './failure';
+import {
+  PipelineError,
+  toPipelineFailure,
+  type PipelineFailure,
+} from './failure';
 import {
   reusableFor,
   reusedSteps,
@@ -68,7 +72,7 @@ interface PipelineOptions {
   };
   /** When set, what moves between the shots (people, vehicles, animals) is found in every frame and left out of the background; without trails, the picture opens on that background alone. */
   readonly movers?: MoversOptions;
-  /** When set, what no photo showed is invented by the learned inpainting model (55.8 MB read from this folder, only then) instead of filled from its surroundings. */
+  /** When set, what no photo showed is invented by the learned inpainting model (52.8 MB read from this folder, only then) instead of filled from its surroundings. */
   readonly learnedFill?: {
     /** Absolute URL of the folder the model and the Wasm runtime are served from. */
     readonly assetBase: string;
@@ -124,6 +128,15 @@ export function countAligned(frames: readonly FrameReport[]): number {
   return frames.filter(
     (frame) => frame.status === 'aligned' || frame.status === 'reference',
   ).length;
+}
+
+/** Why the reference is left alone: no other photo could be read, or none lined up with it. */
+function nothingToStack(run: AlignmentRun): PipelineFailure {
+  const { frames, names, reference } = run;
+  const others = frames.filter((frame) => frame.index !== reference);
+  return others.every((frame) => frame.status === 'unreadable')
+    ? { kind: 'decode_failed', name: names[others[0].index] }
+    : { kind: 'too_few_aligned', count: 1 };
 }
 
 export async function runPipeline(
@@ -220,6 +233,7 @@ export async function runPipeline(
             id: nextId(),
             features: decoded.features,
             squares: decoded.squares,
+            smoothingRadius: decoded.smoothingRadius,
           },
           { signal },
         ),
@@ -241,8 +255,7 @@ export async function runPipeline(
     const { placements } = kept;
 
     const alignedCount = countAligned(frames);
-    if (alignedCount < 2)
-      throw new PipelineError({ kind: 'too_few_aligned', count: alignedCount });
+    if (alignedCount < 2) throw new PipelineError(nothingToStack(alignment));
 
     const trail =
       options.movers &&

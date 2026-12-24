@@ -4,19 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { ROBUST_MODE_COUNT, robustBackgrounds } from './backgrounds';
 import { selectMedian } from './stack';
 
+/** The estimates of `samples`, handed over in ascending order as `robustBackgrounds` needs them. */
 function estimate(samples: readonly number[]): {
   trimmed: number;
   clipped: number;
   densest: number;
 } {
-  const values = Uint8Array.from(samples);
+  const values = Uint8Array.from(samples).sort();
   const median = selectMedian(Uint8Array.from(samples), samples.length);
   const estimates = new Uint8Array(ROBUST_MODE_COUNT);
-  robustBackgrounds(
-    { values, count: samples.length, median },
-    new Uint8Array(samples.length),
-    estimates,
-  );
+  robustBackgrounds({ values, count: samples.length, median }, estimates);
   return {
     trimmed: estimates[0],
     clipped: estimates[1],

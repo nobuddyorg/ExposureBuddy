@@ -6,6 +6,8 @@ const CELL = 8;
 const CELL_PIXELS = CELL * CELL;
 const CHANNELS = 64;
 const NMS_RADIUS = 2;
+const CHANNEL_LIST = indices(CHANNELS);
+const CELL_LIST = indices(CELL_PIXELS + 1);
 /** The probability a pixel must have of being a keypoint to be considered. */
 const DETECTION_THRESHOLD = 0.05;
 
@@ -26,10 +28,10 @@ export function keypointProbabilities(maps: XFeatMaps): Float32Array {
     for (const x of indices(width)) {
       const cell = y * width + x;
       let largest = -Infinity;
-      for (const channel of indices(CELL_PIXELS + 1))
+      for (const channel of CELL_LIST)
         largest = Math.max(largest, keypointLogits[channel * plane + cell]);
       let sum = 0;
-      for (const channel of indices(CELL_PIXELS + 1)) {
+      for (const channel of CELL_LIST) {
         exponentials[channel] = Math.exp(
           keypointLogits[channel * plane + cell] - largest,
         );
@@ -117,10 +119,10 @@ function normalisedCells(maps: XFeatMaps): Float32Array {
   const result = Float32Array.from(maps.features);
   for (const cell of indices(plane)) {
     let squares = 0;
-    for (const channel of indices(CHANNELS))
+    for (const channel of CHANNEL_LIST)
       squares += result[channel * plane + cell] ** 2;
     const length = Math.max(Math.sqrt(squares), 1e-12);
-    for (const channel of indices(CHANNELS))
+    for (const channel of CHANNEL_LIST)
       result[channel * plane + cell] /= length;
   }
   return result;
@@ -160,7 +162,7 @@ export function extractKeypoints(
   const descriptors = new Float32Array(scored.length * CHANNELS);
   scored.forEach((candidate, row) => {
     let squares = 0;
-    for (const channel of indices(CHANNELS)) {
+    for (const channel of CHANNEL_LIST) {
       const value = sampleBilinear(
         {
           data: cells,
@@ -175,7 +177,7 @@ export function extractKeypoints(
       squares += value * value;
     }
     const length = Math.max(Math.sqrt(squares), 1e-12);
-    for (const channel of indices(CHANNELS))
+    for (const channel of CHANNEL_LIST)
       descriptors[row * CHANNELS + channel] /= length;
   });
   return {
@@ -193,34 +195,36 @@ export function mutualMatches(
 ): readonly (readonly [number, number])[] {
   const countA = a.length / CHANNELS;
   const countB = b.length / CHANNELS;
-  const similarity = (i: number, j: number) => {
-    let sum = 0;
-    for (const channel of indices(CHANNELS))
-      sum += a[i * CHANNELS + channel] * b[j * CHANNELS + channel];
-    return sum;
-  };
-  const bestInB = Array.from({ length: countA }, (_, i) =>
-    bestIndex(countB, (j) => similarity(i, j)),
-  );
-  const bestInA = Array.from({ length: countB }, (_, j) =>
-    bestIndex(countA, (i) => similarity(i, j)),
-  );
+  // Every pair is compared once and judged from both sides.
+  const bestInB = new Int32Array(countA);
+  const bestInA = new Int32Array(countB);
+  const similarityInB = new Float64Array(countA).fill(-Infinity);
+  const similarityInA = new Float64Array(countB).fill(-Infinity);
+  for (const i of indices(countA))
+    for (let j = 0; j < countB; j += 1) {
+      const similarity = dotProduct(a, i * CHANNELS, b, j * CHANNELS);
+      if (similarity > similarityInB[i]) {
+        similarityInB[i] = similarity;
+        bestInB[i] = j;
+      }
+      if (similarity > similarityInA[j]) {
+        similarityInA[j] = similarity;
+        bestInA[j] = i;
+      }
+    }
   return indices(countA)
-    .filter(
-      (i) => bestInA[bestInB[i]] === i && similarity(i, bestInB[i]) > minimum,
-    )
+    .filter((i) => bestInA[bestInB[i]] === i && similarityInB[i] > minimum)
     .map((i) => [i, bestInB[i]] as const);
 }
 
-function bestIndex(count: number, value: (index: number) => number): number {
-  let best = 0;
-  let bestValue = -Infinity;
-  for (const index of indices(count)) {
-    const current = value(index);
-    if (current > bestValue) {
-      bestValue = current;
-      best = index;
-    }
-  }
-  return best;
+function dotProduct(
+  a: Float32Array,
+  aStart: number,
+  b: Float32Array,
+  bStart: number,
+): number {
+  let sum = 0;
+  for (let channel = 0; channel < CHANNELS; channel += 1)
+    sum += a[aStart + channel] * b[bStart + channel];
+  return sum;
 }

@@ -41,8 +41,15 @@ _Unchanged_, _Blur a little_ or _Blur a lot_. Statues and reliefs that the
 model takes for people are never blurred; someone who stands perfectly
 still is treated like one. **Search** is how hard they are looked for: _Fast_
 misses small, far-away people, _Thorough_ takes several times longer. The first
-use downloads the model and its runtime (about 83 MB) once; everything runs on your device.
+use downloads the model and its runtime (up to about 83 MB) once; everything runs on your device.
 Expect a minute or more for a dozen photos, longer on a phone.
+
+With **Remove**, the switch **Invent what no photo showed** (off by default)
+has a learned model paint the ground where someone stood in every photo,
+instead of filling it from its surroundings. It continues paving and walls,
+and it makes up what it paints: **Show what was invented** on the result
+screen outlines that part. The model is downloaded once (about 53 MB) and
+takes one to two and a half minutes per result on a laptop, longer on a phone.
 
 ## Turn the people in one photo into ghosts
 
@@ -51,7 +58,7 @@ card appears in place of the burst settings: **Turn people into ghosts**. The ap
 motion blur, a smear, liquid or smoke, while the rest of the scene stays
 sharp.
 
-- **First time:** a detection model and its runtime, about 83 MB, are downloaded
+- **First time:** a detection model and its runtime, up to about 83 MB, are downloaded
   once, with a progress bar, and kept on your device. After that the mode also
   works offline.
 - **Detection** has two settings on the card: _thorough_ (the default) also
@@ -148,8 +155,9 @@ not be read.
 
 A **skipped** photo did not line up well enough with the reference and is
 left out rather than blended in blurry; a few skips in a hand-held burst are
-normal. If too few line up, the result screen is replaced by an error saying
-so; **Try again** goes back to the picker.
+normal. If no other photo lines up with the reference, the result screen is
+replaced by an error saying so, or naming the first file when the browser
+could read none of them; **Try again** goes back to the picker.
 
 When something keeps failing, **Copy diagnostic info** on the error screen
 copies a short report for a bug report: the app version, the browser, the
@@ -170,8 +178,9 @@ sharper thumbnail in the picker to use that as the reference instead.
 The screen stays on while the photos are combined, so the phone does not
 lock half way through. Keep the app in front: a phone may pause or close a
 tab in the background. Where the browser allows it, closing or reloading the
-tab asks for confirmation while a burst is combining and while a result has
-not been saved or shared yet; phone browsers often skip that question.
+tab, or following the **Privacy** link, asks for confirmation while a burst is
+combining and while the picture as it is now has not been saved or shared yet;
+phone browsers often skip that question.
 
 ## Adjust the result
 
@@ -213,7 +222,9 @@ lines, where the average would fade them. The sliders keep working on the
 trails as they do on ghosts; switch it off to go back.
 
 A line on the result screen says how many photos were aligned out of how
-many, and the result's size in pixels. After **Remove** or **Blur**, another
+many, and the result's size in pixels. Others say how many were left out and
+why: they did not line up, they were blurred, or this browser could not read
+them (a HEIC photo, for instance, in many browsers). After **Remove** or **Blur**, another
 says what share of the picture no photo showed free of people or vehicles, if
 any: that part is filled from its surroundings.
 
@@ -256,6 +267,7 @@ check that the still scene is really sharp before you save. With a keyboard,
 
 On a phone the picture stays at the top of the screen while you scroll
 through **Adjust the look**, so you see what every slider does as you move it.
+Held sideways, the screen is too short for both, and the picture scrolls away.
 
 ## Save or share
 
@@ -264,7 +276,8 @@ through **Adjust the look**, so you see what every slider does as you move it.
 - **Share** hands the JPEG to your phone's share sheet, so it can go straight
   to a chat or the photo library. Where the browser cannot share files, or
   sharing fails, the image is saved instead and the notice says so.
-- **Start over** discards the result and goes back to the picker.
+- **Change settings** goes back to the picker with the same photos and
+  settings; **New photos** goes back to an empty one. Both discard the result.
 
 The saved JPEG carries one piece of metadata: the date and time the reference
 photo was taken, so the gallery sorts it next to
@@ -302,8 +315,10 @@ only, up to 100, one photo opens the single-photo card). It works offline
 too. The photos are handed over on the device: the app keeps them in the
 browser's cache only until it has opened, then deletes them there. If the
 share delivered no photo, the picker says so; share again or choose them by
-hand. Some desktop browsers offer the same once the app is installed; Safari
-on iPhone and iPad and Firefox do not support sharing to a web app.
+hand. If you cleared this site's data in the browser, open the app once before
+you share to it again: until then the browser would send the photos to the web
+host instead of the app. Some desktop browsers offer the same once the app is
+installed; Safari on iPhone and iPad and Firefox do not support sharing to a web app.
 
 ## Language and theme
 
@@ -326,9 +341,13 @@ app's version, which a bug report should mention.
 
 Everything runs in your browser. The photos are read into memory, combined,
 and shown; nothing is uploaded, there is no account, and the only network
-traffic is the app itself. The device keeps your language and theme choice
-and a cached copy of the app for offline use, nothing else (photos shared to
-the app wait there only until it has opened). The **Privacy**
+traffic is the app itself. The device keeps your choice of language, theme
+and output size, a cached copy of the app for offline use, and the models you
+have used (for finding people, for photos that are hard to line up, for
+inventing what no photo showed; up to about 138 MB for all of them), nothing else.
+Photos shared to the app wait there only until it has opened. The one case in
+which photos could reach the web host is described under
+[Share photos from the gallery](#share-photos-from-the-gallery). The **Privacy**
 link in the footer opens a page that says this in full, including what the
 saved image carries and what GitHub Pages, the host, sees when the app loads.
 

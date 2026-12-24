@@ -62,11 +62,13 @@ export type SingleWorkerRequest =
   | {
       readonly type: 'movers-masks';
       readonly id: number;
-      /** The photos of a burst, each with the transform that put it onto the reference at `working`. */
+      /** The photos of a burst in burst order, each with the transform that put it onto the reference at `working`. */
       readonly items: readonly {
         readonly file: Blob;
         readonly homography: Homography;
       }[];
+      /** Which item is the reference: every other one is exposed like it. */
+      readonly reference: number;
       readonly working: Size;
       /** What `movers-searched` answered for these items, in their order, from one worker or several. */
       readonly searched: MoversSearch;
@@ -81,6 +83,8 @@ export type SingleWorkerRequest =
         readonly file: Blob;
         readonly homography: Homography;
       }[];
+      /** Which item is the reference: every other one is exposed like it. */
+      readonly reference: number;
       readonly working: Size;
       /** What an earlier `movers-masked` answered for these items: the search is not done again. */
       readonly masks: readonly GrayImage[];

@@ -33,10 +33,10 @@ npm run dev          # http://localhost:3000
 (or a custom domain's root), which the e2e suite and Lighthouse reproduce by
 serving the export under that path.
 
-Both `npm run dev` and `npm run build` first copy ONNX Runtime Web's Wasm runtime
+Both `npm run dev` and `npm run build` first copy ONNX Runtime Web's two Wasm runtimes
 from `node_modules` into `web/public/ml/` (`scripts/copy-ml-assets.mjs`,
 git-ignored). The people model next to it (RF-DETR-Seg Small, 54 MB) and the
-learned fill's inpainting model (big-lama, 8-bit, 55.8 MB) are committed.
+learned fill's inpainting model (big-lama, 8-bit, 52.8 MB) are committed.
 They load lazily, the people model only for the single-photo mode and the movers
 search, the inpainting model only when the learned fill is switched on, and the
 service worker caches them for offline use. To refresh a model, run
@@ -102,7 +102,7 @@ whose paths did not change; the local list above is not conditional.
 - **A kernel change** (anything under `web/src/app/vision/`) names the
   synthetic image it was tested on and the known answer it must produce, and
   the working resolution and frame count behind any speed it claims.
-- **A change to what the pipeline does with a frame** — skipping, gain,
+- **A change to what the pipeline does with a frame** — skipping, exposure,
   cropping, the composite formula — updates
   [architecture.md](docs/reference/architecture.md) and, if the reason moved,
   [design-decisions.md](docs/explanation/design-decisions.md) in the same PR.

@@ -6,7 +6,7 @@ Why things are the way they are, where reading the code once would not tell you.
 
 A burst is thirty or fifty full-size phone photos, often of a place the photographer is standing in. Uploading them to a server would make the app slower (a hundred megabytes up a mobile link before anything happens), more expensive (compute and storage for every visitor) and, above all, something a visitor has to trust. Keeping every byte on the device removes all three: the app is a static export on GitHub Pages, the only network traffic is the app shell itself, and the footer's _Your photos never leave this device_ is a statement about the architecture, not a policy.
 
-That claim is enforced, not hoped for. The document's CSP (`connect-src 'self'`, `img-src 'self' blob:`) leaves no origin to send pixels to; the workers, which a static host cannot hand a CSP of their own, are held to the same rule by the architecture check that lets `vision/` and `workers/` import nothing that reaches the network, and by review; there is no analytics, no third-party script and no font fetched at runtime; and CLAUDE.md rules out any feature that needs a server. The cost is that everything the app does has to fit in a browser tab on a phone, which is what most of the decisions below are about.
+That claim is enforced, not hoped for. The document's CSP (`connect-src 'self'`, `img-src 'self' blob:`) leaves no origin to send pixels to; the workers, which a static host cannot hand a CSP of their own, are held to the same rule in code: before it serves a request, each one replaces its `fetch`, `XMLHttpRequest`, `WebSocket`, `importScripts` and `sendBeacon` with versions that refuse another origin (`exposure/ml/ownOriginOnly.ts`), and the architecture check keeps `vision/` from importing anything that reaches the network; there is no analytics, no third-party script and no font fetched at runtime; and CLAUDE.md rules out any feature that needs a server. The cost is that everything the app does has to fit in a browser tab on a phone, which is what most of the decisions below are about.
 
 ## Why diagnostics are copied, not reported
 
@@ -18,9 +18,9 @@ OpenCV.js would have given ORB, `findHomography` and `warpPerspective` for free,
 
 Plain TypeScript over typed arrays keeps the whole pipeline in one language, debuggable in the browser and in Node, and, decisively, **testable the way the rest of the project is tested**: every kernel runs under Vitest on a synthetic image with a known answer, carries property tests where a property is easy to state, and sits on the mutation-testing list, none of which is possible for code inside a WASM blob. The cost is speed. Measured on a laptop, a twelve-frame burst at a working long edge of 1600 px aligns and stacks in a few seconds with the worker pool; a fifty-frame burst on a phone is tens of seconds. That is acceptable for an MVP, and the hard rule that `vision/` is pure keeps the door open: a kernel can be swapped for a WASM or GPU implementation behind the same function signature and the same tests when a measurement says it is worth it.
 
-**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; the `.wasm` is 28.7 MB, its `.mjs` loader beside it) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.2 MiB (1258 KiB), and the 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers; the inpainting model (`lama-inpaint.q8.onnx`, 55.8 MB, [below](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) only when someone opts in to the learned fill. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-2`; adding the inpainting model, #71, needed no new one) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
+**That door is now open for ML and WASM where they measurably help (the owner's decision, issues #31 and #32).** The first feature to need it is the single-photo mode, which has to find people in a photo; no hand-written kernel does that. The rule that came with it: everything still runs on the device, from files the app serves itself. The model (`public/ml/rfdetr-seg-small.q8.onnx`, RF-DETR-Seg Small, 54 MB, [where it comes from](#the-people-model-rf-detr-seg-small-and-where-it-comes-from)) is committed; the ONNX Runtime Web runtime (`onnxruntime-web`, MIT; a 14.8 MB `.wasm` for devices without a GPU to compute on and a 28.7 MB one for WebGPU, each with its `.mjs` loader) is copied from `node_modules` into `public/ml/` by `scripts/copy-ml-assets.mjs` before `dev` and `build`, so it always matches the locked package. Neither is in the precache manifest: the first visit stays at about 1.3 MiB (1286 KiB and the privacy page), and the 69 or 83 MB are fetched, with a progress bar, only when someone picks a single photo or turns on the movers; the inpainting model (`lama-inpaint.q8.onnx`, 52.8 MB, [below](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) only when someone opts in to the learned fill. The service worker keeps them cache-first in a cache of their own (`exposurebuddy-ml-3`; adding the inpainting model, #71, needed no new one) that survives deploys, so the mode works offline after its first use and a new build does not download them again. Bump that number when `public/ml/` ships a different model or runtime; the old cache is then deleted.
 
-Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and the 28.7 MB binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Wasm runs on one thread: GitHub Pages cannot send the headers threads need. A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), or above 0.25 when its mask covers less than 512 of the model's 384² input pixels, a person the model sees small ([how that was measured](#why-any-person-the-search-keeps-counts-and-a-small-one-from-a-lower-score)), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/instances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. "Nobody found" means that no instance passed; there is no floor on how much of the photo the people cover. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
+Why RF-DETR-Seg on ONNX Runtime Web (#62, #63): the first version ran DeepLab v3 on MediaPipe's image segmenter, a 2.7 MB semantic model that looks at a 257 px copy and needed hundreds of tiles and a vote between them to see a street crowd, and still found 18 of 102 far people with `thorough` and marked 38 % of a fountain statue (the [baseline below](#how-well-the-people-are-found-the-benchmark-and-the-deeplab-baseline)). RF-DETR-Seg is an instance segmenter: per query it gives a probability for every COCO class and a mask of that one object, so no vote between tiles is needed, and in the spike it marked 1.3 to 1.5 % of that statue. Small beat Medium and Large on the benchmark once tiled, because the tiles are 1:1 on the photo and a smaller input means more of them. ONNX Runtime Web runs it with WebGPU where the device has it and on Wasm elsewhere; its WebGPU build is aliased in `next.config.ts` to the non-bundled file, so the runtime loads from `ml/` (`env.wasm.wasmPaths`) and its binary never lands in `_next/static`, where the precache would take it. `ep.webgpuexecutionprovider.enableInt64` keeps the three int64 nodes after the query selection on the GPU; without it each pass copies to the CPU and back. Which build of the runtime a device gets, and on how many threads, is [below](#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads). A pass is the photo or one tile resampled to 384² (bilinear, without antialiasing, as the model was trained; `vision/effects/detectionInput.ts`). A query counts when its probability of a wanted class is above 0.3 (0.5 lost 14 mid and 36 far people tiled), or above 0.25 when its mask covers less than 512 of the model's 384² input pixels, a person the model sees small ([how that was measured](#why-any-person-the-search-keeps-counts-and-a-small-one-from-a-lower-score)), and its 96² mask is stretched onto the pass's region and marked where its logit is above 0 (`vision/effects/findInstances.ts`). Two settings, chosen on the picker: _fast_ reads the whole photo once; _thorough_, the default, adds overlapping squares (a quarter apart, `vision/effects/tiles.ts`) at the model's own 384 px, 1:1 on the 1600 px photo: 19 passes for a 1600 × 901 photo. The mask the effect covers is the union of every pass's instances: a person cut by a tile edge is the union of the halves, and the whole-frame pass covers whoever is larger than a tile. Since #73 the instances are also kept apart, so the result can leave one out; an instance two passes see is merged into one by the pixels they share ([below](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)), which leaves the union as it was. Tiles at 1200 px (13 passes) and 1000 px (9) were measured and lose far people (47 and 37 of 102 against 68). Phones are not measured. "Nobody found" means that no instance passed; there is no floor on how much of the photo the people cover. The browser needs WebAssembly with SIMD in a worker (`exposure/ml/runtimeSupport.ts` validates a one-instruction module); without it the mode says so before anything is downloaded. The model and the runtime are fetched by `exposure/ml/onnxModel.ts`, not by ORT, so one progress bar covers both files and the binary reaches ORT from memory; that file is the only one that imports ORT (`ml-runtime-in-one-place` in `.dependency-cruiser.mjs`). It lives in its own worker script (`single.worker.ts`) so the burst workers do not carry it, and `vision/` still imports nothing of it: the segmenter is injected into `vision/pipeline/singleService.ts`, which is tested in Node with a fake mask, and `exposure/ml/instanceSegmenter.ts` is tested with a fake model. The CSP stays as it is; a worker script served without headers, as GitHub Pages does, is not held to the page's `script-src`, and the e2e suite proves the Wasm runs, in all four engines.
 
 The effects themselves (`vision/effects/`) are plain kernels and keep every guarantee above: the people are lifted off the photo as a premultiplied float layer, the empty scene behind them is filled in from the colours around the hole (a coarse grid, spread inwards a ring at a time), the layer is blurred, smeared, displaced or dissolved, and laid back over that plate. Using one layer model for all four effects is what lets a ghost reach past the person's outline, which blending the effect with the photo through the mask could not.
 
@@ -29,13 +29,13 @@ The effects themselves (`vision/effects/`) are plain kernels and keep every guar
 - **What it is:** RF-DETR-Seg Small from Roboflow's `rfdetr` package (1.12.1), trained on COCO, with a DINOv2 backbone. Input `input` [1, 3, 384, 384], ImageNet-normalised RGB; outputs `dets` [1, 100, 4] (boxes, unused), `labels` [1, 100, 91] (class logits by COCO id, 1 is a person) and `masks` [1, 100, 96, 96] (mask logits).
 - **Licences:** the `rfdetr` code and the RF-DETR-Seg weights, every size, are Apache-2.0 (the package's licence table and `model_config.license`; only the detection sizes Atto, Femto, Pico, XL and 2XL are under PML 1.0); DINOv2 is Apache-2.0; `onnxruntime-web` is MIT. All three allow shipping the files in the app.
 - **The file:** `web/public/ml/rfdetr-seg-small.q8.onnx`, 53,814,833 bytes, SHA-256 `1e4c9a4fd69010ded17ad899eeb82e91ab77fd42935ecaf47d4aff681f82912c`. It is under GitHub's 100 MB limit, so it is committed whole, and `web/public/ml/` is excluded from the `check-added-large-files` hook for it (the owner's decision in #63).
-- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, is copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. With the model that is the 83 MB one-time download, fetched only when a photo is first searched for people.
+- **The runtime:** `onnxruntime-web` 1.31.1, pinned exactly; its plain build's `ort-wasm-simd-threaded.wasm`, 14,848,852 bytes, SHA-256 `4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d`, and its WebGPU build's `ort-wasm-simd-threaded.asyncify.wasm`, 28,747,738 bytes, SHA-256 `ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec`, are copied from `node_modules` into `public/ml/` at build time by `copy-ml-assets`, not committed. A device downloads one of the two; with the model that is 69 MB without WebGPU and 83 MB with it, once, fetched only when a photo is first searched for people.
 - **How it was made:** `python scripts/export-rfdetr-seg.py public/ml`, with `rfdetr[onnx]`, `onnxruntime` and `onnx_ir` installed: `RFDETRSegSmall().export(opset_version=17)` at the fixed 384² input, then `MatMulNBitsQuantizer(bits=8, block_size=32, is_symmetric=True)` from `onnxruntime.quantization`, which stores the MatMul weights in 8 bits and computes in float. The script prints the shapes, the size and the SHA-256. A re-export is not byte-identical: the check for this change wrote 53,897,453 bytes with the same shapes, so the file in the repository is the one the benchmark measured, and a new export is a new model that gets a new benchmark run.
 - **Why q8:** in the spike (#62) it matched the 136 MB float file within a person on the benchmark, every node runs on WebGPU, and Wasm runs it as fast as float. Dynamic int8 (45 MB) leaves 271 nodes on the CPU under WebGPU; 4-bit (40 MB) lost 10 far people tiled; float16 weights (75 MB) are identical to float and the fallback if q8 misbehaves on a device.
 
 ### What measurably helped the burst pipeline
 
-`vision/stackingQuality.test.ts` is the benchmark: a synthetic 320 × 240 burst of ten frames with known shakes, a square crossing the scene and sensor noise at three light levels, run through the real align and stack kernels. It prints the alignment error against the true transform and the PSNR of the recovered scene against the noise-free truth. The first thing it showed is that alignment fell apart in the dark: at a noise level of 28, two of nine frames aligned. The fix needed no model: the grey copy ORB looks at is box-blurred by 0, 1 or 2 pixels according to its own estimated noise (`image/noiseLevel.ts`, Immerkær's estimate). Same burst, before and after:
+`vision/stackingQuality.test.ts` is the benchmark: a synthetic 320 × 240 burst of ten frames with known shakes, a square crossing the scene and sensor noise at three light levels, run through the real align and stack kernels. It prints the alignment error against the true transform and the PSNR of the recovered scene against the noise-free truth. The first thing it showed is that alignment fell apart in the dark: at a noise level of 28, two of nine frames aligned. The fix needed no model: the grey copy ORB looks at is box-blurred by 0, 1 or 2 pixels according to the reference's estimated noise (`image/noiseLevel.ts`, Immerkær's estimate). The reference decides for the whole burst: when every photo chose its own radius, a burst whose noise lay near a threshold had its frames blurred by another radius than the reference, and those frames kept about half the inliers (frame 1 of the facade burst, at 540 × 960: 85 of 119 matches, against 169 of 200 with the same radius). Same burst, before and after:
 
 | Light (noise σ) | Frames aligned    | Alignment error    | Median PSNR        |
 | --------------- | ----------------- | ------------------ | ------------------ |
@@ -77,11 +77,30 @@ The sliders open at values that depend on the burst, not at one constant. With t
 
 The median fails where a mover covers half the frames or more, and over few frames it is noisy. The stack therefore also computes a trimmed mean (the middle half, so one outlier in four cannot pull it far), a clipped mean (everything within three MAD-sigmas of the median, at least eight levels, so a near-constant pixel is not clipped into noise) and the median of the densest 32-level window (the mode: the colour most frames agree on, even when the crowd's clothes all differ). The result screen switches between them because which one wins depends on the scene; this is an experiment, and the ones that never win can be dropped again. Each costs 4 bytes per working pixel, which `STACK_BYTES_PER_PIXEL` accounts for, and a sort of the samples per channel and pixel. The window's median rather than its mean, because a near outlier inside 32 levels would otherwise pull the mode off the scene.
 
-The result screen keeps the controls small so the picture stays the subject. Each slider is one line (label, value, an info button) plus the track; its help text opens on demand, and stays the slider's accessible description either way. Compare is a button on the corner of the image, next to the press-and-hold gesture that does the same, and Start over is a quiet button beside Save. On a phone the sliders fold behind an "Adjust the look" bar, so the image and Save fit on one screen; on a desktop the bar is not shown and the sliders are always open beside the image.
+The result screen keeps the controls small so the picture stays the subject. Each slider is one line (label, value, an info button) plus the track; its help text opens on demand, and stays the slider's accessible description either way. Compare is a button on the corner of the image, next to the press-and-hold gesture that does the same, and Change settings and New photos are quiet buttons beside Save. On a phone the sliders fold behind an "Adjust the look" bar, so the image and Save fit on one screen; on a desktop the bar is not shown and the sliders are always open beside the image.
 
-## Why exposure is normalised per channel
+## Why exposure is normalised per channel, with a tone curve
 
-Phone cameras meter every frame anew, so consecutive frames of one scene differ by a few percent in brightness, and white balance drifts with them. Left alone, that shows up as flicker in the ghosts and a slight blur in the median. After warping, a gain per channel is estimated over the pixels both the frame and the reference cover, and applied before the frame enters the stack. Per channel rather than one luminance gain, because white-balance drift is exactly a different gain per channel. A gain, not an offset, because a camera's exposure change is multiplicative. A gain, not a full histogram match, because a ratio of channel means over a subsample of the overlap is a few operations per pixel, is clamped to a sane range, and holds up when a moving object covers part of it.
+Phone cameras meter every frame anew, so consecutive frames of one scene differ in brightness, and white balance drifts with them. Left alone, that shows up as flicker in the ghosts, and the movers' search takes it for movement. After warping, each frame is therefore brought to the reference's exposure over the pixels both cover, before it enters the stack (`stack/exposure.ts`). Per channel rather than by luminance, because white-balance drift is exactly a different change per channel.
+
+Until 2026-12 that was one factor per channel, the ratio of the channel's means. Two things were wrong with it. The mean counts whatever moved: a dark object over a quarter of an otherwise identical frame shifted the whole scene by 28 levels (540 × 960). And a phone changes its tone curve from photo to photo, not only the exposure, which no factor can follow. On the cathedral burst (11 frames at 540 × 960, warped onto the reference) the typical frame lay 10.5 levels from the reference without any matching and still 9.0 with the factor.
+
+So each channel now gets a curve. Both images are reduced to means of 4 × 4 blocks; the median ratio between them gives a first factor; blocks more than 40 levels from the reference once it is applied show something that moved and are left out; and 16 matching quantiles of what is left give the gain at 16 levels, joined by straight lines and kept between a half and two. The same dark object now shifts the scene by 0.7 levels, a gamma of 1.3 leaves 0.5 levels instead of 9.6, and the cathedral's frames lie 3.6 levels from the reference (5.0 with the median ratio alone, so most of the gain is not counting movers and the rest is the curve). The burst's `stackedNoise` falls from 2.7 to 1.6 levels there: the difference in exposure was read as noise, and the picture smoothed more for it.
+
+Blocks and not single pixels, because warping smooths a frame: a noisy frame's single pixels spread less than the reference's, and matching their quantiles stretches its contrast. In `stackingQuality.test.ts` a curve over single pixels loses 0.4 dB at medium and high noise; over blocks it loses nothing, and frames that each have a tone curve of their own stay within 0.1 dB of frames exposed alike:
+
+| Median against the truth                | Daylight | Dim     | Dark    |
+| --------------------------------------- | -------- | ------- | ------- |
+| Exposed alike, mean gain (before)       | 43.1 dB  | 36.3 dB | 30.0 dB |
+| Exposed alike, tone curve               | 43.1 dB  | 36.4 dB | 30.0 dB |
+| Exposed alike, curve over single pixels | 43.1 dB  | 35.9 dB | 29.6 dB |
+| A gamma per frame, no matching          | 40.7 dB  | 34.9 dB | 29.6 dB |
+| A gamma per frame, mean gain (before)   | 42.4 dB  | 36.0 dB | 29.8 dB |
+| A gamma per frame, tone curve           | 43.0 dB  | 36.3 dB | 30.0 dB |
+
+**What reads worse.** Taken alone, the curve lowers the benchmark's "sharpness kept" on the cathedral burst, from 58–71 % to 49–60 % at the Original size and from 48–57 % to 40–51 % at Standard (median, five patches, 12 of 13 photos stacked). It is contrast, not detail: that number grows with the square of a frame's contrast, and the old factor multiplied most frames up. Compared pixel by pixel at 540 × 960, the fine detail of the median follows the reference's as closely as before (a correlation of the Laplacians of 0.87 to 0.91, before 0.87 to 0.92), at about an eighth less contrast; without any matching the share is nearly as low (36–41 % against 32–41 % now and 42–51 % before). The median's distance from the reference falls in four of the five patches (6.6–8.0 levels to 5.1–6.0) and stays at 7 in the centre. On the ground, the residue of the median rises a little (24.1 to 24.5 levels in luma, 3.4 to 3.8 in colour, Original), that of the clipped mean too (15.3 to 16.7), and that of the mode falls (45.2 to 41.1).
+
+Limits: an object over 45 % of a frame that is also 1.9 times brighter than the reference still fools it, as it fooled the factor; both are then off by 80 levels and more. In a scene that is one flat level, a mover within about 25 levels of it that covers a few percent of the frame can be taken for part of the tone and lose some of its contrast. The curve costs about 0.2 s of processor time per frame of 2252 × 4000 (Node, busy shared cores), where the factor took 6 ms from every fourth pixel; applying it costs the same as before.
 
 ## Why the memory budget decides the working size
 
@@ -91,7 +110,7 @@ The budget itself depends on the device. Chromium reports its memory, rounded an
 
 ### Why a burst that does not fit is stacked in strips, not shrunk
 
-The frames are the bulk of the peak, and nothing but the rows being stacked has to be in memory at once: the median of a pixel needs every frame's value at that pixel, not every frame's whole image. So when the frames do not fit whole, the rows are split into strips and each strip is stacked on its own. The alignment does not need doing again, only the decode and the warp: the homography, the exposure gain and the row runs of every frame are kept from the first pass, and the first strip's rows too, so the crop and the gain come out exactly as in one pass. The price is time, one more decode of every photo per strip, which is why the plan takes the fewest strips that fit, at most eight, and only shrinks the picture once eight do not fit either. A strip is a whole number of bands so it frees whole buffers, and the picker says in how many passes a burst will run before Combine is pressed. The same room is what makes the Original size possible at all; it stops at 4096 × 4096 pixels, the largest canvas Safari draws.
+The frames are the bulk of the peak, and nothing but the rows being stacked has to be in memory at once: the median of a pixel needs every frame's value at that pixel, not every frame's whole image. So when the frames do not fit whole, the rows are split into strips and each strip is stacked on its own. The alignment does not need doing again, only the decode and the warp: the homography, the tone curve and the row runs of every frame are kept from the first pass, and the first strip's rows too, so the crop and the exposure come out exactly as in one pass. The price is time, one more decode of every photo per strip, which is why the plan takes the fewest strips that fit, at most eight, and only shrinks the picture once eight do not fit either. At the smallest size the picture may be shrunk to, where not even eight strips fit, it takes the fewest whose peak is within 5 % of what eight would need: when the decode of one photo is over the budget by itself, strips save nothing and only decode every photo again (computed: ten 108 MP photos on 512 MiB peak at 631 MiB in one pass and at 629 MiB in eight). A strip is a whole number of bands so it frees whole buffers, and the picker says in how many passes a burst will run before Combine is pressed. The same room is what makes the Original size possible at all; it stops at 4096 × 4096 pixels, the largest canvas Safari draws.
 
 ### Why the output size opens on the largest the device holds, and one photo gets it too
 
@@ -167,7 +186,7 @@ composite, and what it shows is exactly what would be saved.
 A burst rarely wants the same thing everywhere: light trails on the road, but no people on the pavement. The result therefore lets the user paint, region by region, whether movers stay as ghosts or the empty scene shows. The composite becomes `background + mask × (ghostStrength × blur(moved − background) + glow × blur(max(moved − background, 0)))`: where the mask is 0 the pixel is the background, where it is 1 it is the composite the sliders made. The issue's open questions were settled as follows.
 
 - **Input.** A round brush, painted with a finger or the mouse, in two modes (**Empty scene**, the default, since removing is the usual wish, and **Keep ghosts**), three sizes (a radius of 3, 6 and 12 % of the long edge, so a size covers the same part of any result) and **Undo** over the last 20 strokes and presets. Painting fights pinch-zoom and the tap that opens the full-screen view, so it happens only in an explicit **paint mode**: a switch lays a surface over the picture with `touch-action: none`, and only that surface stops the page scrolling and zooming under a finger. With it off, the picture is a viewer as before (#74); the full-screen view never paints. A second finger is ignored rather than turned into a second stroke. The tint over the painted cells shows what was painted, since an empty-scene stroke over a place nothing moved changes nothing visible.
-- **Resolution against memory.** One byte per cell of 4 × 4 working pixels: a sixteenth of a byte per pixel, 120 kB at 1600 × 1200, against 1 byte per pixel at full resolution, which would have been 1.9 MB on top of the render's peak. A brush is tens of cells wide at every size, so the coarse grid loses nothing a finger can aim at; the cell edges never show because the mask is feathered (three passes of a one-cell box blur, about a 6 px Gaussian) and stretched bilinearly between cell centres. While it renders the worker holds the cells and the feathered weights as floats, a third of a byte per pixel; the screen keeps up to 20 masks for Undo, 2.4 MB at 1600 × 1200. A mask of one value everywhere, as every result opens, is neither feathered nor stretched: the composite fills its rows with that value. Measured in Node 22 on four shared cores with a synthetic five-frame stack (median of eight runs), one composite took 232 ms before and 228 ms after at 1600 × 1200 without painting, 285 ms with a painted mask; 505, 508 and 622 ms at 2400 × 1800. The painted render pays for stretching the mask once per row and colour channel (the rows are not kept: a full-size weight layer would cost 4 bytes per pixel); the cells are blended down first, then across, so a pixel costs one interpolation. A stroke step (a segment of the drag) costs 0.6 ms on the 400 × 300 grid and 1.1 ms on the 600 × 450 one: the brush visits every cell, which keeps it free of bounding-box arithmetic and costs nothing a pointer event notices.
+- **Resolution against memory.** One byte per cell of 4 × 4 working pixels: a sixteenth of a byte per pixel, 120 kB at 1600 × 1200, against 1 byte per pixel at full resolution, which would have been 1.9 MB on top of the render's peak. A brush is tens of cells wide at every size, so the coarse grid loses nothing a finger can aim at; the cell edges never show because the mask is feathered (three passes of a one-cell box blur, about a 6 px Gaussian) and stretched bilinearly between cell centres. While it renders the worker holds the cells and the feathered weights as floats, a third of a byte per pixel; the screen keeps up to 20 masks for Undo, 2.4 MB at 1600 × 1200. A mask of one value everywhere, as every result opens, is neither feathered nor stretched: the composite fills its rows with that value. Measured in Node 22 on four shared cores with a synthetic five-frame stack (median of eight runs), one composite took 232 ms before and 228 ms after at 1600 × 1200 without painting, 285 ms with a painted mask; 505, 508 and 622 ms at 2400 × 1800. The painted render pays for stretching the mask once per row and colour channel (the rows are not kept: a full-size weight layer would cost 4 bytes per pixel); the cells are blended down first, then across, so a pixel costs one interpolation. A stroke step (a segment of the drag) costs 0.6 ms on the 400 × 300 grid and 1.1 ms on the 600 × 450 one: the brush visits every cell, which keeps it free of bounding-box arithmetic and costs nothing a pointer event notices. The tint is redrawn for the whole grid at every such step. It writes each cell as one 32-bit word from a table of the 256 colours (`components/Result/rgbaWords.ts`): 0.7 ms on the 400 × 300 grid, 0.8 ms at 600 × 450 and 1.9 ms at 1000 × 750 (Original size), against 3.4, 8.0 and 22 ms writing four bytes at a time (median of 21 runs in Node on random masks, on four cores busy with other work).
 - **Background estimate per region.** No: the mask only switches the ghosts and glow on and off. Picking the background estimate per region would need a second mask, a choice per stroke and a composite that blends two backgrounds; nobody has asked for it, and the background select still applies to the whole picture.
 - **Keyboard and screen reader.** The painting itself is pointer-only, and the paint surface is hidden from assistive technology (it only tints what the picture shows). The same masks a keyboard can reach are the four presets, plain buttons in the same card: **Ghosts everywhere**, **Empty scene everywhere**, **Ghosts only in the top half** and **Ghosts only in the bottom half** (a street's road is usually in one half, its pavement or sky in the other), with **Undo** after them. A grid of cells toggled by keyboard was considered and left out: hundreds of cells are not something a screen reader user can paint with, and four presets are honest about what is offered.
 - **Tests.** The compositing is pure and tested on synthetic stacks with known answers (`vision/stack/composite.mask.test.ts`: mask 0 is the background exactly, mask 1 the unmasked composite exactly, a half preset keeps one half to the bit and empties the other, the seam in between lies between the two), the feathering and the stretching by property (`ghostMaskRows.test.ts`: weights stay in [0, 1] and between the cells around them), and the brush by known shapes and a property against an independent distance (`vision/image/brush.test.ts`). The kernels live in `vision/` because #73 will reuse the brush for the single-photo detection mask. `e2e/journey/paint.spec.ts` combines the street burst, paints a real mouse stroke along the road where the walker crossed, and checks that the band moved toward the empty scene while the rows far above did not change by a byte; Undo and the presets, by keyboard, bring back the opening picture exactly.
@@ -179,11 +198,11 @@ The mask is a composite parameter (`CompositeParams.ghostMask`), so it travels w
 No model is right on every statue, mannequin, poster or reflection, so the single-photo result needs a way to see what was marked and to correct it (#73). The choices:
 
 - **One mask per instance, at the detection size, cut to its bounds.** The model already answers per instance; until #73 the passes were painted into one union mask and the instances were lost. Each is now kept as the bytes of its bounding box at the size the people were looked for at (1600 px, or 1024 on a small budget), never at the output size: a person of 100 × 250 px costs 25 kB, where a full-size mask per person would cost the photo's pixel count each. The mask the effect covers is rebuilt from them at that size and stretched onto the output bilinearly, as the single mask was, so an uncorrected result renders to the byte as before.
-- **The same person in two passes is one instance.** `thorough` sees a person in the whole photo and again, often cut, in one or more overlapping tiles. Two instances are one when the pixels they share are at least half of the smaller one's (`SAME_INSTANCE_SHARE`, `addInstance`): a tile's cut half lies almost wholly inside the whole-photo mask, while two people side by side share an edge at most. A found instance can bridge two kept ones (a group the whole-photo pass saw as one blob, tiles as two people); all three merge. IoU was rejected: a tile's half of a person has an IoU near 0.5 with the whole and would miss the threshold that keeps two neighbours apart. The share is measured on pixels, not bounding boxes, which overlap freely in a crowd. Merging keeps the union exactly as it was, a property test checks that.
+- **The same person in two passes is one instance.** `thorough` sees a person in the whole photo and again, often cut, in one or more overlapping tiles. Two instances are one when the pixels they share are at least half of the smaller one's (`SAME_INSTANCE_SHARE`, `addInstance`): a tile's cut half lies almost wholly inside the whole-photo mask, while two people side by side share an edge at most. A found instance can bridge two kept ones (a group the whole-photo pass saw as one blob, tiles as two people); all three merge. IoU was rejected: a tile's half of a person has an IoU near 0.5 with the whole and would miss the threshold that keeps two neighbours apart. The share is measured on pixels, not bounding boxes, which overlap freely in a crowd. Merging keeps the union exactly as it was, a property test checks that. A step before it does use IoU, for another question: which of the whole photo's outlines a tile shows again, and finer ([below](#why-a-tiles-outline-of-a-person-replaces-the-whole-photos)).
 - **Reading order.** The list and the numbers on the picture follow lines from the top, each from the left; a line takes every instance whose top lies no lower than the middle of its highest one, so people standing side by side with their heads at slightly different heights still read left to right.
 - **Tap, list and brush.** A tap on a marked person (the overlay is on only while **Show who was found** is, as painting is a mode in the burst, so the picture stays a viewer otherwise) toggles them by their own pixels; the same instances are buttons in the card, which is the keyboard and screen reader path (the overlay is hidden from assistive technology, as the paint surface is). What the model missed or took wrongly is painted with the burst's brush (#8), the same hook, surface and controls: its keep value (255) adds to the effect, its empty value (0) leaves the photo, and a third value (128) marks a cell nobody painted, which leaves the pixel to the model. A painted cell wins over the instances, so a statue the user paints out stays out even if a toggle brings back an instance that covers it. The grid is a cell per 4 × 4 detection pixels, 90 kB at 1600 × 901; Undo keeps 20 grids, as for a burst. Toggles are not on the Undo list: a second tap is their undo. The brush has no keyboard alternative of its own; the instance list covers what a keyboard can do, as the presets do for the ghost brush.
 - **The corrections are render params.** `SingleParams.people` (the indices left out and the painted grid) goes with every `single-render`, as the ghost mask does for a burst: a render never pairs one change's effect with another's corrections, and the preview worker, which renders the same params, needs no second message. Each worker compares the edit with the one its stage was built for (`sameEdit`), and only a different one rebuilds the mask and drops the kept scenes; a slider move with the same edit costs one comparison of 90 kB. The model never runs again. Leaving everyone out renders the photo unchanged rather than failing: the user asked for exactly that.
-- **Tests.** The arithmetic is pure and tested in `vision/effects/`: `instances.test.ts` (cutting, merging at and below the share, bridging, reading order, the union; a property that merging keeps every marked pixel) `peopleEdit.test.ts` (which instances lie under a tap, leaving one out and bringing it back) and `editedMask.test.ts` (an excluded instance is gone to the pixel, painted cells win, a brush stroke lands where it went). `singleStage.test.ts` renders a stage with an instance left out against the kernels' own answer, and `e2e/journey/people.spec.ts` runs the real model on the two walkers, taps the left one away and checks that the pixels around them equal the original photo to the byte, then brings them back with Space on their button and gets the opening picture back exactly; with everyone left out the whole picture equals the photo to the byte, and either brush changes it and Undo restores it without the model running again.
+- **Tests.** The arithmetic is pure and tested in `vision/effects/`: `findInstances.test.ts` (which queries count, cutting; a property that merging keeps every marked pixel), `instances.test.ts` (merging at and below the share, bridging, a tile's outline for the whole photo's, reading order, the union), `peopleEdit.test.ts` (which instances lie under a tap, leaving one out and bringing it back) and `editedMask.test.ts` (an excluded instance is gone to the pixel, painted cells win, a brush stroke lands where it went). `singleStage.test.ts` renders a stage with an instance left out against the kernels' own answer, and `e2e/journey/people.spec.ts` runs the real model on the two walkers, taps the left one away and checks that the pixels around them equal the original photo to the byte, then brings them back with Space on their button and gets the opening picture back exactly; with everyone left out the whole picture equals the photo to the byte, and either brush changes it and Undo restores it without the model running again.
 
 ## Why export is a JPEG through a canvas and Web Share
 
@@ -191,7 +210,7 @@ The result lives as RGBA in the stack worker. Exporting draws it at working reso
 
 A canvas JPEG has no EXIF, so a gallery would file the result under the day it was saved. The export therefore writes one small EXIF segment by hand with `DateTime` and `DateTimeOriginal`, read from the reference photo's first 256 KiB (`exposure/exifDate.ts`). Only the time goes in: GPS, camera and serial number stay behind, because copying the originals' whole EXIF would move location data into an image that is made to be shared. A photo without a readable date gives an image without one; a malformed file never fails the export.
 
-Saving goes through the browser's save dialog (`showSaveFilePicker`) where it exists, because a dialog can be cancelled and a cancel must not report "Saved as…"; the download link is the fallback, and it cannot tell a cancel from a save. On a touch screen the result image compares by press and hold (after 150 ms, so a scroll never flashes the photo) and only the slider thumb takes the finger, so scrolling from a track scrolls the page and dragging a thumb never does; the compare button stays for keyboard and mouse.
+Saving goes through the browser's save dialog (`showSaveFilePicker`) where it exists, because a dialog can be cancelled and a cancel must not report "Saved as…"; the download link is the fallback, also when the browser refuses to open the dialog because the tap that asked for it is used up (by a share sheet that failed, say), and it cannot tell a cancel from a save. On a touch screen the result image compares by press and hold (after 150 ms, so a scroll never flashes the photo) and only the slider thumb takes the finger, so scrolling from a track scrolls the page and dragging a thumb never does; the compare button stays for keyboard and mouse.
 
 ## Why Firefox and WebKit run in CI only
 
@@ -209,11 +228,87 @@ A worker that only caches what a controlled page asks for keeps a promise the RE
 
 A chunk served from the cache is handed out as a fresh `Response` copy rather than the stored object. Turbopack's worker chunk reads its bootstrap config from `location.hash` (`#params=...`), and a browser sets a worker's location from the response's URL, which for a stored response is the cache key with the fragment gone; a copy has no URL of its own, so the browser attaches the request's, fragment included. Without the copy, any combine served from the cache (the second one online, every one offline) failed with "Missing worker bootstrap config".
 
+## Why the service worker isolates the page, and where Wasm gets threads
+
+ONNX Runtime can split a pass over several Wasm threads, but threads need shared
+memory, and a browser hands that out only to a page that arrived with
+`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy:
+require-corp`. GitHub Pages cannot send them. The app's own service worker can: it
+already answers every page and every worker script, so `isolated` in `sw.js` adds
+the two headers to each answer. Every file the app loads is its own, so
+`require-corp` blocks nothing, and Safari has no `credentialless`. The headers are
+added when serving, not when storing, so a page cached by an older worker is
+isolated too.
+
+**What it does not cover.** The model then runs on `min(cores - 1, 4)` threads,
+except:
+
+- **The first visit and a hard reload.** The worker does not serve those pages.
+  They run on one thread, as before. Reloading the first page by itself would gain
+  the threads and could drop photos already picked, so nothing reloads it; the
+  next visit is isolated.
+- **Safari and every browser on iOS.** WebKit bug
+  [322883](https://bugs.webkit.org/show_bug.cgi?id=322883), open in December 2026,
+  reports that module workers started at the same time through a service worker can
+  fail to load on macOS Safari up to 27.2, and ONNX Runtime starts its threads that
+  way. One comment there passes on that iOS 27.3 did not show it. Nobody here could
+  try a real Safari, so `inferenceThreads` keeps WebKit on one thread. Lift that
+  after a check on a device.
+- **WebGPU.** The GPU does the work, so the runtime stays on one thread there.
+
+Threads that never start would leave ONNX Runtime waiting without a limit, so with
+threads `env.wasm.initTimeout` ends the run with an error after a minute. With several
+threads the movers are searched by one worker instead of two: one pass over all
+cores holds one model. `useExposure` and the ML workers ask the same function,
+so an isolated page that is held to one thread keeps its second worker.
+
+**A later worker must keep the headers.** A page that is open and isolated accepts
+only worker scripts that carry them. In a trial with a worker that had dropped them,
+Chromium and Firefox refused every new worker until the next navigation; WebKit did not.
+
+**Two builds of the runtime.** The WebGPU build also computes on Wasm, but it is
+28.7 MB against 14.8 MB for the plain one, which gives the same numbers. A
+worker asks for a GPU adapter once: without one it fetches the plain build, with one
+the WebGPU build. If the plain build cannot be fetched, it takes the other: a device
+that cached the WebGPU build and later gets no adapter still works offline. A Safari
+that offers WebGPU gets the WebGPU build. The upstream reports of memory
+trouble with the larger build on iOS contradict each other, so this change claims
+nothing about them. The app was run in headless Chromium for this, not on a phone.
+
+**When the GPU fails after all.** ONNX Runtime moves to Wasm by itself only where
+there is no adapter. A device that is refused or lost in the middle of a run (memory,
+a driver reset) used to end on the error screen. `openWithFallback`
+(`exposure/ml/gpuFallback.ts`) now frees the session, opens the model again on Wasm
+and repeats that one pass; the rest of the run stays there. It keeps the WebGPU
+build, since a worker can start only one runtime, and one thread. Tried in the app
+with Chromium's software adapter, once with the device refused and once with it
+destroyed after the third submit: both ended in a result, with the runtime fetched
+once.
+
+**Measured in the app.** One 2000 × 1126 street photo, searched at 1600 × 901, from
+the click to the picture, in headless Chromium without WebGPU on four cores that
+other test runs were using as well (load average 1.9 to 7.7). The picture was the same
+to the last pixel in every run.
+
+| Search | Before, any visit | First visit: plain build, one thread | Later visits: plain build, three threads |
+| --- | --- | --- | --- |
+| Fast, 1 pass, five rounds | 9.0 to 14.7 s | 8.5 to 10.1 s | 8.1 to 10.6 s |
+| Thorough, 19 passes, two rounds | 68.5 to 84.2 s | 74.6 and 78.2 s | 58.6 and 59.2 s |
+
+Threads only help where cores are free. At a load of 12 to 31 on the same four cores,
+three threads took 14.8 to 41.5 s for the fast search and one thread 13.7 to 47.8 s, with
+no clear order between them. For a burst, a twelve-frame Blur run (`burst-street`, Low,
+fast) was timed during the review of the prototype: 25.4 to 28.9 s with two workers on one
+thread each, 16.8 s with one worker on three threads, 22.4 s with two workers on three
+threads each. That is why one worker searches once there are threads.
+
 ## Why shared photos reach the picker through the service worker and Cache Storage
 
-A burst lives in the phone's gallery, and picking 30 photos again in a file chooser is the slowest step of using the app, so the manifest declares a `share_target` (Chrome and Edge on Android since 76, on some desktops since 89; not Safari, not Firefox) and the installed app appears in the share sheet. Files only travel in a multipart `POST`, and a static export on GitHub Pages has nothing that could answer one, nor may it: the promise is no upload. So the service worker answers the `POST` to `share-target/` itself, as MDN and Chrome's documentation describe. The page that opens next cannot read that request, and at the time of the request no page exists to `postMessage` to, so the worker keeps the files in a Cache Storage cache of their own, `exposurebuddy-shared-photos`, and redirects with `303` to `./?shared=1`; a `303` makes the browser follow with a `GET`, so a reload never posts the share again. The page drops the marker from the address before anything else, takes the files in order and deletes the cache, so a shared photo sits in browser storage only for the moment between the share and the page opening, which the privacy page says.
+A burst lives in the phone's gallery, and picking 30 photos again in a file chooser is the slowest step of using the app, so the manifest declares a `share_target` (Chrome and Edge on Android since 76, on some desktops since 89; not Safari, not Firefox) and the installed app appears in the share sheet. Files only travel in a multipart `POST`, and a static export on GitHub Pages has nothing that could answer one, nor may it: the promise is no upload. So the service worker answers the `POST` to `share-target/` itself, as MDN and Chrome's documentation describe. The page that opens next cannot read that request, and at the time of the request no page exists to `postMessage` to, so the worker keeps the files in a Cache Storage cache of their own, `exposurebuddy-shared-photos`, and redirects with `303` to `./?shared=1`; a `303` makes the browser follow with a `GET`, so a reload never posts the share again. The page drops the marker from the address before anything else, takes the files in order and deletes the cache, so a shared photo sits in browser storage only for the moment between the share and the page opening, which the privacy page says. A page that never opened (the phone locked, the tab was closed) would leave them there, so every other launch deletes what is left.
 
 The files go to the picker exactly as chosen ones do (`addShared` is `add` plus one notice), so the image check, the deduplication and the 100-photo cap live in one place and the worker keeps every file, an image or not. It sets no byte limit of its own: a burst is large by nature, and the memory budget already decides what the pipeline can hold. If storing fails, a full disk say, it keeps nothing rather than part of a burst, and the picker says no photo arrived. Any website could post a form to the share target, but nothing runs until the user taps Combine and nothing outlives the tab, so unlike an import that writes to storage, the picker itself is the confirmation. The cache name carries the app's prefix and is spared when a new build deletes the old caches, so a deploy between share and page does not lose the share; the offline shell is matched ignoring the query, so a share opens with no network.
+
+**The limit: without its service worker, a share is an upload.** If the site's data was cleared, or the browser evicted it, the installed app has no worker until it is opened again, and the browser sends the `POST` with the photos to the host. Reproduced in Chromium with the worker unregistered: a 500,000-byte file reached the local server whole. A static host cannot refuse the request before it is sent, and no CSP applies to a share the operating system starts. Two things narrow it: an installed app asks for persistent storage (`navigator.storage.persist()`), so the browser does not evict the worker when space runs low, and the privacy page and the user guide say to open the app once after clearing its data. Neither helps a visitor who clears the data and shares straight away.
 
 ## Why the base path follows the Pages settings
 
@@ -336,6 +431,21 @@ What the numbers say, for the sub-issues that follow:
 - **The mode's sharpness above 100 % is not detail.** It takes one frame's value per pixel from a window, so it keeps that frame's noise and the edges where it switches frames. Its ghost residue is the worst of all (45.8, colour error 15.5), which is the coloured speckle the owner described.
 - **On the ground, the trimmed and clipped means clean best** (16.7–17.5 in luma against 34.9 for the single frame) and the median does less well (25.9). None comes near an empty square: thirteen frames are too few for this crowd.
 
+### The cathedral burst after the December 2026 review
+
+Measured 2026-12-24 with the same command, burst and kind of machine (Node 22, 4 cores, one thread for every worker, no GPU), once per row and with other jobs partly running, so the seconds are approximate. It takes in the mesh and every change since the table above: the faster kernels, the noise estimate from the median, one smoothing radius for the burst, the tone curve, and the movers judged on exposure-matched frames. 12 of the 13 photos are stacked (frame 06 is left out). "Before" is commit b3abe91, measured on the same machine six hours earlier; only Standard was measured before.
+
+| Look, size                 | Aligning | Movers | Total   | Peak resident | Sharpness kept (opening) | Ground residue, luma / colour | No photo showed it |
+| -------------------------- | -------- | ------ | ------- | ------------- | ------------------------ | ----------------------------- | ------------------ |
+| Classic, Standard, before  | 20.7 s   | –      | 26.1 s  | 0.29 GiB      | 48–57 %                  | 17.6 / 2.8                    | –                  |
+| Classic, Standard          | 12.0 s   | –      | 15.3 s  | 0.27 GiB      | 53–65 %                  | 17.9 / 3.0                    | –                  |
+| Remove, Standard, before   | 19.2 s   | 82.3 s | 108.7 s | 1.06 GiB      | 48–58 %                  | 11.2 / 1.2                    | 8.72 %             |
+| Remove, Standard           | 11.2 s   | 48.9 s | 63.9 s  | 0.83 GiB      | 53–66 %                  | 9.4 / 1.3                     | 8.63 %             |
+| Classic, Original          | 33.2 s   | –      | 49.5 s  | 0.69 GiB      | 60–73 %                  | 17.9 / 3.0                    | –                  |
+| Remove, Original           | 31.4 s   | 54.9 s | 112.9 s | 1.10 GiB      | 60–74 %                  | 9.8 / 1.5                     | 8.62 %             |
+
+The detail the noise estimate keeps outweighs the contrast the tone curve takes away ([that section](#why-exposure-is-normalised-per-channel-with-a-tone-curve) shows the curve alone). The colour residue is slightly higher than before in both looks. The sections below that date from the first measurement keep its numbers.
+
 ## How well the people are found: the benchmark and the DeepLab baseline
 
 The only quality figure the people search had was the share of one photo it marked, which cannot tell a better mask from a different one. So the search is now scored against labels (`npm run benchmark:people`, [how to run it](../how-to/developer-guide.md#the-people-benchmark)): every person in a photo has a mask of their own, and so does whatever must not be marked (statues, figurines, dolls, a dress on a hanger, and people's shadows and reflections). The measures are pure kernels (`vision/quality/personScores.ts`, on the mutation list):
@@ -426,11 +536,13 @@ What it says: `thorough` (19 passes a photo) beats DeepLab's `thorough` on every
 | All    | fast     | –           | 76.0    | 20 of 20   | 63 of 114  | 24 of 364  | 0.77     | 0.3 %          | 0.1 %           |
 | All    | thorough | –           | 725.1   | 20 of 20   | 105 of 114 | 208 of 364 | 0.85     | 0.6 %          | 10.2 %          |
 
+The `thorough` lines are from before [a tile's outline replaced the whole photo's](#why-a-tiles-outline-of-a-person-replaces-the-whole-photos), which gives 103 mid, 206 far, an IoU of 0.88, 0.3 % false positive and 2.5 % must-not marked over all photos; `fast` is unchanged.
+
 What it says: against the rule before (0.3 for everyone and the 0.2 % floor, the first eleven-photo run), `fast` finds 63 mid and 24 far people instead of 55 and 19, and `thorough` 105 mid and 208 far instead of 104 and 167; the must-not area marked stays at 0.1 and 10.2 %, and the false positive share moves from 0.29 to 0.32 % (`fast`) and 0.53 to 0.57 % (`thorough`). No photo ends on "No people were found" with `thorough` any more; the courtyard (02) has 8 of its 11 people found. On 01–05, the like-for-like line, `thorough` finds 78 far people where DeepLab found 18, and `fast` 40 mid against DeepLab's 35. 06–11 are harder: `thorough` finds all 13 near people, 36 of the 39 mid ones and 120 of the 262 far ones, `fast` 23 mid and 15 far. Schönbrunn (08) carries most of that: `fast` still finds nobody, because a person 10 to 35 px tall in the labels is 8 to 28 px at 1600 px and a few px in the one 384² pass, too small for the model at any score; `thorough` finds 83 of them, at an IoU of 0.36, and marks 1.9 % of its statues, where one small instance covers a person and the statue beside them. Two must-not areas stay marked: the person on the poster on the taxi (07) at 96.8 % with `thorough`, a printed person the model is 44 % sure of, and the villa's fountain statues (11) at 12.9 %. With `thorough` they are the villa's whole result, hence an IoU of 0.06 though all three people on the bench are found; `fast` now finds those three without a statue, at an IoU of 0.49. The statues of the palace front and of the cathedral wall, and the reflections on the beach, stay at 0.0 to 0.2 %. The taller frames of 06–11 (1600 × 1000 to 1200) take 70 to 81 s a photo `thorough`, against 55 to 59 s at 1600 × 901.
 
 ## Why any person the search keeps counts, and a small one from a lower score
 
-Until this change a photo ended on "No people were found" when all the people found together covered less than 0.2 % of it. The floor came from DeepLab, a semantic model without a score per person, whose stray pixels had to be told from people somehow. RF-DETR-Seg weighs every instance by its own probability, so the floor only threw real people away: the courtyard (02), whose eleven people cover 0.13 % together, always ended on nobody, and the villa's three people (11, 0.07 %) passed with `thorough` only because the fountain statues were marked too. The floor is gone (`vision/pipeline/singleService.ts`): the photo ends on nobody found when the search keeps no instance. And a person the model sees small counts from 0.25 instead of 0.3: under 512 of its 384² input pixels, about a 23 px square, in the pass that found them (`InstanceChoice.small`, `isSureEnough` in `vision/effects/instances.ts`).
+Until this change a photo ended on "No people were found" when all the people found together covered less than 0.2 % of it. The floor came from DeepLab, a semantic model without a score per person, whose stray pixels had to be told from people somehow. RF-DETR-Seg weighs every instance by its own probability, so the floor only threw real people away: the courtyard (02), whose eleven people cover 0.13 % together, always ended on nobody, and the villa's three people (11, 0.07 %) passed with `thorough` only because the fountain statues were marked too. The floor is gone (`vision/pipeline/singleService.ts`): the photo ends on nobody found when the search keeps no instance. And a person the model sees small counts from 0.25 instead of 0.3: under 512 of its 384² input pixels, about a 23 px square, in the pass that found them (`InstanceChoice.small`, `isSureEnough` in `vision/effects/findInstances.ts`).
 
 **How it was measured.** A local measurement build, never shipped, kept every instance of every pass above 0.1 with its score and its pass, unmerged, and the eleven photos of the people benchmark ran through it once at each detail. Each candidate rule was then applied offline as the app applies it: the bar per pass, the passes merged in their order (`addInstance`), the floor if any, the union stretched onto the labels' size and scored with `vision/quality/personScores.ts`. A bar at or above 0.1 sees exactly the instances the app sees at that bar, merging included, and today's rule reproduces the table above to the person and the hundredth. The chosen rule was then confirmed by a run of `npm run benchmark:people` on the app as shipped, the table above. The synthetic street of the e2e suite without a figure (`single/empty.png`) gives no instance at all, even at 0.1, at either detail.
 
@@ -475,6 +587,28 @@ What it says:
 - **Why 512 and 0.25.** 1024 input px adds 3 mid people with `fast` and 2 mid and 1 far with `thorough`, for 2.6 points more of the stall's figurines (03: 5.3 to 7.9 %); 0.2 under 512 adds 22 far people with `thorough` and marks 8.2 % of Schönbrunn's statues. At 0.25, everything from 64 to 1024 input px gains far people step by step while the must-not marks stay at 10.2 to 10.3 %, so the choice does not sit on an edge. Eleven photos are still eleven photos: this bar is the first thing to measure again when the set grows.
 
 What is not measured: the set holds no real photo without people. On one, a stray instance that passes its bar now opens the result instead of ending on nobody found, where it can be left out like any other person ([above](#why-the-single-photo-keeps-a-mask-per-person-and-corrections-travel-with-the-render)). The movers of a burst keep their single bar of 0.1 at every size: the motion decides about them ([below](#which-detections-of-a-burst-move-and-why-their-edges-are-not-refined)).
+
+## Why a tile's outline of a person replaces the whole photo's
+
+`thorough` reads the whole photo shrunk about four times to the model's 384², then its tiles 1:1. The first pass draws a person several pixels too wide, and merging kept both outlines, so the sharp one from the tile got a halo and close neighbours grew together. Now an outline of the whole-photo pass goes when a tile shows one with an intersection over union of at least 0.5 with it (`preferCloseUps` in `vision/effects/instances.ts`), and the rest merge as before. IoU fits here because the two have to show the same person as a whole: a tile with less than half of someone leaves the whole-photo outline in place, and it joins the parts.
+
+With it comes a third bar, for the tiles alone: an instance over 4096 or more of a tile's 384² pixels, 64 px square, counts from 0.4 instead of 0.3 (`InstanceChoice.large`).
+
+Measured offline as above, on the model's stored passes over the eleven photos (all 20 near people are found by every rule):
+
+| `thorough`                                           | Mid | Far | Mask IoU | False positive | Must-not marked |
+| ---------------------------------------------------- | --- | --- | -------- | -------------- | --------------- |
+| Above 0.3, or 0.25 under 512 input px (before)       | 105 | 208 | 0.855    | 0.57 %         | 10.2 %          |
+| The same, 0.4 from 4096 input px in a tile           | 105 | 208 | 0.871    | 0.46 %         | 2.6 %           |
+| The same as before, the tile's outline first         | 103 | 206 | 0.866    | 0.40 %         | 10.1 %          |
+| **Both (now)**                                       | 103 | 206 | 0.882    | 0.30 %         | 2.5 %           |
+
+- **The outlines get better on most photos.** With both, the IoU rises on nine of the eleven, among them the market square (01: 0.810 to 0.858) and the beach (09: 0.894 to 0.933); it stays at Schönbrunn (08) and falls from 0.885 to 0.883 on the night street (04). The false positive share falls or stays everywhere.
+- **Two mid and two far people are no longer counted as found**, one each on 04 and 10 and on 01 and 07. The two mid people had no outline of their own before either: a neighbour's wide one happened to cover more than half of them. The far ones were not looked at one by one.
+- **One case gets worse.** When one tile holds more than half of someone its edge cuts, the whole-photo outline goes and the two parts stay two entries in the list; four mid people are split this way, while fewer people are split in total than before.
+- **The third bar helps one photo.** Its whole gain is one group of fountain statues, the villa's (11: 12.9 to 0.8 % marked, IoU 0.055 to 0.401); on the other ten it changes next to nothing, and with tiles read from a 2000 px copy it did not help there either. It also costs: of 58 near and mid people cut out so that they fill 80 % of the model's input, single passes found 53 with the 0.3 bar and 50 with 0.4. So it applies only where a second look exists, and never to `fast` or to the whole-photo pass.
+
+`fast` has no tiles and gives the same result to the byte, and so do the movers of a burst at either detail, whose later steps were tuned on the plain merge.
 
 ## Why the alignment is refined by a mesh, and a frame that stays off is skipped
 
@@ -572,7 +706,8 @@ needs no ground behind anyone, and faces are smeared before frames are
 combined. It replaced an earlier blur, which gave each frame the single-photo
 motion effect at a fixed strength and direction: it cost about 40 s per frame at
 2252 × 4000 in Node and drew no direction from the movement. `Blur` follows
-each mover from one sampled frame to the next and streaks it along that step, so
+each mover from one sampled frame to the next, in the order the photos were
+picked, and streaks it along that step, so
 the direction and the length come from where the person went, and the smear costs
 a stamp per pixel under the mask and per pixel of the step, not an effect pass.
 Standing people have no step; the picker offers a sideways blur of 1.5 % or 4 %
@@ -609,6 +744,7 @@ The four ways out the issue named, each measured before it was kept or left:
 - **The new segmenter (#63)**, already in: fast reads every photo in one 384² pass, which takes 2.6 to 3.2 s on one Wasm thread here, where DeepLab needed many 257 px tiles; thorough adds four tiles on this fixture and nine on a 4:3 photo at the 960 px alignment size. It took Blur fast from 59.4 s to 41 to 47 s; the model's load and the first photo are 6 to 7 s of the search. With WebGPU the passes should be much faster; there is no GPU here to measure it.
 - **Searching only the frames Blur smears: left out.** Every stacked frame is searched, not only the eight the trails sample, because the masks also take the movers out of the background: the stack session uses them only once every frame has one (a frame without might show a mover where the others do not), and the median over the frames that show no mover is what clears a crowd. Searching only the samples would save 4 of 12 searches here, about 11 s, and 42 of 50 on a long burst, and would put every mover of the other frames back into the background. Fewer samples would not save time either: drawing the trails took 0.5 to 1.1 s of a run.
 - **Spreading the search over workers: kept, two on Wasm.** Each worker loads its own model, so a prototype split the twelve photos over one, two and three workers and read the renderer's memory while they searched: one took 36.4 to 38.4 s, at about 820 MB steady and 1.1 GB at the peak (the page alone held 275 MB); two took 21.7 to 25.4 s for about 200 MB more steady and 230 MB more at the peak; three took 21.2 to 37.9 s for 1.4 to 2.2 GB more. Two is where four shared cores stop paying, and the third model's memory was out of proportion, so `moverFinders` allows at most two. A worker past the first is started only on Wasm, only when the pool has a second worker, and only while its model, counted at 256 MiB (`FINDER_BYTES`), takes at most a quarter of the memory budget, the share the align decodes and the kept masks are held to: a device that reports less than 4 GiB, or a phone that reports nothing (768 MiB), searches on one. On WebGPU it stays one: the GPU runs one pass at a time however many workers ask, and each worker would upload its own copy of the model. The search became its own request (`movers-search`: decode and model, on every worker); `movers-masks` (moving the masks onto the reference, the statue test, the trails) runs on the first alone, since it needs every photo. Phones are not measured.
+- **Since the page is isolated** ([above](#why-the-service-worker-isolates-the-page-and-where-wasm-gets-threads)), one worker searches where the model gets several threads. The numbers here are for one thread per worker, as the first visit and WebKit still have it.
 - **Keeping the masks across runs**: already there since the start-over change ([above](#why-a-second-run-of-the-same-photos-takes-the-alignment-and-the-masks-over)); a second run with another standing blur takes 3.5 to 4.3 s, nothing searched.
 
 The picker says what the table says: about 1.5 to 3 s per photo with fast on a laptop, five times that or more with thorough, longer on a phone.
@@ -676,6 +812,53 @@ cores, load 1.2 to 1.9; at a load of 6.7 to 8.1 the median went from 3.0 to
 3.2 s); the model's passes are unchanged. A photo's detections
 travel cut to their bounds instead of as a mask the photo's size.
 
+**Judged at one exposure, against the scene behind the detections.** Two
+mistakes of the rule showed later. First, the frames were compared as the camera
+had metered them (or, in the trails, with a mean gain): a photo a sixth darker
+than the others made a bright statue move, and turned lit ground beside a walker
+into their shadow. The frames are now brought to the reference's exposure first,
+by the same tone curve as in the stack
+([above](#why-exposure-is-normalised-per-channel-with-a-tone-curve)), and so are
+the photos the trails are drawn from. In synthetic bursts with a level 220 statue
+and every other photo at 0.7 to 1 times the exposure, the statue was marked as
+moving from 0.83 down and as somebody standing at 0.85; now it is marked at none
+of them. A bus over 10 to 41 % of some frames, which would fool a mean, moves no
+statue and grows no shadow.
+
+Second, a detection was measured against the median of all frames, which it is
+part of: with two photos the median lies halfway between the walker and the
+ground, so a walker needed twice the contrast. The median is now taken over the
+frames that reach the pixel and whose detections leave it free (`sceneMedian`),
+where at least a quarter of the frames do; elsewhere the plain median stays, so one odd frame of
+twelve does not make a statue move that was found in the other eleven. Of the
+walkers of 20 to 35 levels of contrast in a synthetic pair, neither was found
+before and both are now. A quarter is one photo of four, so in
+a burst of three or four photos a statue that somebody hides in one of them, with
+the model missing it there, is still taken for a mover in the others, as before;
+where only a shade falls on it in one of four photos it is now taken for a mover
+too, where it was taken for somebody standing.
+
+Past its own edges an aligned photo used to be black, and black counted: a still
+object at the picture's edge that a quarter of the photos did not reach seemed to
+change, and Remove could take it out. Those pixels now show what the reference
+shows (`completedFrom`) and never count as the scene behind a detection.
+
+On the cathedral burst (540 × 960, the same detections, random subsets around
+the reference), the background over the frames without a mover, against one put
+together from all photos where at least four agree:
+
+| Photos (subsets) | Mean error in levels, before → now | Ghost pixels, before → now | Shadow pixels per photo, before → now |
+| ---------------- | ---------------------------------- | -------------------------- | ------------------------------------- |
+| 2 (8)            | 11.3 → 10.3                        | 6.7 % → 5.8 %              | 2 861 → 761                           |
+| 3 (6)            | 11.4 → 11.1                        | 8.3 % → 7.8 %              | 2 073 → 512                           |
+| 6 (2)            | 6.6 → 6.5                          | 3.8 % → 3.7 %              | 1 449 → 387                           |
+| 12 (1)           | 0.9 → 0.5                          | 0.2 % → 0.1 %              | 2 518 → 958                           |
+
+The scene behind the detections matters for two photos only (11.4 levels without
+it, 10.3 with it; from three on the difference is below 0.1), the rest comes from
+the exposure. The background was composed from frames matched by a separate
+script, the same for both columns, so the table shows the masks alone.
+
 **Edge refinement: declined.** The candidate refined each mask against the photo
 with the guided filter of the denoising (`stack/denoise.ts`, the mask as the
 input, the photo's luma as the guide), to follow hair, bags and legs and to replace
@@ -732,7 +915,9 @@ the per-channel median of the visible ones, and averages it with every visible
 frame within 30 levels of it over the three channels (L1). Taken alone, the
 chosen frame would keep its noise; averaging only what agrees keeps the median's
 noise reduction where the frames show the same surface, and never mixes two
-surfaces. The unit tests hold it to what the issue asked: every channel stays
+surfaces. Of two frames equally near, the earlier photo wins, so the frames are
+kept in the order of the burst and not in the order the align workers finished:
+the same photos give the same picture on every run. The unit tests hold it to what the issue asked: every channel stays
 within what the visible frames showed, a frame that agrees with no other comes
 out exactly, and three frames that are each bright in one channel give the first
 of them, where the per-channel median gave a grey none showed.
@@ -777,6 +962,12 @@ the rest unchanged (variants swapped in locally for the run, not shipped):
 | Nearest frame alone                                  | 11.2 / 1.3                    | 8.72 %                     |
 | Nearest frame, averaged with those that agree (kept) | 11.2 / 1.2                    | 8.72 %                     |
 | Kept, without the shadows                            | 11.2 / 1.2                    | 8.59 %                     |
+
+With the frames matched by a tone curve and the movers judged at one exposure
+(2026-12, same burst, the tables above not rerun), Remove leaves 9.7 levels in
+luma and 1.5 in colour on the ground at Original and 9.2 / 1.3 at Standard,
+against 11.6 / 1.2 and 11.2 / 1.2 just before the change: less in luma, a little
+more in colour. No photo showed 8.74 % and 8.65 % of the result.
 
 What the numbers say:
 
@@ -826,7 +1017,7 @@ owner then decided the three open questions, and the app ships it as a switch:
 - **The gain:** a quarter less error and real texture on single people, at a tie
   on crowds, justifies the model as an opt-in the user chooses, because it
   invents content. The surround fill stays the default.
-- **The cost:** 55.8 MB more, downloaded only when the user first opts in, and
+- **The cost:** 52.8 MB more, downloaded only when the user first opts in, and
   one to two and a half minutes per result on a desktop on Wasm, with WebGPU
   used where the device has it.
 
@@ -840,16 +1031,29 @@ owner then decided the three open questions, and the app ships it as a switch:
 - **Licences:** the code is Apache-2.0 (`advimman/lama`); the weights are
   Apache-2.0 by the repository that publishes them (the owner's decision above);
   Carve's port is Apache-2.0; `onnxruntime-web` is MIT.
-- **The file:** `web/public/ml/lama-inpaint.q8.onnx`, 55,806,662 bytes, SHA-256
-  `f729ac0d7f91ce04f05efc36f687966bb12c68469cb3ba37191edf66433228ce`, committed
+- **The file:** `web/public/ml/lama-inpaint.q8.onnx`, 52,822,233 bytes, SHA-256
+  `f5e5627346a1d800ef93700092d3c92b7d1b15ae2dba1cf84222b827f757a399`, committed
   whole under the same `check-added-large-files` exclude as the people model.
 - **The runtime:** the same `onnxruntime-web` 1.31.1 build and binary as the
-  people model, in a worker of its own (`fill.worker.ts`), so the 28.7 MB binary
+  people model, in a worker of its own (`fill.worker.ts`), so the binary
   is fetched once for both and the burst workers carry neither.
 - **How it was made:** `python -I scripts/quantize-lama-inpaint.py
-  lama_fp32.onnx public/ml`, which checks the port's SHA-256 and writes the same
-  bytes on every run ([below](#the-candidates-and-their-licences) for what it
-  quantizes and why).
+  lama_fp32.onnx public/ml`, which checks the port's SHA-256, quantizes it
+  ([below](#the-candidates-and-their-licences) for what and why), fixes the batch
+  size to 1 and folds the shape arithmetic with `onnxsim`. The folded sine tables
+  depend on the machine: a run with the pinned versions wrote a file of the same
+  size with SHA-256
+  `d9b0469fea863a9067076766b0432fa69fb57981756ab7b3af80b2d9669abef1`, different
+  from the committed one in five constant tables by at most 1.2 × 10⁻⁷.
+- **Why the batch size is fixed:** the port leaves it open, so 17,703 nodes, 7,054
+  constants and 1,188 `Shape` nodes among them, stay in the graph and ONNX Runtime
+  works through them at every opening. Folded, 3,254 nodes are left. In Node, on
+  ONNX Runtime Web's WebGPU build and one Wasm thread, on four shared cores under
+  heavy load, the old file opened in 38.0 s and the new one in 1.5 s; the passes
+  took 58.8 and 64.6 s, which is the load, not the model (an earlier, quieter run of
+  a rebuilt file: 15.4 and 0.6 s to open). On a 512² crop of a real photo with an
+  elliptical hole the two outputs differ by at most 0.0026 of 255 levels, and 5 of
+  786,432 values differ once rounded. It has not been run on WebGPU.
 
 ### How the app runs it, and why a switch before combining
 
@@ -887,7 +1091,7 @@ picture, and the result says why in an alert; only Cancel ends the run.
 
 **Measured in the app.** The e2e fixture (`burst-crowd`, four 480 × 360 frames
 at Low, 471 × 344 after the crop, 2.9 % unseen, one pass), headless Chromium
-without WebGPU on four shared cores: 15.5 s to fetch the model from the local
+without WebGPU on four shared cores, before the batch size was fixed: 15.5 s to fetch the model from the local
 server and open it, then 21.0 s for the pass and the render, about 50 s from
 _Combine_ to the result. The cathedral at Standard (858 × 1526, 8.7 % unseen)
 through `createFillService` in Node, on the same Wasm build and one thread:
@@ -1007,10 +1211,12 @@ What the numbers say:
   streaks by eye. **AOT-GAN** is LaMa's equal in luma and worse in colour than
   the surround fill on the crowds, as slow as LaMa, with weights of unclear
   provenance.
-- **8 bits keep LaMa's quality** and bring it from 208 MB to 55.8 MB, within
+- **8 bits keep LaMa's quality** and bring it from 208 MB to 55.8 MB (52.8 MB
+  since its shape arithmetic was folded), within
   the size the people model set; on top of the 83 MB the movers search already
   fetches.
-- **It is slow on Wasm**: 16 s to open the session and about 21.5 s per 512²
+- **It is slow on Wasm**: 16 s to open the session (since cut, see
+  [above](#the-inpainting-model-big-lama-8-bit-and-where-it-comes-from)) and about 21.5 s per 512²
   pass on a desktop's core, so one to two and a half minutes for this burst, at
   either size. A phone was not measured, and neither was WebGPU, which would
   change this most.
@@ -1029,12 +1235,27 @@ single photo. With Catmull-Rom the warped frame keeps 71 % and the stack 66 %
 lower than bilinear where the noise is high, since there blur is a denoiser. So
 the kernel follows the frame's own noise estimate (`image/noiseLevel.ts`): up to
 3 levels the sharp kernel (Catmull-Rom), above it Mitchell–Netravali (B = C = ⅓,
-about as soft as bilinear without its steps). The choice is made once per frame
+about as soft as bilinear without its steps).
+
+The estimate is the median response of Immerkær's mask, not the mean he uses.
+The mean takes texture for noise: on 13 photos of the facade (540 × 960) it read
+2.8 to 3.4 levels, on both sides of the threshold, and 8 of the 12 frames got
+the soft kernel; the median reads 1.0 on all of them. With every frame sampled
+sharp, and before the tone curve joined it, the median stack of 12 photos at
+900 × 1600 kept 69 to 82 % of the reference's Laplacian variance in five patches
+instead of 53 to 65 % (a stack of its own, not the burst benchmark; what the app
+keeps with both changes is [above](#the-cathedral-burst-after-the-december-2026-review)). The
+synthetic benchmark does not change. Pixels clipped to 0 or 255 are left out,
+because they have lost their noise: with 80 % of a photo crushed to black and
+noise of 12 levels added, a plain median reads 0, and this one 8.4. Texture that
+fills more than half of a picture still counts as noise.
+
+The choice is made once per frame
 when it is aligned and travels with the transform, so a strip warped again later
 is sampled the same way. Cost, 3 MP in Node: about 0.7 s for either kernel. The
 golden digests of the stack, gain and composite stages keep their recorded
-inputs through a bilinear reference warp that lives in the test support; the
-production warp has a pin of its own. The residual the homography leaves is
+inputs through a bilinear reference warp and recorded gains that live in the test
+support; the production warp and the tone curve have a pin of their own. The residual the homography leaves is
 warped away by a mesh since #68
 ([above](#why-the-alignment-is-refined-by-a-mesh-and-a-frame-that-stays-off-is-skipped)).
 
@@ -1047,16 +1268,16 @@ samples the median absolute deviation across the frames at one pixel in 32
 (green channel only); the typical value is the noise of one frame, and
 `stackedNoise` turns it into the noise the stacked result keeps (divided by the
 root of the frame count, times 1.25 for the median). It does not come from the
-picture itself, because a Laplacian estimate takes texture for noise: on a
-textured facade it reports more noise than a night burst has. From 1.5 levels on,
+picture itself, because a Laplacian estimate can take texture for noise:
+averaged over a textured facade it reported more noise than a night burst has. From 1.5 levels on,
 the first render smooths the median background and the mean once with a guided
 filter (flat areas become their local mean, edges and texture above
 1.5 × the noise stay); below that the picture is left exactly as stacked, so a
 clean burst loses nothing. The other three background modes are not smoothed:
 each extra layer costs seconds at full size. On the synthetic burst (noise sigma
 2, 12 and 28 per frame, ten frames): residual noise 0.6, 2.9 and 7.0 levels, and
-the median against the truth goes from 42.9 dB (unchanged, skipped), 36.2 to
-37.5 dB and 30.1 to 33.2 dB. Not measured on a real night burst yet.
+the median against the truth goes from 43.1 dB (unchanged, skipped), 36.4 to
+37.8 dB and 30.0 to 33.2 dB. Not measured on a real night burst yet.
 
 ## Why a learned alignment is the second try, and why it is XFeat in plain TypeScript
 
@@ -1080,9 +1301,11 @@ script is not kept; the file's layout is what `parseXFeatWeights` reads, and the
 served file's SHA-256 is `1f724bd66b9881e7f6f519bbeb1cb53154c5cb1fe45aca4c6393fcf2daa9b636`). Checked
 against PyTorch on a 64 × 64 crop of a real frame: descriptors, keypoint logits
 and heatmap within 1e-3; on a 128 × 96 crop the same 40 keypoints in the same
-order, descriptors within 5e-3. The network runs at a long edge of 640 px, 1 500
-keypoints at most: about 5 s per picture in Node on a cloud machine, which
-costs the reference once and then each skipped frame; the phone is not
-measured. On a synthetic textured scene shifted by (6.5, −4.25) px it recovers
+order, descriptors within 5e-3. At a long edge of 640 px and 1 500 keypoints, in
+Node on a shared cloud machine: about 1 to 1.5 s for the network and 0.1 s for
+the keypoints, which the reference costs once and each skipped frame again, and
+0.3 to 0.5 s to match a skipped frame with the reference; the phone is not
+measured. The network sums the taps of a convolution pixel by pixel, which is why
+it only accepts the two kinds its weights use, 3 × 3 and 1 × 1. On a synthetic textured scene shifted by (6.5, −4.25) px it recovers
 the shift to under a pixel and skips an unrelated or a flat frame. Not measured
 on a real burst ORB gave up on, because the owner's series never needed it.

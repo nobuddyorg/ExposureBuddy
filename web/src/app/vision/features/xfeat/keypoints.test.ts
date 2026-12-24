@@ -145,9 +145,16 @@ describe('mutualMatches', () => {
   });
 
   it('is empty for no descriptors', () => {
-    expect(mutualMatches(new Float32Array(0), new Float32Array(64))).toEqual(
-      [],
-    );
+    const none = new Float32Array(0);
+    const one = unit([1]);
+    expect(mutualMatches(none, one)).toEqual([]);
+    expect(mutualMatches(one, none)).toEqual([]);
+    expect(mutualMatches(none, none)).toEqual([]);
+  });
+
+  it('pairs only the first of several equal descriptors, on both sides', () => {
+    const twins = concat(unit([1]), unit([1]));
+    expect(mutualMatches(twins, twins)).toEqual([[0, 0]]);
   });
 });
 

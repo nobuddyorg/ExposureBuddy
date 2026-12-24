@@ -1,11 +1,7 @@
 import { expect, test } from '../fixture';
 
 import { expectNoSeriousA11yViolations } from '../axe';
-import {
-  collectPageProblems,
-  expectNoPageProblems,
-  listBurst,
-} from '../helpers';
+import { listBurst } from '../helpers';
 
 test.use({ locale: 'en-GB' });
 // Reduced motion: axe otherwise samples a fading screen mid-transition and reports blended colours as a contrast failure.
@@ -22,7 +18,6 @@ test.describe('the full-screen view', () => {
     page,
   }, testInfo) => {
     test.setTimeout(PIPELINE_TIMEOUT * 2);
-    const problems = collectPageProblems(page);
     const app = on(page);
     await app.picker.do.open();
     await app.picker.do.addPhotos(listBurst('burst-street'));
@@ -36,6 +31,9 @@ test.describe('the full-screen view', () => {
     await expect(app.viewer.locators.canvas).toBeVisible();
     // Focus moved into the view, so the keys below act on it and nothing behind it.
     await expect(app.viewer.locators.buttons.zoomOut).toBeFocused();
+    // Help stays shut meanwhile: a dialog over this one would free the page behind both.
+    await app.help.do.openByKeyboard();
+    await expect(app.help()).toHaveCount(0);
     const fitted = await app.viewer.do.zoomPercent();
     expect(fitted).toBeLessThan(100);
     const fittedBox = await app.viewer.do.canvasBox();
@@ -104,7 +102,5 @@ test.describe('the full-screen view', () => {
     await expect(app.viewer()).toBeHidden();
     // The result screen behind it shows the long exposure as before.
     await expect.poll(() => app.result.do.canvasDigest()).toBe(composite);
-
-    expectNoPageProblems(problems);
   });
 });

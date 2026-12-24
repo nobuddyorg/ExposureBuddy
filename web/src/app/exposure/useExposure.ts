@@ -15,6 +15,7 @@ import type { FailedRun } from './diagnostics';
 import { toPipelineFailure } from './failure';
 import type { KeptWork } from './keptWork';
 import { pageAssetBase } from './ml/assetBase';
+import { inferenceThreads } from './ml/runtimeSupport';
 import type { BurstMovers } from './moversChoice';
 import {
   runPipeline,
@@ -110,6 +111,7 @@ export function useExposure(
             detail: movers.detail,
             finders: moverFinders({
               backend,
+              threads: inferenceThreads(backend, window),
               poolSize: device.poolSize,
               budgetBytes: device.budgetBytes,
             }),

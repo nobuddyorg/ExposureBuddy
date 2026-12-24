@@ -97,7 +97,29 @@ describe('Result: save', () => {
   });
 });
 
+/** Whether leaving now would ask, as a synthetic beforeunload reaches the app's listener. */
+function leavingAsks(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
 describe('Result: save', () => {
+  it('asks again before leaving once a saved picture has changed, and takes the notice back', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderResult();
+    expect(leavingAsks()).toBe(true);
+    await user.click(screen.getByTestId('download'));
+    await waitFor(() => expect(leavingAsks()).toBe(false));
+    fireEvent.change(screen.getByTestId('ghost-slider'), {
+      target: { value: '40' },
+    });
+    await waitFor(() => expect(leavingAsks()).toBe(true));
+    expect(screen.getByTestId('download')).toBeEnabled();
+    expect(screen.getByTestId('export-status')).toBeEmptyDOMElement();
+  });
+
   it('reports a canvas the browser could not encode', async () => {
     const user = userEvent.setup();
     stubs.toBlob.mockImplementation((callback: BlobCallback) => callback(null));

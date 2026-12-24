@@ -32,7 +32,7 @@ export interface LiveRenderController<Params> {
   readonly image: RgbaImage;
   /** Whether `image` is the full-size picture of `params`: only then may it be saved, shared or viewed full screen. */
   readonly final: boolean;
-  /** The message of a render of the latest params that failed, empty while every render succeeded. */
+  /** Why a render of the latest params failed; empty again once they change or their full-size picture arrives. */
   readonly error: string;
   setParams: (params: Params) => void;
 }
@@ -93,6 +93,8 @@ export function useLiveRender<Params>(
     if (!replaces(live.current.shown, request.drawn)) return;
     live.current.shown = request.drawn;
     setPicture({ image, drawn: request.drawn });
+    // A late preview is no such proof: the full size of the same change may have failed before it.
+    if (request.drawn.lane === 'full') setError('');
   };
 
   function run(request: Request<Params>) {
@@ -125,6 +127,7 @@ export function useLiveRender<Params>(
     const current = live.current.version;
     setParamsState(next);
     setVersion(current);
+    setError('');
     clearTimeout(settle.current);
     const full: Request<Params> = {
       drawn: { version: current, lane: 'full' },

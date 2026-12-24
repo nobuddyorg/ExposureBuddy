@@ -76,6 +76,21 @@ describe('request', () => {
     expect(port.transfers[0]).toEqual([buffer]);
   });
 
+  it('moves a transferred buffer to the worker, which leaves the sender an empty one', () => {
+    const port = createFakePort(() => undefined);
+    const rows = Uint8Array.of(1, 2, 3);
+    const kept = Uint8Array.of(4, 5);
+    port.postMessage({ type: 'crop', id: 1, rows, kept }, [rows.buffer]);
+    expect(port.sent[0]).toMatchObject({
+      rows: Uint8Array.of(1, 2, 3),
+      kept: Uint8Array.of(4, 5),
+    });
+    expect([rows.length, kept.length]).toEqual([0, 2]);
+    expect(() =>
+      port.postMessage({ type: 'crop', id: 2 }, [rows.buffer]),
+    ).toThrow('detached');
+  });
+
   it('rejects immediately when the signal is already aborted, without posting', async () => {
     const port = createFakePort(() => undefined);
     const controller = new AbortController();
@@ -178,6 +193,46 @@ describe('portFromWorker', () => {
     unsubscribe();
     worker.dispatchEvent(errorEvent('late'));
     expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects a request made after the worker failed to start', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(errorEvent('Failed to load worker script'));
+    await expect(request(port, { type: 'crop', id: 1 })).rejects.toThrow(
+      'Failed to load worker script',
+    );
+  });
+
+  it('does not hold a stray error against a worker that has answered', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(messageEvent('progress'));
+    worker.dispatchEvent(errorEvent('stray'));
+    const listener = vi.fn();
+    port.onError(listener);
+    await Promise.resolve();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('leaves a listener alone that unsubscribed before it heard of the failed start', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    worker.dispatchEvent(errorEvent('boom'));
+    const listener = vi.fn();
+    port.onError(listener)();
+    await Promise.resolve();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request whose answer cannot be read', async () => {
+    const worker = fakeWorker();
+    const port = portFromWorker(worker as unknown as Worker);
+    const pending = request(port, { type: 'crop', id: 1 });
+    worker.dispatchEvent(new Event('messageerror'));
+    await expect(pending).rejects.toThrow(
+      "The worker's answer could not be read.",
+    );
   });
 
   it('delivers event data to listeners until unsubscribed, and terminates', () => {
