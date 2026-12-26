@@ -608,9 +608,10 @@ device and what the host sees.
 
 Always present: `Header` (`theme-toggle`, `language-toggle`, `open-help`),
 `Help` dialog (`help-dialog`, `help-close`, `app-version`), the footer privacy
-line (`footer-privacy`) and its link to the privacy page (`privacy-link`). That
-link, the way back and the 404 page's are document navigations, not `next/link`:
-only leaving the document raises the question `useLeaveWarning` asks.
+line (`footer-privacy`) and its links to the privacy page (`privacy-link`) and to
+nobuddy.org's legal notice (`legal-link`). The privacy link, the way back and the
+404 page's are document navigations, not `next/link`: only leaving the document
+raises the question `useLeaveWarning` asks.
 
 ## Static hosting
 

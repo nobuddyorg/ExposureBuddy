@@ -222,7 +222,8 @@
   "footer": {
     "privacy": "Your photos never leave this device.",
     "source": "Source code",
-    "privacy_link": "Privacy"
+    "privacy_link": "Privacy",
+    "legal_link": "Legal notice"
   },
   "not_found": {
     "title": "404",

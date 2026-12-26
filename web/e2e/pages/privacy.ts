@@ -11,6 +11,7 @@ interface Privacy {
     back: Locator;
     footerLink: Locator;
     heading: Locator;
+    legalLink: Locator;
     stored: Locator;
   };
 }
@@ -22,6 +23,7 @@ export function initPrivacy(page: Page): Privacy {
     back: page.getByTestId('privacy-back'),
     footerLink: page.getByTestId('privacy-link'),
     heading: root.getByRole('heading', { level: 1 }),
+    legalLink: page.getByTestId('legal-link'),
     stored: page.getByTestId('privacy-stored'),
   };
   const interactions = {

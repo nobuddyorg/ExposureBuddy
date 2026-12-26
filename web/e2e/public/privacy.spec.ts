@@ -30,6 +30,19 @@ test.describe('the privacy page', () => {
       await page.goto('privacy/', { waitUntil: 'networkidle' });
       await expect(on(page).privacy.locators.heading).toHaveText('Privacy');
     });
+
+    test('has the legal notice next to it in the footer', async ({
+      on,
+      page,
+    }) => {
+      const app = on(page);
+      await app.picker.do.open();
+      await expect(app.privacy.locators.legalLink).toHaveText('Legal notice');
+      await expect(app.privacy.locators.legalLink).toHaveAttribute(
+        'href',
+        'https://nobuddy.org/about',
+      );
+    });
   });
 
   test.describe('in German', () => {
@@ -38,6 +51,7 @@ test.describe('the privacy page', () => {
     test('speaks the visitor’s language', async ({ on, page }) => {
       const app = on(page);
       await app.picker.do.open();
+      await expect(app.privacy.locators.legalLink).toHaveText('Impressum');
       await app.privacy.do.openFromFooter();
       await expect(app.privacy.locators.heading).toHaveText('Datenschutz');
       await expect(page).toHaveTitle('Datenschutz · ExposureBuddy');
