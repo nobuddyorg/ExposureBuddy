@@ -222,7 +222,8 @@
   "footer": {
     "privacy": "Deine Fotos verlassen dieses Gerät nicht.",
     "source": "Quellcode",
-    "privacy_link": "Datenschutz"
+    "privacy_link": "Datenschutz",
+    "legal_link": "Impressum"
   },
   "not_found": {
     "title": "404",

@@ -44,7 +44,7 @@ describe('AppShell', () => {
     ).toHaveAttribute('href', '#main-content');
   });
 
-  it('shows the header, the privacy line and the source link', () => {
+  it('shows the header, the privacy line and the footer links', () => {
     renderShell();
     expect(screen.getByRole('banner')).toBeVisible();
     expect(screen.getByTestId('footer-privacy')).toHaveTextContent(
@@ -57,6 +57,10 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute(
       'href',
       '/privacy/',
+    );
+    expect(screen.getByRole('link', { name: 'Legal notice' })).toHaveAttribute(
+      'href',
+      'https://nobuddy.org/about',
     );
   });
 
@@ -95,6 +99,7 @@ describe('AppShell', () => {
     expect(screen.getByTestId('footer-privacy')).toHaveTextContent(
       'Deine Fotos verlassen dieses Gerät nicht.',
     );
+    expect(screen.getByRole('link', { name: 'Impressum' })).toBeVisible();
     expect(
       screen.getByRole('link', { name: 'Zum Inhalt springen' }),
     ).toBeVisible();
