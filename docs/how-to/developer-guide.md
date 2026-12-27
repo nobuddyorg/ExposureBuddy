@@ -59,7 +59,7 @@ The same suite runs against the deployed site after every release, on
 Chromium only:
 
 ```bash
-E2E_BASE_URL="https://nobuddyorg.github.io/ExposureBuddy/" npm run e2e -- --project=chromium
+E2E_BASE_URL="https://exposure.nobuddy.org/" npm run e2e -- --project=chromium
 ```
 
 With `E2E_BASE_URL` set it starts no server. That run catches what only
@@ -656,22 +656,28 @@ per origin, so visitors start on the defaults, and an installed app is
 installed again from the new address.
 
 1. **Rehearse locally.** From `web/`:
-   `PAGES_BASE_URL=https://exposurebuddy.example/ npm run build`, then the
+   `PAGES_BASE_URL=https://exposure.example/ npm run build`, then the
    same variable on `npx playwright test --project=chromium`, which serves
    and tests the export at `/`. Run `npm run build` again afterwards.
 2. **Verify the domain for the account or org** (Settings → Pages → Add a
    domain, a `TXT` record GitHub names). Unverified, another GitHub account
    could claim the subdomain, now or after Pages is switched off with the DNS
    record left in place.
-3. **DNS:** a `CNAME` record for the subdomain → `<owner>.github.io`, no
-   wildcard.
-4. **Repo Settings → Pages → Custom domain:** the subdomain, save, wait for
-   the DNS check and the certificate, then tick **Enforce HTTPS**.
-5. **Actions → Deploy Pages → Run workflow** from `main`. `gate` now reads
+3. **Repo Settings → Pages → Custom domain:** `exposure.nobuddy.org`, save.
+   This comes before the DNS record, so that the name never points to GitHub
+   without an owner.
+4. **DNS:** merge the name in [`dns/main.tf`](../../dns/main.tf), or run
+   **Actions → DNS** if it is on `main` already. The run creates the `CNAME`
+   record at Cloudflare with the organisation secret `CLOUDFLARE_DNS`; no
+   wildcard. It stores no state but imports the record it finds, so it never
+   deletes one: remove an old name in Cloudflare by hand.
+5. Wait for the DNS check and the certificate, then tick **Enforce HTTPS**.
+6. **Actions → Deploy Pages → Run workflow** from `main`. `gate` now reads
    the new URL, the build is served at `/`, and `smoke_test` runs against
    the new address. `curl -sI` on the old address should now answer with a
    redirect to the new host.
-6. **Links:** the repository's website field and anything else pointing at
+7. **Links:** the repository's website field and anything else pointing at
    the old address.
 
-To undo: remove the custom domain and deploy again by hand.
+To undo: delete the DNS record, remove the custom domain and deploy again by
+hand.
