@@ -38,7 +38,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --log-opts=HEAD .
 
-      - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
         with:
           extra-args: "--all-files"
           prek-version: "0.5.3"
@@ -141,7 +141,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         # v5.5.1 fetched Codecov's GPG key from a Keybase account Codecov has since deleted; v7 carries the key.
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           directory: web/coverage
@@ -217,7 +217,7 @@ jobs:
             web/src web/scripts web/e2e
 
       - name: Upload SARIF to code scanning
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: opengrep-results.sarif
           category: opengrep
